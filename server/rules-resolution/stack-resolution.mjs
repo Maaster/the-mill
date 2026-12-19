@@ -11,6 +11,7 @@ import { manaSpentAmount } from '../rules-mana/mana-spent.mjs'
 import { restoreSpellCardColors, restoreSplitCardColors } from '../faces/spell-faces.mjs'
 import { applyLandEntries } from '../engine/land-entries.mjs'
 import { noteCounterPutters } from '../engine/counter-helpers.mjs'
+import { recordStackResolutionStats } from '../engine/player-stats.mjs'
 import { replacedCounterAmount } from '../rules-state/counter-replacements.mjs'
 import { randomUUID } from 'node:crypto'
 import { randomInt } from '../engine/random.mjs'
@@ -725,7 +726,10 @@ export function resolveTopOfStack(seats, turnState, triggerDefinitions = [], opt
   if (Number.isSafeInteger(stackObject.controllerSeatId)) {
     for (const event of events) {
       if (event && event.causeControllerSeatId === undefined
-        && (event.type === 'permanent-destroyed' || event.type === 'permanent-sacrificed' || event.type === 'permanent-left-battlefield')) {
+        && (event.type === 'permanent-destroyed' || event.type === 'permanent-sacrificed'
+          || event.type === 'permanent-left-battlefield' || event.type === 'creature-died'
+          || event.type === 'creature-exiled' || event.type === 'permanent-exiled'
+          || event.type === 'permanent-returned-to-hand')) {
         Object.defineProperty(event, 'causeControllerSeatId', { value: stackObject.controllerSeatId, enumerable: false, configurable: true })
       }
     }
@@ -746,6 +750,7 @@ export function resolveTopOfStack(seats, turnState, triggerDefinitions = [], opt
   markPendingEntryPrograms(seats, events)
   const stateBasedActions = performStateBasedActions(seats, turnState)
   events.push(...stateBasedActions.events)
+  recordStackResolutionStats(seats, turnState, stackObject, events)
   const queuedTriggerCount = stateBasedActions.gameOver
     ? 0
     : queueTriggeredAbilities(seats, turnState, events, triggerDefinitions)

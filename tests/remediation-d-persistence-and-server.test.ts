@@ -623,8 +623,20 @@ describe('Remediation D — Server Gameplay, Persistence, Reset, Zone-Exit & Bou
       ctx.setTurnState(ts)
       ctx.broadcastTable()
 
-      expect(playerProfiles[0].stats).toEqual({ gamesPlayed: 1, gamesWon: 1, totalDamageDealt: 10 })
-      expect(playerProfiles[1].stats).toEqual({ gamesPlayed: 1, gamesWon: 0, totalDamageDealt: 3 })
+      expect(playerProfiles[0].stats).toMatchObject({
+        gamesPlayed: 1,
+        gamesWon: 1,
+        placements: { '1': 1 },
+        totalDamageDealt: 10,
+        totalDamageReceived: 3,
+      })
+      expect(playerProfiles[1].stats).toMatchObject({
+        gamesPlayed: 1,
+        gamesWon: 0,
+        placements: { '2': 1 },
+        totalDamageDealt: 3,
+        totalDamageReceived: 10,
+      })
     })
 
     it('flushes pending life-change timers before logging game-loss and game-over in game-log.mjs', () => {

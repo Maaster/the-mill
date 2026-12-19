@@ -1,6 +1,7 @@
 // Shared game-state, seat, turn, stack, combat, and decision snapshot types.
 
 import type { PendingKeywordChoiceKind } from '../pending-choice-kinds.ts'
+import type { PlayerStatProfileKey } from '../player-stat-definitions.ts'
 import type {
   LandManaAbilityOption,
   LandSearchKind,
@@ -34,15 +35,18 @@ export type PriorityPassTarget = {
   activeSeatId: number
 }
 
+export type PlayerProfileStats = {
+  gamesPlayed: number
+  gamesWon: number
+  draws: number
+  placements: Record<string, number>
+} & Record<PlayerStatProfileKey, number>
+
 export type PlayerProfileSummary = {
   id: string | null
   name: string
   lastSeenAt: string | null
-  stats: {
-    gamesPlayed: number
-    gamesWon: number
-    totalDamageDealt: number
-  }
+  stats: PlayerProfileStats
 }
 
 export type InspectionPlacement = 'top' | 'bottom' | 'graveyard' | 'hand'

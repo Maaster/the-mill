@@ -46,7 +46,22 @@ describe('player-profiles (#364 persistent player names)', () => {
     const tim = upsertPlayerProfile(filePath, profiles, 'Tim', { now: '2026-12-15T10:00:00.000Z' })
     expect(tim).not.toBeNull()
     expect(tim!.name).toBe('Tim')
-    expect(tim!.stats).toEqual({ gamesPlayed: 0, gamesWon: 0, totalDamageDealt: 0 })
+    expect(tim!.stats).toMatchObject({
+      gamesPlayed: 0,
+      gamesWon: 0,
+      draws: 0,
+      placements: {},
+      totalDamageDealt: 0,
+      totalDamageReceived: 0,
+      creaturesDestroyed: 0,
+      boardwipesPlayed: 0,
+      totalLifeGained: 0,
+      totalLifeLost: 0,
+      cardsMilledSelf: 0,
+      cardsMilledOpponents: 0,
+      spellsCountered: 0,
+      spellsHadCountered: 0,
+    })
 
     const timAgain = upsertPlayerProfile(filePath, profiles, '  tim  ', { now: '2026-12-15T11:00:00.000Z' })
     expect(timAgain!.id).toBe(tim!.id)
@@ -79,8 +94,8 @@ describe('player-profiles (#364 persistent player names)', () => {
     const reloaded = loadPlayerProfiles(filePath)
     const savedTim = reloaded.find((p) => p.id === tim.id)!
     const savedAlice = reloaded.find((p) => p.id === alice.id)!
-    expect(savedTim.stats).toEqual({ gamesPlayed: 1, gamesWon: 1, totalDamageDealt: 42 })
-    expect(savedAlice.stats).toEqual({ gamesPlayed: 1, gamesWon: 0, totalDamageDealt: 19 })
+    expect(savedTim.stats).toMatchObject({ gamesPlayed: 1, gamesWon: 1, placements: { '1': 1 }, totalDamageDealt: 42 })
+    expect(savedAlice.stats).toMatchObject({ gamesPlayed: 1, gamesWon: 0, placements: { '2': 1 }, totalDamageDealt: 19 })
   })
 
   it('lists profiles sorted by lastSeenAt and appends unique saved-deck player names', () => {

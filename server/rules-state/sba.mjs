@@ -4,6 +4,7 @@ import { applyStaticControlEffects } from './rules-static-control.mjs'
 import { returnCardsLinkedToDepartedSources } from './lki-and-attachments.mjs'
 import { collectGraveyardEntryCandidates, holdChosenGraveyardReplacements } from './graveyard-moves.mjs'
 import { checkAndFinishSubgameIfOver } from '../engine/subgames.mjs'
+import { recordEliminationWave } from '../engine/player-stats.mjs'
 import { deriveCardCharacteristics, findBattlefieldCard, isCreature } from '../rules-characteristics.mjs'
 import { collectDyingCreatureReplacements } from './replacements.mjs'
 import { checkPermanentStateBasedActions } from './sba-permanents.mjs'
@@ -99,6 +100,9 @@ export function performStateBasedActions(seats, turnState) {
       gameOver: false,
       winnerSeatId: null,
     }
+  }
+  if (eliminatedSeatIds.length > 0) {
+    recordEliminationWave(turnState, eliminatedSeatIds)
   }
   const remainingPlayers = seats.filter((seat) => seat.resumeToken && !seat.isEliminated)
   const hasEliminatedPlayer = seats.some((seat) => seat.isEliminated)

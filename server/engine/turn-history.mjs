@@ -9,6 +9,7 @@ import { recordZoneMoveEvents } from './zone-move-history.mjs'
 import { recordP64aTurnEvents } from './domains/turn-event-tracking.mjs'
 import { recordP65cTurnHistory } from './domains/layers-and-text.mjs'
 import { recordP65aTurnEvents } from './domains/trigger-and-counter-statics.mjs'
+import { recordPlayerStatEvents } from './player-stats.mjs'
 import { markLandPlayedThisTurn } from '../rules-mana.mjs'
 // TW1: what happened this turn, for "this turn" counts with a filter
 // (turnState.turnHistory = { turnNumber, entries }). Each entry records an
@@ -201,6 +202,7 @@ export function recordTurnHistory(seats, turnState, events) {
   recordP64aTurnEvents(seats, turnState, events, { deriveCardCharacteristics, cardHasRule })
   recordP65cTurnHistory(seats, turnState, events)
   recordP65aTurnEvents(seats, turnState, events, { deriveCardCharacteristics, cardHasRule })
+  recordPlayerStatEvents(seats, turnState, events)
   const added = []
   const auxAdded = []
   entriesFor(seats, turnState, events, (entry) => added.push(entry))

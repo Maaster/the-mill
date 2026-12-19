@@ -588,6 +588,15 @@ export function advanceTurnWithCombat(seats, turnState, departingSeatId = null, 
     ...(turnState?.[Symbol.for('mtg.damageDealtBySeatThisGame')]
       ? { [Symbol.for('mtg.damageDealtBySeatThisGame')]: { ...turnState[Symbol.for('mtg.damageDealtBySeatThisGame')] } }
       : {}),
+    ...(turnState?.[Symbol.for('mtg.combatDamageDealtBySeatThisGame')]
+      ? { [Symbol.for('mtg.combatDamageDealtBySeatThisGame')]: { ...turnState[Symbol.for('mtg.combatDamageDealtBySeatThisGame')] } }
+      : {}),
+    ...(turnState?.[Symbol.for('mtg.damageReceivedBySeatThisGame')]
+      ? { [Symbol.for('mtg.damageReceivedBySeatThisGame')]: { ...turnState[Symbol.for('mtg.damageReceivedBySeatThisGame')] } }
+      : {}),
+    ...(turnState?.[Symbol.for('mtg.playerGameStats')]
+      ? { [Symbol.for('mtg.playerGameStats')]: turnState[Symbol.for('mtg.playerGameStats')] }
+      : {}),
     damagedSeatIdsThisTurn: [],
     combatDamagedSeatIdsThisTurn: [],
     damageDealtToSeatsThisTurn: {},

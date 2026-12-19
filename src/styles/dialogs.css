@@ -367,6 +367,21 @@
 .saved-deck-delete-button:disabled,
 .saved-deck-actions button.saved-deck-delete-button:disabled { opacity: 0.45; cursor: not-allowed; }
 
+.player-stats-dialog { width: min(880px, calc(100vw - 32px)); }
+.player-stats-list { display: grid; flex: 1; align-content: start; gap: 12px; overflow: auto; padding-top: 8px; }
+.player-stats-card { display: grid; gap: 10px; padding: 12px; border: 1px solid var(--line); border-radius: 8px; background: rgba(11, 17, 32, 0.88); }
+.player-stats-card-header { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--line); padding-bottom: 8px; }
+.player-stats-card-header h3 { margin: 0; font-size: 15px; color: #f8fafc; }
+.player-stats-card-header p { margin: 3px 0 0; color: var(--muted); font-size: 11px; }
+.player-stats-placements { display: flex; flex-wrap: wrap; gap: 5px; }
+.player-stats-placement-badge { padding: 2px 7px; border: 1px solid var(--line-strong); border-radius: 999px; background: rgba(20, 29, 50, 0.9); color: var(--ink); font: 600 10.5px/1.3 var(--mono); }
+.player-stats-placement-badge.is-first { border-color: rgba(231, 190, 91, 0.7); background: rgba(112, 82, 26, 0.36); color: var(--accent-gold); }
+.player-stats-metrics-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(145px, 1fr)); gap: 8px; }
+.player-stats-metric-group { display: grid; align-content: start; gap: 4px; padding: 8px 9px; border: 1px solid rgba(148, 163, 184, 0.14); border-radius: 6px; background: rgba(15, 23, 42, 0.65); }
+.player-stats-metric-heading { color: var(--accent-gold); font: 700 9.5px/1.2 var(--mono); letter-spacing: 0.08em; margin-bottom: 2px; }
+.player-stats-metric-row { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 11px; color: var(--muted); }
+.player-stats-metric-row strong { color: #f8fafc; font: 600 11.5px/1.2 var(--mono); }
+
 .supplemental-filters { display: grid; grid-template-columns: minmax(130px, 0.45fr) minmax(0, 1fr); gap: 10px; }
 .supplemental-filter-control { display: grid; gap: 5px; }
 
