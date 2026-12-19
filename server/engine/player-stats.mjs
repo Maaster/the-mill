@@ -2,28 +2,24 @@
 // `turnState` so `{ ...turnState }` preserves it across turn/step transitions
 // while serialized turnState snapshots remain untouched.
 
+import { PLAYER_STAT_DEFINITIONS } from '../../shared/player-stat-definitions.ts'
 import {
+  getCombatDamageDealtBySeatThisGame,
   getDamageDealtBySeatThisGame,
   getDamageEventsThisTurn,
   getDamageReceivedBySeatThisGame,
 } from './damage-history.mjs'
+import { isSacrificeEvent } from './trigger-events.mjs'
 
 const PLAYER_GAME_STATS = Symbol.for('mtg.playerGameStats')
 const RECORDED_STAT_EVENTS = new WeakSet()
 
 function createEmptySeatStats() {
-  return {
-    damageDealt: 0,
-    damageReceived: 0,
-    creaturesDestroyed: 0,
-    boardwipesPlayed: 0,
-    lifeGained: 0,
-    lifeLost: 0,
-    cardsMilledSelf: 0,
-    cardsMilledOpponents: 0,
-    spellsCountered: 0,
-    spellsHadCountered: 0,
+  const stats = {}
+  for (const def of PLAYER_STAT_DEFINITIONS) {
+    stats[def.gameKey] = 0
   }
+  return stats
 }
 
 function getOrCreateGameStats(turnState) {
@@ -52,16 +48,6 @@ export function incrementPlayerGameStat(turnState, seatId, field, amount = 1) {
   const seatStats = getOrCreateSeatStats(turnState, seatId)
   if (!seatStats || !(field in seatStats)) return
   seatStats[field] += amount
-}
-
-export function recordDamagePlayerStats(turnState, { sourceControllerSeatId, targetSeatId, amount } = {}) {
-  if (!Number.isSafeInteger(amount) || amount <= 0) return
-  if (Number.isSafeInteger(sourceControllerSeatId)) {
-    incrementPlayerGameStat(turnState, sourceControllerSeatId, 'damageDealt', amount)
-  }
-  if (Number.isSafeInteger(targetSeatId)) {
-    incrementPlayerGameStat(turnState, targetSeatId, 'damageReceived', amount)
-  }
 }
 
 export function recordEliminationWave(turnState, eliminatedSeatIds) {
@@ -177,8 +163,69 @@ export function recordPlayerStatEvents(seats, turnState, events, options = {}) {
       continue
     }
 
-    if ((event.type === 'creature-died' || event.type === 'creature-exiled' || (event.type === 'permanent-destroyed' && isCreatureEvent(event)))
-      && event.wasSacrificed !== true) {
+    if (event.type === 'spell-cast' && Number.isSafeInteger(event.seatId)) {
+      incrementPlayerGameStat(turnState, event.seatId, 'spellsCast', 1)
+      const origin = event.castOriginZone ?? event.sourceZone
+      if (origin === 'command' || event.isCommander === true) {
+        incrementPlayerGameStat(turnState, event.seatId, 'commanderCasts', 1)
+      }
+      continue
+    }
+
+    if (event.type === 'land-played' && Number.isSafeInteger(event.seatId)) {
+      incrementPlayerGameStat(turnState, event.seatId, 'landsPlayed', 1)
+      continue
+    }
+
+    if (event.type === 'card-drawn' && Number.isSafeInteger(event.seatId)) {
+      incrementPlayerGameStat(turnState, event.seatId, 'cardsDrawn', 1)
+      continue
+    }
+
+    if (event.type === 'card-discarded' && Number.isSafeInteger(event.seatId)) {
+      incrementPlayerGameStat(turnState, event.seatId, 'cardsDiscarded', 1)
+      continue
+    }
+
+    if (event.type === 'library-searched' && Number.isSafeInteger(event.seatId)) {
+      incrementPlayerGameStat(turnState, event.seatId, 'librariesSearched', 1)
+      continue
+    }
+
+    if (event.type === 'creature-attacks' && Number.isSafeInteger(event.seatId)) {
+      incrementPlayerGameStat(turnState, event.seatId, 'attacksDeclared', 1)
+      continue
+    }
+
+    if (event.type === 'permanent-entered' && typeof event.cardId === 'string' && event.wasCast !== true) {
+      let isToken = event.isToken === true
+      let seatId = Number.isSafeInteger(event.seatId) ? event.seatId : null
+      if (!isToken && Array.isArray(seats)) {
+        const holder = seats.find((seat) => (seat.battlefieldCards ?? []).some((card) => card.id === event.cardId))
+        const card = holder?.battlefieldCards?.find((entry) => entry.id === event.cardId)
+        if (card?.isToken === true) {
+          isToken = true
+          seatId ??= holder.id
+        }
+      }
+      if (isToken && Number.isSafeInteger(seatId)) {
+        incrementPlayerGameStat(turnState, seatId, 'tokensCreated', 1)
+      }
+      continue
+    }
+
+    if (isSacrificeEvent(event) || event.wasSacrificed === true) {
+      const seatId = Number.isSafeInteger(event.controllerSeatId)
+        ? event.controllerSeatId
+        : (Number.isSafeInteger(event.seatId) ? event.seatId : null)
+      if (Number.isSafeInteger(seatId)) {
+        incrementPlayerGameStat(turnState, seatId, 'permanentsSacrificed', 1)
+      }
+      continue
+    }
+
+    if (event.type === 'creature-died' || event.type === 'creature-exiled'
+      || (event.type === 'permanent-destroyed' && isCreatureEvent(event))) {
       const destroyers = resolveCreatureDestroyerSeatIds(turnState, event, resolvingSeatId)
       for (const seatId of destroyers) {
         incrementPlayerGameStat(turnState, seatId, 'creaturesDestroyed', 1)
@@ -234,19 +281,18 @@ export function getPlayerGameStats(turnState) {
       bySeatId[seatId] = { ...createEmptySeatStats(), ...stats }
     }
   }
-  const damageDealtBySeat = getDamageDealtBySeatThisGame(turnState)
-  for (const [seatIdKey, amount] of Object.entries(damageDealtBySeat)) {
-    const seatId = Number(seatIdKey)
-    if (!Number.isSafeInteger(seatId) || amount <= 0) continue
-    bySeatId[seatId] ??= createEmptySeatStats()
-    bySeatId[seatId].damageDealt += amount
-  }
-  const damageReceivedBySeat = getDamageReceivedBySeatThisGame(turnState)
-  for (const [seatIdKey, amount] of Object.entries(damageReceivedBySeat)) {
-    const seatId = Number(seatIdKey)
-    if (!Number.isSafeInteger(seatId) || amount <= 0) continue
-    bySeatId[seatId] ??= createEmptySeatStats()
-    bySeatId[seatId].damageReceived += amount
+  const damageMaps = [
+    ['damageDealt', getDamageDealtBySeatThisGame(turnState)],
+    ['combatDamageDealt', getCombatDamageDealtBySeatThisGame(turnState)],
+    ['damageReceived', getDamageReceivedBySeatThisGame(turnState)],
+  ]
+  for (const [field, map] of damageMaps) {
+    for (const [seatIdKey, amount] of Object.entries(map)) {
+      const seatId = Number(seatIdKey)
+      if (!Number.isSafeInteger(seatId) || amount <= 0) continue
+      bySeatId[seatId] ??= createEmptySeatStats()
+      bySeatId[seatId][field] += amount
+    }
   }
   const eliminationOrder = Array.isArray(raw?.eliminationOrder)
     ? raw.eliminationOrder.map((wave) => [...wave])

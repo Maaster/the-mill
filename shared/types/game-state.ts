@@ -1,6 +1,7 @@
 // Shared game-state, seat, turn, stack, combat, and decision snapshot types.
 
 import type { PendingKeywordChoiceKind } from '../pending-choice-kinds.ts'
+import type { PlayerStatProfileKey } from '../player-stat-definitions.ts'
 import type {
   LandManaAbilityOption,
   LandSearchKind,
@@ -39,17 +40,7 @@ export type PlayerProfileStats = {
   gamesWon: number
   draws: number
   placements: Record<string, number>
-  totalDamageDealt: number
-  totalDamageReceived: number
-  creaturesDestroyed: number
-  boardwipesPlayed: number
-  totalLifeGained: number
-  totalLifeLost: number
-  cardsMilledSelf: number
-  cardsMilledOpponents: number
-  spellsCountered: number
-  spellsHadCountered: number
-}
+} & Record<PlayerStatProfileKey, number>
 
 export type PlayerProfileSummary = {
   id: string | null

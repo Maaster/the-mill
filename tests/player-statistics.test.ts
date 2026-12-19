@@ -109,8 +109,9 @@ describe('player statistics tracking (#1)', () => {
     recordTurnHistory(seats, ts, [counterEvent])
 
     const stats = getPlayerGameStats(ts)
-    expect(stats.bySeatId[1]).toEqual({
+    expect(stats.bySeatId[1]).toMatchObject({
       damageDealt: 8, // 5 to player + 3 to creature
+      combatDamageDealt: 5,
       damageReceived: 4,
       creaturesDestroyed: 4, // 1 lethal damage + 3 from Wrath
       boardwipesPlayed: 1,
@@ -121,8 +122,9 @@ describe('player statistics tracking (#1)', () => {
       spellsCountered: 0,
       spellsHadCountered: 0,
     })
-    expect(stats.bySeatId[2]).toEqual({
+    expect(stats.bySeatId[2]).toMatchObject({
       damageDealt: 4,
+      combatDamageDealt: 4,
       damageReceived: 5,
       creaturesDestroyed: 1, // Murder
       boardwipesPlayed: 0,
@@ -133,8 +135,9 @@ describe('player statistics tracking (#1)', () => {
       spellsCountered: 0,
       spellsHadCountered: 1,
     })
-    expect(stats.bySeatId[3]).toEqual({
+    expect(stats.bySeatId[3]).toMatchObject({
       damageDealt: 0,
+      combatDamageDealt: 0,
       damageReceived: 0,
       creaturesDestroyed: 0,
       boardwipesPlayed: 0,
@@ -287,7 +290,7 @@ describe('player statistics tracking (#1)', () => {
     })
   })
 
-  it('does not count sacrificed creatures as creatures destroyed', () => {
+  it('does not count sacrificed creatures as creatures destroyed, and records them under permanentsSacrificed', () => {
     const seats = [createDefaultSeat(1), createDefaultSeat(2)]
     const ts: Record<string, any> = { ...createRulesRuntimeState(), turnNumber: 1 }
     const sacEvent: Record<string, any> = {
@@ -301,5 +304,36 @@ describe('player statistics tracking (#1)', () => {
     recordTurnHistory(seats, ts, [sacEvent])
     const stats = getPlayerGameStats(ts)
     expect(stats.bySeatId[1]?.creaturesDestroyed ?? 0).toBe(0)
+    expect(stats.bySeatId[1]?.permanentsSacrificed ?? 0).toBe(1)
+  })
+
+  it('tracks registry-driven simple stats (spells cast, commander casts, lands played, draws, discards, searches, attacks, tokens)', () => {
+    const seats = [createDefaultSeat(1), createDefaultSeat(2)]
+    seats[0].battlefieldCards.push({ id: 'tok-1', name: 'Soldier', type_line: 'Token Creature — Soldier', isToken: true } as any)
+    const ts: Record<string, any> = { ...createRulesRuntimeState(), turnNumber: 1 }
+
+    recordTurnHistory(seats, ts, [
+      { type: 'spell-cast', seatId: 1, cardId: 's1', sourceZone: 'hand' },
+      { type: 'spell-cast', seatId: 1, cardId: 'cmd1', castOriginZone: 'command' },
+      { type: 'land-played', seatId: 1, cardId: 'l1' },
+      { type: 'card-drawn', seatId: 1, cardId: 'd1' },
+      { type: 'card-drawn', seatId: 1, cardId: 'd2' },
+      { type: 'card-discarded', seatId: 1, cardId: 'x1' },
+      { type: 'library-searched', seatId: 1 },
+      { type: 'creature-attacks', seatId: 1, cardId: 'tok-1' },
+      { type: 'permanent-entered', seatId: 1, cardId: 'tok-1', isToken: true },
+    ])
+
+    const stats = getPlayerGameStats(ts)
+    expect(stats.bySeatId[1]).toMatchObject({
+      spellsCast: 2,
+      commanderCasts: 1,
+      landsPlayed: 1,
+      cardsDrawn: 2,
+      cardsDiscarded: 1,
+      librariesSearched: 1,
+      attacksDeclared: 1,
+      tokensCreated: 1,
+    })
   })
 })

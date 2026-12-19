@@ -1,4 +1,5 @@
 import type { PlayerProfileStats, PlayerProfileSummary } from '../models.ts'
+import { PLAYER_STAT_DEFINITIONS, PLAYER_STAT_GROUPS } from '../../shared/player-stat-definitions.ts'
 
 export type PlayerStatsDialogDeps = {
   setToolsDrawerOpen: (open: boolean) => void
@@ -99,28 +100,16 @@ function renderPlayerCard(player: PlayerProfileSummary): HTMLElement {
 
   const grid = document.createElement('div')
   grid.className = 'player-stats-metrics-grid'
-  grid.append(
-    buildMetricGroup('DAMAGE', [
-      ['Dealt', stats.totalDamageDealt],
-      ['Received', stats.totalDamageReceived],
-    ]),
-    buildMetricGroup('LIFE', [
-      ['Gained', stats.totalLifeGained],
-      ['Lost', stats.totalLifeLost],
-    ]),
-    buildMetricGroup('BOARD', [
-      ['Creatures destroyed', stats.creaturesDestroyed],
-      ['Boardwipes played', stats.boardwipesPlayed],
-    ]),
-    buildMetricGroup('MILL', [
-      ['Milled self', stats.cardsMilledSelf],
-      ['Milled opponents', stats.cardsMilledOpponents],
-    ]),
-    buildMetricGroup('COUNTERSPELLS', [
-      ['Spells countered', stats.spellsCountered],
-      ['Had countered', stats.spellsHadCountered],
-    ]),
-  )
+  for (const group of PLAYER_STAT_GROUPS) {
+    const defs = PLAYER_STAT_DEFINITIONS.filter((def) => def.group === group)
+    if (defs.length === 0) continue
+    grid.append(
+      buildMetricGroup(
+        group,
+        defs.map((def) => [def.label, stats[def.profileKey] ?? 0]),
+      ),
+    )
+  }
 
   card.append(header, grid)
   return card

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
+import { PLAYER_STAT_DEFINITIONS } from '../../shared/player-stat-definitions.ts'
 import { writeFileAtomicSync } from '../util/atomic-file.mjs'
 
 export const MAX_PLAYER_NAME_LENGTH = 40
@@ -38,44 +39,32 @@ function sanitizePlacements(rawPlacements) {
 }
 
 export function createEmptyPlayerStats() {
-  return {
+  const stats = {
     gamesPlayed: 0,
     gamesWon: 0,
     draws: 0,
     placements: {},
-    totalDamageDealt: 0,
-    totalDamageReceived: 0,
-    creaturesDestroyed: 0,
-    boardwipesPlayed: 0,
-    totalLifeGained: 0,
-    totalLifeLost: 0,
-    cardsMilledSelf: 0,
-    cardsMilledOpponents: 0,
-    spellsCountered: 0,
-    spellsHadCountered: 0,
   }
+  for (const def of PLAYER_STAT_DEFINITIONS) {
+    stats[def.profileKey] = 0
+  }
+  return stats
 }
 
 export function sanitizeStats(rawStats) {
   const gamesPlayed = nonNegativeInt(rawStats?.gamesPlayed)
   const gamesWonRaw = nonNegativeInt(rawStats?.gamesWon)
   const gamesWon = Math.min(gamesWonRaw, Math.max(gamesPlayed, gamesWonRaw))
-  return {
+  const stats = {
     gamesPlayed,
     gamesWon,
     draws: nonNegativeInt(rawStats?.draws),
     placements: sanitizePlacements(rawStats?.placements),
-    totalDamageDealt: nonNegativeInt(rawStats?.totalDamageDealt),
-    totalDamageReceived: nonNegativeInt(rawStats?.totalDamageReceived),
-    creaturesDestroyed: nonNegativeInt(rawStats?.creaturesDestroyed),
-    boardwipesPlayed: nonNegativeInt(rawStats?.boardwipesPlayed),
-    totalLifeGained: nonNegativeInt(rawStats?.totalLifeGained),
-    totalLifeLost: nonNegativeInt(rawStats?.totalLifeLost),
-    cardsMilledSelf: nonNegativeInt(rawStats?.cardsMilledSelf),
-    cardsMilledOpponents: nonNegativeInt(rawStats?.cardsMilledOpponents),
-    spellsCountered: nonNegativeInt(rawStats?.spellsCountered),
-    spellsHadCountered: nonNegativeInt(rawStats?.spellsHadCountered),
   }
+  for (const def of PLAYER_STAT_DEFINITIONS) {
+    stats[def.profileKey] = nonNegativeInt(rawStats?.[def.profileKey])
+  }
+  return stats
 }
 
 function sanitizeProfile(raw) {
@@ -247,21 +236,13 @@ export function recordGameResultForPlayers(
     }
 
     const seatGameStats = gameStats?.bySeatId?.[seat.id] ?? null
-    const dealt = seatGameStats
-      ? nonNegativeInt(seatGameStats.damageDealt)
-      : nonNegativeInt(Number(damageDealtBySeatId?.[seat.id] ?? 0))
-    if (dealt > 0) profile.stats.totalDamageDealt += dealt
-
     if (seatGameStats) {
-      profile.stats.totalDamageReceived += nonNegativeInt(seatGameStats.damageReceived)
-      profile.stats.creaturesDestroyed += nonNegativeInt(seatGameStats.creaturesDestroyed)
-      profile.stats.boardwipesPlayed += nonNegativeInt(seatGameStats.boardwipesPlayed)
-      profile.stats.totalLifeGained += nonNegativeInt(seatGameStats.lifeGained)
-      profile.stats.totalLifeLost += nonNegativeInt(seatGameStats.lifeLost)
-      profile.stats.cardsMilledSelf += nonNegativeInt(seatGameStats.cardsMilledSelf)
-      profile.stats.cardsMilledOpponents += nonNegativeInt(seatGameStats.cardsMilledOpponents)
-      profile.stats.spellsCountered += nonNegativeInt(seatGameStats.spellsCountered)
-      profile.stats.spellsHadCountered += nonNegativeInt(seatGameStats.spellsHadCountered)
+      for (const def of PLAYER_STAT_DEFINITIONS) {
+        profile.stats[def.profileKey] += nonNegativeInt(seatGameStats[def.gameKey])
+      }
+    } else {
+      const dealt = nonNegativeInt(Number(damageDealtBySeatId?.[seat.id] ?? 0))
+      if (dealt > 0) profile.stats.totalDamageDealt += dealt
     }
 
     profile.lastSeenAt = now
