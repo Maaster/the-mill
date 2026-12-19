@@ -2,12 +2,19 @@ import { randomUUID } from 'node:crypto'
 import { takePublicReveals } from '../engine/damage-history.mjs'
 import { getRedactedFaceDownStackLabel, isFaceDownStackItem } from '../faces/face-down-identity.mjs'
 
-const GAME_LOG_LIMIT = 200
+const GAME_LOG_LIMIT = 10000
 const SEAT_COLORS = ['Coral', 'Cerulean', 'Mint', 'Gold']
 
-export function createGameLog({ getIo, getSeats, getTurnState }) {
-  const gameLog = []
+export function createGameLog({ getIo, emitToTable, getSeats, getTurnState, initialEntries = [], onLogMutated = null }) {
+  const gameLog = Array.isArray(initialEntries) ? [...initialEntries] : []
   const pendingLifeLog = new Map()
+  const emitEvent = (event, ...args) => {
+    if (typeof emitToTable === 'function') {
+      emitToTable(event, ...args)
+    } else {
+      getIo()?.emit(event, ...args)
+    }
+  }
 
   function getGameLogPlayerName(seat) {
     if (seat?.playerName && seat.playerName !== `Player ${seat.id}`) return seat.playerName
@@ -28,7 +35,8 @@ export function createGameLog({ getIo, getSeats, getTurnState }) {
     const entry = { id: randomUUID(), message, kind, timestamp: Date.now(), turnNumber }
     gameLog.push(entry)
     if (gameLog.length > GAME_LOG_LIMIT) gameLog.shift()
-    getIo()?.emit('game-log-entry', entry)
+    emitEvent('game-log-entry', entry)
+    onLogMutated?.()
   }
 
   function flushLifeLog(seatId) {
@@ -103,7 +111,8 @@ export function createGameLog({ getIo, getSeats, getTurnState }) {
   function clearGameLog() {
     clearPendingTimers()
     gameLog.length = 0
-    getIo()?.emit('game-log-cleared')
+    emitEvent('game-log-cleared')
+    onLogMutated?.()
   }
 
   function logRulesResolutionEvents(response, {

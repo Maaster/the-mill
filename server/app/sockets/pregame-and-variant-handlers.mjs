@@ -53,7 +53,7 @@ export function registerPregameAndVariantHandlers(socket, ctx) {
     if (!response.ok) return respond(acknowledge, response)
     ctx.setTurnState(response.turnState)
     ctx.judgeService.resetAll()
-    ctx.io.emit('judge-public-cleared')
+    ctx.emitToTable('judge-public-cleared')
     const starter = seats.find((item) => item.id === response.startingSeatId)
     const startingPlaneName = response.turnState.planechaseEnabled && response.turnState.activePlanes?.[0]?.name
       ? ` Starting plane: ${response.turnState.activePlanes[0].name}.`

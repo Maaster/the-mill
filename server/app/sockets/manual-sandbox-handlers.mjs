@@ -190,7 +190,7 @@ export function registerManualSandboxHandlers(socket, ctx) {
     if (!result.ok) return respond(acknowledge, result)
     if (zone === 'library') {
       if (zoneViewers?.set(socket.id, auth.seat.id, targetSeat.id, 'library')) {
-        ctx.io.emit('zone-viewers', zoneViewers.list())
+        ctx.emitToTable('zone-viewers', zoneViewers.list())
       }
       const actorName = log.getGameLogPlayerName(auth.seat)
       const targetLabel = auth.seat.id === targetSeat.id

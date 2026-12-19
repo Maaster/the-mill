@@ -149,11 +149,11 @@ test.describe('Automated UI Interaction Archetypes (#346)', () => {
       await interceptExternalAssets(page1)
       await interceptExternalAssets(page2)
 
-      await page1.goto('/')
+      await page1.goto('/table/default')
       await claimSeatInUi(page1, 1)
       await page1.locator('[data-testid="player-panel-1"][data-view-role="self"]').waitFor({ state: 'visible' })
 
-      await page2.goto('/')
+      await page2.goto('/table/default')
       await claimSeatInUi(page2, 2)
       await page2.locator('[data-testid="player-panel-2"][data-view-role="self"]').waitFor({ state: 'visible' })
 

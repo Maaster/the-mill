@@ -1,8 +1,8 @@
-import type { GameLogEntry, JudgeEntry, JudgeStatus, SeatSnapshot, ServerResponse, TableSyncPayload, TurnState, ZoneViewerEntry } from '../models.ts'
+import type { GameLogEntry, JudgeEntry, JudgeStatus, SeatSnapshot, ServerResponse, ServerVersionPayload, TableSummary, TableSyncPayload, TurnState, ZoneViewerEntry } from '../models.ts'
 import type { socket as SocketInstance } from './socket.ts'
 import { fetchScryfallCollection } from './deck-data.ts'
 import type { TableStore } from '../state/table-store.ts'
-import { SEAT_RESUME_TOKEN_KEY } from '../state/table-store.ts'
+import { clearSeatResumeToken, loadSeatResumeToken } from '../state/table-store.ts'
 import { FRONTEND_VERSION } from '../version.ts'
 
 export type { ZoneViewerEntry }
@@ -39,6 +39,10 @@ export type TableSocketSyncDeps = {
   onClearGameLog: () => void
   onRenderZoneViewers: (viewers: ZoneViewerEntry[]) => void
   onRemoveLibrarySearchCard: (cardId: string) => void
+  onTableMetaUpdated?: (meta: TableSummary) => void
+  onTableNotFound?: (error: string) => void
+  onTableDeleted?: () => void
+  initialServerVersion?: ServerVersionPayload | null
   zoneAnimator: {
     captureBeforeRender(): void
     animateAfterRender(seats: SeatSnapshot[], stack: NonNullable<TurnState['stack']>): void
@@ -76,9 +80,15 @@ export function createTableSocketSync(deps: TableSocketSyncDeps) {
     onClearGameLog,
     onRenderZoneViewers,
     onRemoveLibrarySearchCard,
+    onTableMetaUpdated,
+    onTableNotFound,
+    onTableDeleted,
+    initialServerVersion = null,
     zoneAnimator,
     judgeDrawer,
   } = deps
+
+  const tableId = typeof store.getTableId === 'function' ? store.getTableId() : 'default'
 
   let notifiedVersionMismatch = ''
 
@@ -251,15 +261,50 @@ export function createTableSocketSync(deps: TableSocketSyncDeps) {
   }
 
   function resumeSavedSeat(): void {
-    if (!socket.connected) return
-    const resumeToken = localStorage.getItem(SEAT_RESUME_TOKEN_KEY)
+    if (!socket.connected || destroyed) return
+    if (store.isTableCompleted?.()) return
+    const resumeToken = loadSeatResumeToken(tableId)
     if (!resumeToken) return
     socket.timeout(5000).emit('resume-seat', resumeToken, (error: Error | null, response: ServerResponse) => {
+      if (destroyed) return
       if (error) showTableNotice('The table server did not respond while restoring your seat.')
       else if (!response.ok) {
-        if (response.error !== 'That seat is still connected in another tab.') localStorage.removeItem(SEAT_RESUME_TOKEN_KEY)
-        showTableNotice(response.error ?? 'Your previous seat is no longer available.')
+        if (response.error !== 'That seat is still connected in another tab.'
+          && response.error !== 'This table is completed and read-only.') {
+          clearSeatResumeToken(tableId)
+        }
+        if (response.error !== 'This table is completed and read-only.') {
+          showTableNotice(response.error ?? 'Your previous seat is no longer available.')
+        }
       }
+    })
+  }
+
+  function joinCurrentTable(): void {
+    if (!socket.connected || destroyed) return
+    lastTableSyncSeq = -1
+    hasAtomicTableSync = false
+    if (typeof socket.timeout !== 'function') {
+      resumeSavedSeat()
+      return
+    }
+    socket.timeout(5000).emit('join-table', { tableId }, (error: Error | null, response: ServerResponse & { table?: TableSummary }) => {
+      if (destroyed) return
+      if (error) {
+        showTableNotice('The table server did not respond while joining this table.')
+        return
+      }
+      if (!response?.ok) {
+        const msg = response?.error ?? `Table "${tableId}" could not be joined.`
+        showTableNotice(msg)
+        onTableNotFound?.(msg)
+        return
+      }
+      if (response.table) {
+        store.setTableMeta?.(response.table)
+        onTableMetaUpdated?.(response.table)
+      }
+      resumeSavedSeat()
     })
   }
 
@@ -268,7 +313,7 @@ export function createTableSocketSync(deps: TableSocketSyncDeps) {
     connectionLabel.textContent = 'CONNECTED'
     onRenderTable(store.getSeats())
     tableNotice.textContent = ''
-    resumeSavedSeat()
+    joinCurrentTable()
   }
 
   const handleDisconnect = (): void => {
@@ -359,6 +404,7 @@ export function createTableSocketSync(deps: TableSocketSyncDeps) {
 
   const handleTableSync = (payload: TableSyncPayload): void => {
     if (destroyed || !payload || !Array.isArray(payload.seats) || !payload.turnState) return
+    if (payload.tableId && payload.tableId !== tableId) return
     if (typeof payload.stateSeq === 'number' && payload.stateSeq <= lastTableSyncSeq) return
     if (typeof payload.stateSeq === 'number') {
       lastTableSyncSeq = payload.stateSeq
@@ -366,8 +412,24 @@ export function createTableSocketSync(deps: TableSocketSyncDeps) {
     hasAtomicTableSync = true
     pendingSeats = null
     pendingTurnState = null
+    if (payload.tableMeta) {
+      store.setTableMeta?.(payload.tableMeta)
+      onTableMetaUpdated?.(payload.tableMeta)
+    }
     store.setTurnState(payload.turnState)
     onRenderTable(payload.seats)
+  }
+
+  const handleTableMeta = (meta: TableSummary): void => {
+    if (destroyed || !meta || meta.id !== tableId) return
+    store.setTableMeta?.(meta)
+    onTableMetaUpdated?.(meta)
+  }
+
+  const handleTableDeleted = (payload: { tableId: string }): void => {
+    if (destroyed || payload?.tableId !== tableId) return
+    showTableNotice('This table was deleted.')
+    onTableDeleted?.()
   }
 
   const handleTableState = (seats: SeatSnapshot[]): void => {
@@ -383,7 +445,7 @@ export function createTableSocketSync(deps: TableSocketSyncDeps) {
   }
 
   const handleBoardReset = (): void => {
-    localStorage.removeItem(SEAT_RESUME_TOKEN_KEY)
+    clearSeatResumeToken(tableId)
     store.setCopiedCard(null)
     store.setSelectedCard(null)
     zoneAnimator.reset()
@@ -407,6 +469,8 @@ export function createTableSocketSync(deps: TableSocketSyncDeps) {
   listen('disconnect', handleDisconnect)
   listen('server-version', handleServerVersion)
   listen('table-sync', handleTableSync)
+  listen('table-meta', handleTableMeta)
+  listen('table-deleted', handleTableDeleted)
   listen('table-state', handleTableState)
   listen('game-log-history', (entries: GameLogEntry[]) => onRenderGameLog(entries))
   listen('game-log-entry', (entry: GameLogEntry) => onAppendGameLogEntry(entry))
@@ -419,7 +483,13 @@ export function createTableSocketSync(deps: TableSocketSyncDeps) {
   listen('turn-state', handleTurnState)
   listen('board-reset', handleBoardReset)
 
-  if (socket.connected) resumeSavedSeat()
+  if (initialServerVersion) handleServerVersion(initialServerVersion)
+
+  if (socket.connected) {
+    connectionDot.dataset.state = 'online'
+    connectionLabel.textContent = 'CONNECTED'
+    joinCurrentTable()
+  }
 
   function destroy(): void {
     destroyed = true
@@ -428,6 +498,9 @@ export function createTableSocketSync(deps: TableSocketSyncDeps) {
     hasAtomicTableSync = false
     lastTableSyncSeq = -1
     for (const unsubscribe of unsubscribers) unsubscribe()
+    if (socket.connected && typeof socket.emit === 'function') {
+      socket.emit('leave-table')
+    }
   }
 
   return {

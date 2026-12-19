@@ -3,19 +3,17 @@ import { existsSync, readFileSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Server } from 'socket.io'
-import { createAiSeatManager } from './server/ai/ai-seat-manager.mjs'
 import { createCardCatalog } from './server/card-catalog.mjs'
 import { createCardImageStore } from './server/decks/card-images.mjs'
-import { createJudgeService } from './server/judge/judge-service.mjs'
 import { loadPlayerProfiles } from './server/table/player-profiles.mjs'
 import { loadSavedDecks } from './server/decks/saved-decks.mjs'
-import { createZoneViewers } from './server/table/seat-session.mjs'
+import { disconnectSeat } from './server/table/seat-session.mjs'
 import {
   createHttpRequestHandler,
   createSocketIoCorsOptions,
   isAllowedCorsOrigin,
 } from './server/app/http-routes.mjs'
-import { createTableContext } from './server/app/table-context.mjs'
+import { createTableManager, DEFAULT_TABLE_ID } from './server/app/table-manager.mjs'
 import { createTestRouteHandler } from './server/app/test-routes.mjs'
 import { registerManualSandboxHandlers } from './server/app/sockets/manual-sandbox-handlers.mjs'
 import { registerRulesGameplayHandlers } from './server/app/sockets/rules-gameplay-handlers.mjs'
@@ -26,12 +24,16 @@ const staticFilesPath = join(serverDir, 'dist')
 const packageMetadata = JSON.parse(readFileSync(join(serverDir, 'package.json'), 'utf8'))
 export const BACKEND_VERSION = typeof packageMetadata?.version === 'string' ? packageMetadata.version : '0.1.0'
 
+const PAUSED_ALLOWED_EVENTS = new Set(['zone-view', 'ask-judge', 'resume-seat', 'disconnect'])
+const COMPLETED_ALLOWED_EVENTS = new Set(['zone-view', 'ask-judge', 'disconnect'])
+
 export async function createTableServer(options = {}) {
   const testMode = options.testMode ?? process.env.TEST_MODE === '1'
   const {
     port = Number(process.env.SOCKET_PORT ?? 3001),
     host = '0.0.0.0',
     tableStatePath = process.env.TABLE_STATE_PATH ?? join(serverDir, 'data', 'table-state.json'),
+    tablesDir = options.tablesDir ?? process.env.TABLES_DIR ?? join(dirname(tableStatePath), 'tables'),
     cardDatabasePath = process.env.CARD_DATABASE_PATH ?? join(dirname(tableStatePath), 'cards.sqlite'),
     cardImagesDir = options.cardImagesDir !== undefined
       ? options.cardImagesDir
@@ -69,12 +71,15 @@ export async function createTableServer(options = {}) {
   })
   const savedDecks = loadSavedDecksFromDisk ? loadSavedDecks(savedDecksPath) : []
   const playerProfiles = loadSavedPlayersFromDisk ? loadPlayerProfiles(playersPath) : []
-  const zoneViewers = createZoneViewers()
+  const withLocalImages = (value) => cardImageStore.resolveCardImagesInValue(value)
 
-  const ctx = createTableContext({
+  let httpServer = null
+
+  const tableManager = createTableManager({
+    tablesDir,
+    legacyTableStatePath: tableStatePath,
     backendVersion: BACKEND_VERSION,
     testMode,
-    tableStatePath,
     savedDecksPath,
     playersPath,
     staticDir,
@@ -90,22 +95,35 @@ export async function createTableServer(options = {}) {
     cardImageStore,
     savedDecks,
     playerProfiles,
-    zoneViewers,
+    judgeFetchImpl,
+    judgeConfig,
+    aiDecksDir: options.aiDecksDir ?? join(serverDir, 'data', 'ai-decks'),
+    aiStepDelayMs: options.aiStepDelayMs,
+    getServerUrl: () => {
+      const address = httpServer?.address?.()
+      const boundPort = typeof address === 'object' && address ? address.port : port
+      return boundPort ? `http://127.0.0.1:${boundPort}` : null
+    },
   })
 
-  const judgeService = createJudgeService({
-    getSeats: () => ctx.seats,
-    getTurnState: () => ctx.getTurnState(),
-    getGameLog: () => ctx.log.gameLog,
+  const defaultCtx = tableManager.getDefaultTable()
+
+  const testRouteHandler = testMode ? createTestRouteHandler(tableManager) : null
+  httpServer = createServer(createHttpRequestHandler({
+    tableManager,
+    backendVersion: BACKEND_VERSION,
+    testMode,
+    savedDecksPath,
+    persistSavedDecks,
+    staticDir,
+    crPath,
     cardCatalog,
-    fetchImpl: judgeFetchImpl,
-    config: testMode && judgeConfig.apiKey === undefined ? { ...judgeConfig, apiKey: '' } : judgeConfig,
-    ...(crPath ? { crPath } : {}),
-  })
-  ctx.judgeService = judgeService
+    cardImageStore,
+    withLocalImages,
+    savedDecks,
+    playerProfiles,
+  }, testRouteHandler))
 
-  const testRouteHandler = testMode ? createTestRouteHandler(ctx) : null
-  const httpServer = createServer(createHttpRequestHandler(ctx, testRouteHandler))
   const io = new Server(httpServer, {
     cors: createSocketIoCorsOptions(),
     allowRequest: (request, callback) => {
@@ -116,57 +134,226 @@ export async function createTableServer(options = {}) {
       callback('Origin not allowed', false)
     },
   })
-  ctx.io = io
-
-  const aiSeatManager = createAiSeatManager({
-    getServerUrl: () => {
-      const address = httpServer.address()
-      const boundPort = typeof address === 'object' && address ? address.port : port
-      return boundPort ? `http://127.0.0.1:${boundPort}` : null
-    },
-    seats: ctx.seats,
-    getTurnState: () => ctx.getTurnState(),
-    savedDecks,
-    cardCatalog,
-    aiDecksDir: options.aiDecksDir ?? join(serverDir, 'data', 'ai-decks'),
-    defaultStepDelayMs: options.aiStepDelayMs ?? (testMode ? 35 : 450),
-    onSeatMutated: () => {
-      ctx.broadcastTable()
-    },
-  })
-  ctx.aiSeatManager = aiSeatManager
+  tableManager.setIo(io)
 
   io.on('connection', (socket) => {
     const rawSocketOn = socket.on.bind(socket)
-    socket.on = (eventName, handler) => rawSocketOn(eventName, (...args) => {
-      const maybeAck = typeof args[args.length - 1] === 'function' ? args[args.length - 1] : undefined
-      try {
-        const result = handler(...args)
-        if (result && typeof result.then === 'function') {
-          result.catch((error) => {
-            console.error(`Unhandled async error in socket event "${eventName}":`, error)
-            respond(maybeAck, { ok: false, error: 'An unexpected server error occurred.' })
-          })
+    const rawSocketOff = socket.off.bind(socket)
+    let currentCtx = null
+    let tableListeners = []
+
+    function wrapSafeHandler(eventName, handler, guardCtx = null) {
+      return (...args) => {
+        const maybeAck = typeof args[args.length - 1] === 'function' ? args[args.length - 1] : undefined
+        if (guardCtx && eventName !== 'disconnect') {
+          const status = guardCtx.getTableMeta?.()?.status
+          if (status === 'paused' && !PAUSED_ALLOWED_EVENTS.has(eventName)) {
+            respond(maybeAck, { ok: false, error: 'This table is paused. Resume it to continue playing.' })
+            return
+          }
+          if (status === 'completed' && !COMPLETED_ALLOWED_EVENTS.has(eventName)) {
+            respond(maybeAck, { ok: false, error: 'This table is completed and read-only.' })
+            return
+          }
         }
-      } catch (error) {
-        console.error(`Unhandled error in socket event "${eventName}":`, error)
-        respond(maybeAck, { ok: false, error: 'An unexpected server error occurred.' })
+        try {
+          const result = handler(...args)
+          if (result && typeof result.then === 'function') {
+            result.catch((error) => {
+              console.error(`Unhandled async error in socket event "${eventName}":`, error)
+              respond(maybeAck, { ok: false, error: 'An unexpected server error occurred.' })
+            })
+          }
+        } catch (error) {
+          console.error(`Unhandled error in socket event "${eventName}":`, error)
+          respond(maybeAck, { ok: false, error: 'An unexpected server error occurred.' })
+        }
       }
+    }
+
+    function detachFromCurrentTable({ isDisconnecting = false } = {}) {
+      if (!currentCtx) return
+      const prevCtx = currentCtx
+      currentCtx = null
+      socket.data.tableId = null
+
+      for (const [eventName, listener] of tableListeners) {
+        rawSocketOff(eventName, listener)
+      }
+      tableListeners = []
+
+      if (!isDisconnecting) {
+        socket.leave(prevCtx.roomName)
+      }
+      if (!prevCtx.isShuttingDown?.()) {
+        prevCtx.zoneViewers.remove(socket.id)
+        prevCtx.emitToTable('zone-viewers', prevCtx.zoneViewers.list())
+        const seat = prevCtx.getSocketSeat(socket.id)
+        if (seat) {
+          const disconnected = disconnectSeat(seat, socket.id)
+          if (disconnected) prevCtx.broadcastTable()
+        }
+      }
+      tableManager.evictIfIdle(prevCtx.tableId)
+    }
+
+    function attachToTable(targetCtx) {
+      if (currentCtx?.tableId === targetCtx.tableId) {
+        targetCtx.emitTableSyncToSocket(socket)
+        const meta = targetCtx.getTableMeta?.()
+        if (meta) socket.emit('table-meta', meta)
+        socket.emit('zone-viewers', targetCtx.zoneViewers.list())
+        socket.emit('game-log-history', targetCtx.log.gameLog)
+        socket.emit('judge-status', targetCtx.judgeService.getStatus())
+        socket.emit('judge-public-history', targetCtx.judgeService.getPublicHistory())
+        return
+      }
+
+      detachFromCurrentTable()
+      currentCtx = targetCtx
+      socket.data.tableId = targetCtx.tableId
+      socket.join(targetCtx.roomName)
+
+      const scopedSocket = new Proxy(socket, {
+        get(target, prop, receiver) {
+          if (prop === 'on') {
+            return (eventName, handler) => {
+              const wrapped = wrapSafeHandler(eventName, handler, targetCtx)
+              tableListeners.push([eventName, wrapped])
+              rawSocketOn(eventName, wrapped)
+              return scopedSocket
+            }
+          }
+          const value = Reflect.get(target, prop, receiver)
+          return typeof value === 'function' ? value.bind(target) : value
+        },
+      })
+
+      registerSessionAndDeckHandlers(scopedSocket, targetCtx)
+      registerRulesGameplayHandlers(scopedSocket, targetCtx)
+      registerManualSandboxHandlers(scopedSocket, targetCtx)
+
+      targetCtx.emitTableSyncToSocket(socket)
+      const meta = targetCtx.getTableMeta?.()
+      if (meta) socket.emit('table-meta', meta)
+      socket.emit('zone-viewers', targetCtx.zoneViewers.list())
+      socket.emit('game-log-history', targetCtx.log.gameLog)
+      socket.emit('judge-status', targetCtx.judgeService.getStatus())
+      socket.emit('judge-public-history', targetCtx.judgeService.getPublicHistory())
+    }
+
+    // Global & lobby socket events (persist across table switches)
+    rawSocketOn('list-tables', wrapSafeHandler('list-tables', (acknowledge) => {
+      respond(acknowledge, { ok: true, tables: tableManager.listTables() })
+    }))
+
+    rawSocketOn('create-table', wrapSafeHandler('create-table', (payload, acknowledge) => {
+      if (typeof payload === 'function') {
+        acknowledge = payload
+        payload = {}
+      }
+      const res = tableManager.createTable({
+        id: typeof payload?.id === 'string' ? payload.id : undefined,
+        name: typeof payload?.name === 'string' ? payload.name : undefined,
+        rulesEnabled: payload?.rulesEnabled === true,
+        planechaseEnabled: payload?.planechaseEnabled === true,
+      })
+      respond(acknowledge, res.ok ? { ok: true, table: res.table } : { ok: false, error: res.error })
+    }))
+
+    rawSocketOn('rename-table', wrapSafeHandler('rename-table', (payload, acknowledge) => {
+      const tableId = typeof payload?.tableId === 'string' ? payload.tableId : currentCtx?.tableId
+      const res = tableManager.renameTable(tableId, payload?.name)
+      respond(acknowledge, res)
+    }))
+
+    rawSocketOn('delete-table', wrapSafeHandler('delete-table', (payload, acknowledge) => {
+      const tableId = typeof payload === 'string' ? payload : payload?.tableId
+      const res = tableManager.deleteTable(tableId)
+      respond(acknowledge, res)
+    }))
+
+    rawSocketOn('pause-table', wrapSafeHandler('pause-table', (payload, acknowledge) => {
+      if (typeof payload === 'function') {
+        acknowledge = payload
+        payload = {}
+      }
+      const tableId = typeof payload === 'string'
+        ? payload
+        : (typeof payload?.tableId === 'string' ? payload.tableId : currentCtx?.tableId ?? DEFAULT_TABLE_ID)
+      const res = tableManager.pauseTable(tableId)
+      respond(acknowledge, res)
+    }))
+
+    rawSocketOn('resume-table', wrapSafeHandler('resume-table', async (payload, acknowledge) => {
+      if (typeof payload === 'function') {
+        acknowledge = payload
+        payload = {}
+      }
+      const tableId = typeof payload === 'string'
+        ? payload
+        : (typeof payload?.tableId === 'string' ? payload.tableId : currentCtx?.tableId ?? DEFAULT_TABLE_ID)
+      const res = await tableManager.resumeTable(tableId)
+      respond(acknowledge, res)
+    }))
+
+    rawSocketOn('complete-table', wrapSafeHandler('complete-table', (payload, acknowledge) => {
+      if (typeof payload === 'function') {
+        acknowledge = payload
+        payload = {}
+      }
+      const tableId = typeof payload === 'string'
+        ? payload
+        : (typeof payload?.tableId === 'string' ? payload.tableId : currentCtx?.tableId ?? DEFAULT_TABLE_ID)
+      const res = tableManager.completeTable(tableId)
+      respond(acknowledge, res)
+    }))
+
+    rawSocketOn('join-table', wrapSafeHandler('join-table', (payload, acknowledge) => {
+      const tableId = typeof payload === 'string'
+        ? payload.trim()
+        : (typeof payload?.tableId === 'string' ? payload.tableId.trim() : '')
+      if (!tableId) {
+        return respond(acknowledge, { ok: false, error: 'Specify a tableId to join.' })
+      }
+      const targetCtx = tableManager.getTable(tableId)
+        ?? (tableId === DEFAULT_TABLE_ID ? tableManager.getDefaultTable() : null)
+      if (!targetCtx) {
+        return respond(acknowledge, { ok: false, error: `Table "${tableId}" was not found.` })
+      }
+      attachToTable(targetCtx)
+      respond(acknowledge, { ok: true, table: targetCtx.getTableMeta() })
+    }))
+
+    rawSocketOn('leave-table', wrapSafeHandler('leave-table', (acknowledge) => {
+      detachFromCurrentTable()
+      respond(acknowledge, { ok: true })
+    }))
+
+    rawSocketOn('disconnect', () => {
+      detachFromCurrentTable({ isDisconnecting: true })
     })
 
     socket.emit('server-version', {
       backendVersion: BACKEND_VERSION,
       ...(testMode ? { testMode: true } : {}),
     })
-    ctx.emitTableSyncToSocket(socket)
-    socket.emit('zone-viewers', zoneViewers.list())
-    socket.emit('game-log-history', ctx.log.gameLog)
-    socket.emit('judge-status', judgeService.getStatus())
-    socket.emit('judge-public-history', judgeService.getPublicHistory())
+    socket.emit('tables-list-updated', tableManager.listTables())
 
-    registerSessionAndDeckHandlers(socket, ctx)
-    registerRulesGameplayHandlers(socket, ctx)
-    registerManualSandboxHandlers(socket, ctx)
+    const query = socket.handshake?.query ?? {}
+    const isLobbyOnly = query.clientMode === 'spa' || query.lobby === '1'
+    const requestedTableId = typeof query.tableId === 'string' && query.tableId.trim()
+      ? query.tableId.trim()
+      : null
+
+    if (requestedTableId) {
+      const targetCtx = tableManager.getTable(requestedTableId)
+        ?? (requestedTableId === DEFAULT_TABLE_ID ? tableManager.getDefaultTable() : null)
+      if (targetCtx) attachToTable(targetCtx)
+    } else if (!isLobbyOnly) {
+      const fallbackCtx = tableManager.getDefaultTable()
+      if (fallbackCtx) attachToTable(fallbackCtx)
+    }
   })
 
   async function listen(listenPort = port, listenHost = host) {
@@ -178,21 +365,15 @@ export async function createTableServer(options = {}) {
       })
     })
     const address = httpServer.address()
-    return typeof address === 'object' && address ? address.port : listenPort
+    const boundPort = typeof address === 'object' && address ? address.port : listenPort
+    void tableManager.reattachActiveAiSeats()
+    return boundPort
   }
 
   async function close() {
     cardImageStore.cancelSync()
-    try {
-      ctx.beginShutdown()
-    } catch (error) {
-      console.error('Unable to flush table state on close:', error)
-    }
-    aiSeatManager.removeAllAiSeats()
-    ctx.log.clearPendingTimers()
+    tableManager.closeAll()
     await new Promise((resolveClose) => io.close(() => resolveClose()))
-    ctx.cancelPendingSave()
-    ctx.stopPriorityAutomation()
     if (httpServer.listening) {
       await new Promise((resolveClose) => httpServer.close(() => resolveClose()))
     }
@@ -208,17 +389,18 @@ export async function createTableServer(options = {}) {
   return {
     httpServer,
     io,
-    seats: ctx.seats,
+    tableManager,
+    seats: defaultCtx.seats,
     cardCatalog,
     cardImageStore,
-    getTurnState: () => ctx.getTurnState(),
-    setTurnState: (nextTurnState) => ctx.setTurnState(nextTurnState),
-    broadcastTable: ctx.broadcastTable,
-    flushPendingSave: ctx.flushPendingSave,
-    flushTableStateSave: ctx.flushPendingSave,
-    serializeSeats: ctx.serializeSeats,
-    serializeTurnStateForSocket: ctx.serializeTurnStateForSocket,
-    judgeService,
+    getTurnState: () => tableManager.getDefaultTable()?.getTurnState() ?? defaultCtx.getTurnState(),
+    setTurnState: (nextTurnState) => (tableManager.getDefaultTable() ?? defaultCtx).setTurnState(nextTurnState),
+    broadcastTable: () => (tableManager.getDefaultTable() ?? defaultCtx).broadcastTable(),
+    flushPendingSave: () => tableManager.flushAllPendingSaves(),
+    flushTableStateSave: () => tableManager.flushAllPendingSaves(),
+    serializeSeats: (socketId) => (tableManager.getDefaultTable() ?? defaultCtx).serializeSeats(socketId),
+    serializeTurnStateForSocket: (socketId) => (tableManager.getDefaultTable() ?? defaultCtx).serializeTurnStateForSocket(socketId),
+    judgeService: defaultCtx.judgeService,
     listen,
     close,
   }

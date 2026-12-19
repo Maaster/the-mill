@@ -6,15 +6,35 @@ import { buildNormalizedTurnState, hydrateSavedTurnState } from './turn-state-pe
 
 export { buildNormalizedTurnState }
 
+export const TABLE_STATE_SCHEMA_VERSION = 2
+
 function readSavedTable(filePath) {
+  if (!filePath) return null
   try {
     const savedTable = JSON.parse(readFileSync(filePath, 'utf8'))
-    if (Array.isArray(savedTable)) return { seats: savedTable, turnState: null }
+    if (Array.isArray(savedTable)) return { seats: savedTable, turnState: null, gameLog: [] }
     if (Array.isArray(savedTable?.seats)) return savedTable
   } catch {
     return null
   }
   return null
+}
+
+function sanitizeGameLogEntries(entries) {
+  if (!Array.isArray(entries)) return []
+  const sanitized = []
+  for (const entry of entries) {
+    if (!entry || typeof entry !== 'object') continue
+    if (typeof entry.message !== 'string' || entry.message.length === 0) continue
+    sanitized.push({
+      id: typeof entry.id === 'string' && entry.id.length > 0 ? entry.id : `log-${sanitized.length + 1}`,
+      message: entry.message.slice(0, 2000),
+      kind: entry.kind === 'life' ? 'life' : 'card',
+      timestamp: Number.isFinite(entry.timestamp) ? entry.timestamp : Date.now(),
+      turnNumber: Number.isSafeInteger(entry.turnNumber) && entry.turnNumber >= 0 ? entry.turnNumber : 0,
+    })
+  }
+  return sanitized
 }
 
 export function loadTableState(filePath, defaultSeats) {
@@ -28,10 +48,26 @@ export function loadTurnState(filePath, seats) {
   return hydrateSavedTurnState(savedTurnState, seats)
 }
 
-export function saveTableState(filePath, seats, turnState = buildNormalizedTurnState({
-  creaturesEnteredThisTurnBySeatId: {},
-  ...sanitizeRulesRuntimeState(null),
-})) {
+export function loadGameLog(filePath) {
+  const savedLog = readSavedTable(filePath)?.gameLog
+  return sanitizeGameLogEntries(savedLog)
+}
+
+export function saveTableState(
+  filePath,
+  seats,
+  turnState = buildNormalizedTurnState({
+    creaturesEnteredThisTurnBySeatId: {},
+    ...sanitizeRulesRuntimeState(null),
+  }),
+  gameLog = [],
+) {
   const savedSeats = serializeSeatsForSave(seats)
-  writeFileAtomicSync(filePath, JSON.stringify({ seats: savedSeats, turnState }))
+  const savedLog = sanitizeGameLogEntries(gameLog)
+  writeFileAtomicSync(filePath, JSON.stringify({
+    schemaVersion: TABLE_STATE_SCHEMA_VERSION,
+    seats: savedSeats,
+    turnState,
+    gameLog: savedLog,
+  }))
 }

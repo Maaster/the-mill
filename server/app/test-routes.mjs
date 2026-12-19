@@ -65,9 +65,23 @@ export function buildSeedCard(ctx, entry, seatId, zone, index = 0) {
   return card
 }
 
-export function createTestRouteHandler(ctx) {
+export function createTestRouteHandler(tableManagerOrCtx) {
+  const resolveCtx = (requestUrl, payload = null) => {
+    if (typeof tableManagerOrCtx?.getTable === 'function') {
+      const tableId = requestUrl?.searchParams?.get('tableId')
+        ?? (typeof payload?.tableId === 'string' && payload.tableId.trim() ? payload.tableId.trim() : 'default')
+      return tableManagerOrCtx.getTable(tableId) ?? (tableId === 'default' ? tableManagerOrCtx.getDefaultTable() : null)
+    }
+    return tableManagerOrCtx
+  }
+
   return async function handleTestRoute(request, response, requestPath, requestUrl) {
     if (requestPath === '/api/test/state' && request.method === 'GET') {
+      const ctx = resolveCtx(requestUrl)
+      if (!ctx) {
+        respondJson(response, 404, { ok: false, error: 'Table not found.' })
+        return true
+      }
       respondJson(response, 200, {
         ok: true,
         seats: ctx.seats,
@@ -85,6 +99,11 @@ export function createTestRouteHandler(ctx) {
           ok: false,
           error: error instanceof Error ? error.message : 'Invalid boardstate snapshot.',
         })
+        return true
+      }
+      const ctx = resolveCtx(requestUrl, payload)
+      if (!ctx) {
+        respondJson(response, 404, { ok: false, error: 'Table not found.' })
         return true
       }
       const queryPreserveClaims = requestUrl?.searchParams?.get('preserveClaims') === '1'
@@ -109,6 +128,11 @@ export function createTestRouteHandler(ctx) {
       } catch {
         payload = {}
       }
+      const ctx = resolveCtx(requestUrl, payload)
+      if (!ctx) {
+        respondJson(response, 404, { ok: false, error: 'Table not found.' })
+        return true
+      }
       const preserveClaims = payload?.preserveClaims === true
       ctx.resetTableState({
         preserveClaims,
@@ -116,7 +140,7 @@ export function createTestRouteHandler(ctx) {
         clearZoneViewers: true,
       })
       ctx.broadcastTable()
-      if (!preserveClaims) ctx.io.emit('board-reset')
+      if (!preserveClaims) ctx.emitToTable('board-reset')
       respondJson(response, 200, { ok: true })
       return true
     }
@@ -130,6 +154,11 @@ export function createTestRouteHandler(ctx) {
           ok: false,
           error: error instanceof Error ? error.message : 'Invalid seed payload.',
         })
+        return true
+      }
+      const ctx = resolveCtx(requestUrl, payload)
+      if (!ctx) {
+        respondJson(response, 404, { ok: false, error: 'Table not found.' })
         return true
       }
       const preserveClaims = payload?.preserveClaims !== false

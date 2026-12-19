@@ -97,9 +97,14 @@ function renderPlayer(player: Player, allPlayers: Player[]): string {
 export function renderTableArenaTemplate(players: Player[]): string {
   return `    <header class="table-hud-top">
       <div class="hud-left">
+        <button class="hud-home-btn" id="back-to-homescreen" data-testid="back-to-homescreen" type="button" title="Return to Homescreen lobby">← Lobby</button>
         <div class="brand-badge" data-testid="brand-badge" title="The Mill">
           <img class="brand-logo-img" src="/the-mill-logo.png" alt="" aria-hidden="true" />
           <span class="brand-badge-title">The Mill</span>
+        </div>
+        <div class="table-status-pill" id="table-status-pill" data-testid="table-status-pill" data-status="active">
+          <span class="table-name-badge" id="table-name-badge" data-testid="table-name-badge">Main Table</span>
+          <span class="table-status-label" id="table-status-label" data-testid="table-status-label">Active</span>
         </div>
         <div class="turn-status-pill" data-testid="turn-status-pill" aria-live="polite">
           <span class="status-dot" id="connection-dot" data-state="offline" title="Connection status"></span>
@@ -122,6 +127,13 @@ export function renderTableArenaTemplate(players: Player[]): string {
         <nav class="player-switcher" id="player-switcher" data-testid="player-switcher" aria-label="Players at the table"></nav>
       </div>
     </header>
+    <div class="table-lifecycle-banner" id="table-lifecycle-banner" data-testid="table-lifecycle-banner" role="status" hidden>
+      <span class="table-lifecycle-banner-text" id="table-lifecycle-banner-text" data-testid="table-lifecycle-banner-text"></span>
+      <div class="table-lifecycle-banner-actions">
+        <button type="button" class="table-lifecycle-btn is-primary" id="banner-resume-table" data-testid="banner-resume-table" hidden>Resume Game</button>
+        <button type="button" class="table-lifecycle-btn" id="banner-back-home" data-testid="banner-back-home">Back to Homescreen</button>
+      </div>
+    </div>
 
     <main class="playmat-arena">
       <section class="playmat" data-layout="two-player-focus" data-testid="playmat" aria-label="Magic: The Gathering tabletop">

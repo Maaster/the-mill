@@ -63,12 +63,13 @@ export {
   summarizeAppliedContinuousEffects,
 }
 
-export function serializeSeatsUncached(seats, turnState, socketId) {
+export function serializeSeatsUncached(seats, turnState, socketId, options = {}) {
+  const revealAll = options?.revealAll === true
   const socketSeat = typeof socketId === 'string' && socketId.length > 0
     ? getSocketOwnedSeat(seats, socketId)
     : undefined
   const viewerSeatId = socketSeat?.id ?? null
-  const canViewerSeeSeat = (seat) => canViewerSeeSeatPrivateZones(seats, turnState, viewerSeatId, seat)
+  const canViewerSeeSeat = (seat) => revealAll || canViewerSeeSeatPrivateZones(seats, turnState, viewerSeatId, seat)
   const getOwnedSeat = () => getActingSeatForSocket(seats, turnState, socketId)
   const revealTopCards = shouldRevealLibraryTopCards(seats)
   const canActForSeat = (seat) => getOwnedSeat()?.id === seat.id
@@ -218,7 +219,7 @@ export function serializeSeatsUncached(seats, turnState, socketId) {
       exileCards: [
         ...seat.exileCards.map((card) => {
           // RV44: a face-down exiled card is shown to the players who may look at it (406.3).
-          if (!canViewerSeeExileCardIdentity(seats, turnState, viewerSeatId, card)) {
+          if (!revealAll && !canViewerSeeExileCardIdentity(seats, turnState, viewerSeatId, card)) {
             return hideFaceDownCardIdentity(card, 'card')
           }
           const playSeatIds = exilePlaySeatIds(seats, turnState, card)
@@ -360,7 +361,7 @@ export function serializeSeatsUncached(seats, turnState, socketId) {
               ...(activeEffects.length > 0 ? { activeEffects } : {}),
             }
             : {}
-          const canPeekFaceDown = canViewerSeeBattlefieldCardIdentity(seats, turnState, viewerSeatId, seat, card)
+          const canPeekFaceDown = revealAll || canViewerSeeBattlefieldCardIdentity(seats, turnState, viewerSeatId, seat, card)
           if (canPeekFaceDown) {
             return {
               ...hiddenCard,
@@ -439,17 +440,18 @@ export function serializeSeatsUncached(seats, turnState, socketId) {
               const card = redactSecretChoiceForViewer({ ...entry.card }, viewerSeatId)
               delete card.awakenedLandOriginal
               delete card.conspiracyAgenda
-              return card.isFlipped === true ? hideFaceDownCardIdentity(card) : card
+              return card.isFlipped === true && !revealAll ? hideFaceDownCardIdentity(card) : card
             }))),
     }
   })
 }
 
-export function serializeSeats(seats, turnState, socketId, withLocalImages = (value) => value) {
-  return withLocalImages(withDerivationCache(seats, turnState, () => serializeSeatsUncached(seats, turnState, socketId)))
+export function serializeSeats(seats, turnState, socketId, withLocalImages = (value) => value, options = {}) {
+  return withLocalImages(withDerivationCache(seats, turnState, () => serializeSeatsUncached(seats, turnState, socketId, options)))
 }
 
-export function serializeTurnStateForSocket(seats, turnState, socketId, withLocalImages = (value) => value) {
+export function serializeTurnStateForSocket(seats, turnState, socketId, withLocalImages = (value) => value, options = {}) {
+  const revealAll = options?.revealAll === true
   const socketSeat = typeof socketId === 'string' && socketId.length > 0
     ? getSocketOwnedSeat(seats, socketId)
     : undefined
@@ -461,7 +463,7 @@ export function serializeTurnStateForSocket(seats, turnState, socketId, withLoca
       const cardSnapshot = item.cardSnapshot
       let publicItem = item
       const controllerSeat = seats.find((seat) => seat.id === item.controllerSeatId)
-      if (!canViewerSeeStackItemIdentity(seats, turnState, viewerSeatId, item)) {
+      if (!revealAll && !canViewerSeeStackItemIdentity(seats, turnState, viewerSeatId, item)) {
         publicItem = {
           ...item,
           label: getRedactedFaceDownStackLabel(item),

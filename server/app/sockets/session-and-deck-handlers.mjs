@@ -124,7 +124,7 @@ export function registerSessionAndDeckHandlers(socket, ctx) {
       resetThread: payload?.resetThread === true,
     })
     if (result.ok && result.scope === 'public' && result.entry) {
-      ctx.io.emit('judge-public-message', result.entry)
+      ctx.emitToTable('judge-public-message', result.entry)
     }
     respond(acknowledge, result)
   })
@@ -141,7 +141,7 @@ export function registerSessionAndDeckHandlers(socket, ctx) {
         return respond(acknowledge, { ok: false, error: 'Take a seat before clearing the shared judge chat.' })
       }
       ctx.judgeService.clearHistory({ scope: 'public' })
-      ctx.io.emit('judge-public-cleared')
+      ctx.emitToTable('judge-public-cleared')
       return respond(acknowledge, { ok: true, scope: 'public' })
     }
     ctx.judgeService.clearHistory({ scope: 'private', seatId: callerSeat?.id ?? null })
@@ -160,7 +160,7 @@ export function registerSessionAndDeckHandlers(socket, ctx) {
       if (!seats.some((seat) => seat.id === targetSeatId)) return
       if (!zoneViewers.set(socket.id, viewerSeat.id, targetSeatId, zone)) return
     }
-    ctx.io.emit('zone-viewers', zoneViewers.list())
+    ctx.emitToTable('zone-viewers', zoneViewers.list())
   })
 
   socket.on('claim-seat', (payload, acknowledge) => {
@@ -382,7 +382,7 @@ export function registerSessionAndDeckHandlers(socket, ctx) {
     if (!seat) return respond(acknowledge, { ok: false, error: 'You do not currently have a seat.' })
 
     zoneViewers.remove(socket.id)
-    ctx.io.emit('zone-viewers', zoneViewers.list())
+    ctx.emitToTable('zone-viewers', zoneViewers.list())
     const turnState = ctx.getTurnState()
     const wasCurrentPlayer = turnState.activeSeatId === seat.id
     releaseSeat(seat, seats)
@@ -616,14 +616,14 @@ export function registerSessionAndDeckHandlers(socket, ctx) {
       clearZoneViewers: true,
     })
     ctx.broadcastTable()
-    ctx.io.emit('board-reset')
+    ctx.emitToTable('board-reset')
     respond(acknowledge, { ok: true })
   })
 
   socket.on('disconnect', () => {
     if (ctx.isShuttingDown?.()) return
     zoneViewers.remove(socket.id)
-    ctx.io.emit('zone-viewers', zoneViewers.list())
+    ctx.emitToTable('zone-viewers', zoneViewers.list())
     const seat = ctx.getSocketSeat(socket.id)
     if (seat) {
       const disconnected = disconnectSeat(seat, socket.id)

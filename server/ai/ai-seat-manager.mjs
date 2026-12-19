@@ -137,6 +137,7 @@ function isCommanderReadyDeck(deck) {
 }
 
 export function createAiSeatManager({
+  tableId = 'default',
   getServerUrl,
   seats,
   getTurnState,
@@ -311,6 +312,7 @@ export function createAiSeatManager({
     try {
       conn = await connectBotSocket(serverUrl, {
         timeoutMs: 5000,
+        tableId,
         onStateChange: () => scheduleTick(),
         onDisconnect: () => {
           if (!bot) return
@@ -418,6 +420,11 @@ export function createAiSeatManager({
       return { ok: false, error: claimRes?.error ?? 'AI could not claim seat.' }
     }
     seat.isAi = true
+    seat.aiConfig = {
+      policy,
+      stepDelayMs: Math.max(10, Number(stepDelayMs ?? defaultStepDelayMs) || 450),
+      deckName: deck.deckName,
+    }
     const cleanName = typeof aiName === 'string' && aiName.trim()
       ? aiName.trim().slice(0, 32)
       : `AI (${deck.deckName})`.slice(0, 32)
@@ -471,12 +478,15 @@ export function createAiSeatManager({
       }
       bot.socket.disconnect()
     }
-    if (seat) seat.isAi = false
+    if (seat) {
+      seat.isAi = false
+      seat.aiConfig = null
+    }
     if (onSeatMutated) onSeatMutated()
     return { ok: true, seatId: id }
   }
 
-  function removeAllAiSeats() {
+  function detachAllAiSeats() {
     for (const [id, bot] of [...activeBots.entries()]) {
       bot.stopped = true
       if (bot.timer) {
@@ -486,16 +496,173 @@ export function createAiSeatManager({
       bot.socket.disconnect()
       activeBots.delete(id)
     }
+  }
+
+  function removeAllAiSeats() {
+    detachAllAiSeats()
     for (const seat of seats) {
       if (seat.isAi) seat.isAi = false
+      if (seat.aiConfig) seat.aiConfig = null
     }
+  }
+
+  async function reattachAiSeat(seat) {
+    const id = Number(seat?.id)
+    if (!seat || seat.isAi !== true || !seat.resumeToken) {
+      return { ok: false, error: 'Seat is not a persisted AI seat.' }
+    }
+    if (activeBots.has(id) || pendingSeatAdditions.has(id)) {
+      return { ok: true, seatId: id, alreadyAttached: true }
+    }
+    const serverUrl = getServerUrl()
+    if (!serverUrl) {
+      return { ok: false, error: 'Server is not listening yet.' }
+    }
+
+    pendingSeatAdditions.add(id)
+    try {
+      let bot = null
+      let scheduleTick = () => {}
+
+      let conn
+      try {
+        conn = await connectBotSocket(serverUrl, {
+          timeoutMs: 5000,
+          tableId,
+          onStateChange: () => scheduleTick(),
+          onDisconnect: () => {
+            if (!bot) return
+            bot.stopped = true
+            if (bot.timer) {
+              clearTimeout(bot.timer)
+              bot.timer = null
+            }
+            activeBots.delete(id)
+          },
+        })
+      } catch (err) {
+        return { ok: false, error: `Unable to reconnect AI seat: ${err instanceof Error ? err.message : String(err)}` }
+      }
+
+      const { socket, state } = conn
+      const policy = typeof seat.aiConfig?.policy === 'string' ? seat.aiConfig.policy : 'v1'
+      const stepDelayMs = Math.max(10, Number(seat.aiConfig?.stepDelayMs ?? defaultStepDelayMs) || 450)
+
+      bot = {
+        seatId: id,
+        socket,
+        policy,
+        stepDelayMs,
+        rng: createRng(Date.now() + id * 997),
+        timer: null,
+        busy: false,
+        stopped: false,
+        lastTurnNumber: -1,
+        actionsThisTurn: 0,
+        lastFp: '',
+        failedActionKeys: new Set(),
+        activationCounts: new Map(),
+        mulligansTaken: 0,
+      }
+
+      const runStep = async () => {
+        if (bot.stopped || bot.busy) return
+        const sView = state.seats
+        const tView = state.turnState
+        if (!sView || !tView || tView.gameOver) return
+        if (!tView.gameStarted && !tView.rulesEnabled) return
+
+        const turnNum = tView.turnNumber ?? 0
+        if (turnNum !== bot.lastTurnNumber) {
+          bot.lastTurnNumber = turnNum
+          bot.actionsThisTurn = 0
+          bot.activationCounts.clear()
+        }
+
+        const fp = buildStateFingerprint(sView, tView, id)
+        if (fp !== bot.lastFp) {
+          bot.lastFp = fp
+          bot.failedActionKeys.clear()
+        }
+
+        const action = selectBotAction({
+          seats: sView,
+          turnState: tView,
+          seatId: id,
+          rng: bot.rng,
+          policy: bot.policy,
+          failedActionKeys: bot.failedActionKeys,
+          activationCounts: bot.activationCounts,
+          mulligansTaken: bot.mulligansTaken,
+          forcePass: bot.actionsThisTurn >= 60,
+        })
+        if (!action) return
+
+        bot.busy = true
+        try {
+          bot.actionsThisTurn += 1
+          if (action.kind === 'mulligan') bot.mulligansTaken += 1
+          if (action.capKey) {
+            bot.activationCounts.set(action.capKey, (bot.activationCounts.get(action.capKey) ?? 0) + 1)
+          }
+          const execRes = await executeActionWithRetries({
+            socket,
+            clientState: state,
+            seatId: id,
+            action,
+            rng: bot.rng,
+            isStopped: () => bot.stopped,
+          })
+          if (!execRes.ok && action.actionKey) {
+            bot.failedActionKeys.add(action.actionKey)
+          }
+        } finally {
+          bot.busy = false
+          if (!bot.stopped) scheduleTick()
+        }
+      }
+
+      scheduleTick = () => {
+        if (bot.stopped || bot.busy || bot.timer) return
+        bot.timer = setTimeout(() => {
+          bot.timer = null
+          void runStep()
+        }, bot.stepDelayMs)
+      }
+
+      const resumeRes = await emitAck(socket, 'resume-seat', seat.resumeToken)
+      if (!resumeRes?.ok) {
+        socket.disconnect()
+        return { ok: false, error: resumeRes?.error ?? 'AI could not resume seat.' }
+      }
+      seat.isAi = true
+      activeBots.set(id, bot)
+      scheduleTick()
+      return { ok: true, seatId: id, playerName: seat.playerName }
+    } finally {
+      pendingSeatAdditions.delete(id)
+    }
+  }
+
+  async function reattachAllAiSeats() {
+    const results = []
+    for (const seat of seats) {
+      if (seat.isAi === true && seat.resumeToken && !activeBots.has(seat.id)) {
+        const res = await reattachAiSeat(seat)
+        results.push({ seatId: seat.id, ...res })
+      }
+    }
+    return results
   }
 
   return {
     listAvailableDecks,
     addAiSeat,
     removeAiSeat,
+    detachAllAiSeats,
     removeAllAiSeats,
+    reattachAiSeat,
+    reattachAllAiSeats,
     isAiSeat: (seatId) => activeBots.has(Number(seatId)),
     getAiSeatIds: () => [...activeBots.keys()],
   }

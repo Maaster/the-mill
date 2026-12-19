@@ -158,6 +158,7 @@ function isValidScryfallIdentifier(identifier) {
 
 export function createHttpRequestHandler(ctx, testRouteHandler = null) {
   const {
+    tableManager = null,
     backendVersion,
     testMode,
     savedDecksPath,
@@ -170,6 +171,12 @@ export function createHttpRequestHandler(ctx, testRouteHandler = null) {
     savedDecks,
     playerProfiles,
   } = ctx
+
+  const resolveTableCtx = (tableIdParam) => {
+    if (!tableManager) return ctx
+    const id = typeof tableIdParam === 'string' && tableIdParam.trim() ? tableIdParam.trim() : 'default'
+    return tableManager.getTable(id)
+  }
 
   return async function handleHttpRequest(request, response) {
     let requestPath
@@ -193,16 +200,83 @@ export function createHttpRequestHandler(ctx, testRouteHandler = null) {
       return respondJson(response, 200, { backendVersion })
     }
 
+    if (tableManager && requestPath === '/api/tables' && request.method === 'GET') {
+      return respondJson(response, 200, { ok: true, tables: tableManager.listTables() })
+    }
+
+    if (tableManager && requestPath === '/api/tables' && request.method === 'POST') {
+      let body = {}
+      try {
+        body = await readJsonRequest(request)
+      } catch {
+        return respondJson(response, 400, { ok: false, error: 'Invalid table creation payload.' })
+      }
+      const res = tableManager.createTable({
+        id: typeof body?.id === 'string' ? body.id : undefined,
+        name: typeof body?.name === 'string' ? body.name : undefined,
+        rulesEnabled: body?.rulesEnabled === true,
+        planechaseEnabled: body?.planechaseEnabled === true,
+      })
+      return respondJson(response, res.ok ? 201 : 400, res.ok
+        ? { ok: true, table: res.table }
+        : { ok: false, error: res.error })
+    }
+
+    const tableActionMatch = tableManager
+      ? requestPath.match(/^\/api\/tables\/([^/]+)\/(pause|resume|complete|rename)$/)
+      : null
+    if (tableActionMatch && request.method === 'POST') {
+      const [, tableId, action] = tableActionMatch
+      if (action === 'pause') {
+        const res = tableManager.pauseTable(tableId)
+        return respondJson(response, res.ok ? 200 : 400, res)
+      }
+      if (action === 'resume') {
+        const res = await tableManager.resumeTable(tableId)
+        return respondJson(response, res.ok ? 200 : 400, res)
+      }
+      if (action === 'complete') {
+        const res = tableManager.completeTable(tableId)
+        return respondJson(response, res.ok ? 200 : 400, res)
+      }
+      if (action === 'rename') {
+        let body = {}
+        try {
+          body = await readJsonRequest(request)
+        } catch {
+          return respondJson(response, 400, { ok: false, error: 'Invalid rename payload.' })
+        }
+        const res = tableManager.renameTable(tableId, body?.name)
+        return respondJson(response, res.ok ? 200 : 400, res)
+      }
+    }
+
+    const tableMatch = tableManager ? requestPath.match(/^\/api\/tables\/([^/]+)$/) : null
+    if (tableMatch && request.method === 'GET') {
+      const meta = tableManager.getTableMeta(tableMatch[1])
+      return respondJson(response, meta ? 200 : 404, meta ? { ok: true, table: meta } : { ok: false, error: 'Table not found.' })
+    }
+    if (tableMatch && request.method === 'DELETE') {
+      const res = tableManager.deleteTable(tableMatch[1])
+      return respondJson(response, res.ok ? 200 : 404, res)
+    }
+
     if (requestPath === '/api/boardstate/export' && request.method === 'GET') {
+      const targetCtx = resolveTableCtx(requestUrl.searchParams.get('tableId'))
+      if (!targetCtx) {
+        return respondJson(response, 404, { ok: false, error: 'Table not found.' })
+      }
       const frontendVersion = requestUrl.searchParams.get('frontendVersion') ?? undefined
       const asDownload = requestUrl.searchParams.get('download') === '1'
         || requestUrl.searchParams.get('download') === 'true'
-      const currentTurnState = typeof ctx.getTurnState === 'function' ? ctx.getTurnState() : null
-      const occupiedCount = (ctx.seats ?? []).filter((seat) => Boolean(seat?.resumeToken || seat?.ownerSocketId)).length
-      if (currentTurnState?.gameStarted === true && currentTurnState?.gameOver !== true && occupiedCount >= 2) {
-        ctx.log?.appendGameLogEntry?.('A debug boardstate snapshot was exported.', 'card')
+      const currentTurnState = typeof targetCtx.getTurnState === 'function' ? targetCtx.getTurnState() : null
+      const occupiedCount = (targetCtx.seats ?? []).filter((seat) => Boolean(seat?.resumeToken || seat?.ownerSocketId)).length
+      const tableStatus = targetCtx.getTableMeta?.()?.status
+      if (tableStatus !== 'completed' && tableStatus !== 'paused'
+        && currentTurnState?.gameStarted === true && currentTurnState?.gameOver !== true && occupiedCount >= 2) {
+        targetCtx.log?.appendGameLogEntry?.('A debug boardstate snapshot was exported.', 'card')
       }
-      const payload = buildBoardstateExport(ctx, { frontendVersion })
+      const payload = buildBoardstateExport(targetCtx, { frontendVersion })
       const filename = buildBoardstateExportFilename(payload)
       const headers = {
         'Content-Type': 'application/json; charset=utf-8',
@@ -217,7 +291,9 @@ export function createHttpRequestHandler(ctx, testRouteHandler = null) {
     }
 
     if (requestPath === '/api/judge/status' && request.method === 'GET') {
-      return respondJson(response, 200, ctx.judgeService.getStatus())
+      const targetCtx = resolveTableCtx(requestUrl.searchParams.get('tableId'))
+      if (!targetCtx) return respondJson(response, 404, { error: 'Table not found.' })
+      return respondJson(response, 200, targetCtx.judgeService.getStatus())
     }
 
     if (requestPath.startsWith('/api/cr/') && request.method === 'GET') {
@@ -315,7 +391,8 @@ export function createHttpRequestHandler(ctx, testRouteHandler = null) {
     }
 
     if (requestPath === '/api/ai-decks' && request.method === 'GET') {
-      const decks = ctx.aiSeatManager ? ctx.aiSeatManager.listAvailableDecks() : []
+      const targetCtx = resolveTableCtx(requestUrl.searchParams.get('tableId')) ?? tableManager?.getDefaultTable?.()
+      const decks = targetCtx?.aiSeatManager ? targetCtx.aiSeatManager.listAvailableDecks() : []
       return respondJson(response, 200, { decks })
     }
 

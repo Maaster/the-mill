@@ -229,13 +229,13 @@ describe('Remediation D — Server Gameplay, Persistence, Reset, Zone-Exit & Bou
       expect(restoredTurn.lifeLostTotalThisTurn).toBe(7)
     })
 
-    it('cleanly releases persisted AI seats on server startup so reloaded tables never deadlock', async () => {
+    it('migrates legacy table-state.json into tables/default/state.json and preserves persisted AI seats for reattachment', async () => {
       const dir = makeTempDir()
       const filePath = join(dir, 'table-state.json')
       const seats = [createDefaultSeat(1), createDefaultSeat(2), createDefaultSeat(3), createDefaultSeat(4)]
       seats[0].resumeToken = 'tok-human'
       seats[0].playerName = 'Alice'
-      seats[1].resumeToken = 'tok-ai-dead'
+      seats[1].resumeToken = 'tok-ai-persisted'
       seats[1].playerName = 'AI Opponent'
       seats[1].isAi = true
 
@@ -264,19 +264,17 @@ describe('Remediation D — Server Gameplay, Persistence, Reset, Zone-Exit & Bou
       })
       activeServers.push(server)
 
-      // AI seat must be released and cleared
-      expect(server.seats[1].isAi).toBe(false)
-      expect(server.seats[1].resumeToken).toBeNull()
+      // Persisted AI seat is retained so loopback bot can reattach on listen/resume
+      expect(server.seats[1].isAi).toBe(true)
+      expect(server.seats[1].resumeToken).toBe('tok-ai-persisted')
       expect(server.seats[1].ownerSocketId).toBeNull()
-      // Turn state must NOT point at the dead AI seat
-      const ts = server.getTurnState()
-      expect(ts.activeSeatId).toBe(1)
-      expect(ts.prioritySeatId).toBe(1)
+      expect(existsSync(join(dir, 'tables', 'default', 'state.json'))).toBe(true)
     })
 
     it('coalesces/debounces broadcastTable writes and flushes synchronously on flushPendingSave() and close()', async () => {
       const dir = makeTempDir()
       const filePath = join(dir, 'table-state.json')
+      const defaultStatePath = join(dir, 'tables', 'default', 'state.json')
       const server = await createTableServer({
         port: 0,
         testMode: true,
@@ -295,12 +293,12 @@ describe('Remediation D — Server Gameplay, Persistence, Reset, Zone-Exit & Bou
       server.broadcastTable()
 
       // Debounced: file should not be written synchronously yet
-      expect(existsSync(filePath)).toBe(false)
+      expect(existsSync(defaultStatePath)).toBe(false)
 
       // Synchronous flush writes the latest coalesced state immediately
       expect(server.flushPendingSave()).toBe(true)
-      expect(existsSync(filePath)).toBe(true)
-      const saved1 = JSON.parse(readFileSync(filePath, 'utf8'))
+      expect(existsSync(defaultStatePath)).toBe(true)
+      const saved1 = JSON.parse(readFileSync(defaultStatePath, 'utf8'))
       expect(saved1.seats[0].lifeTotal).toBe(31)
 
       // Another broadcast flushed automatically by server.close()
@@ -308,13 +306,14 @@ describe('Remediation D — Server Gameplay, Persistence, Reset, Zone-Exit & Bou
       server.broadcastTable()
       await server.close()
       activeServers.pop()
-      const saved2 = JSON.parse(readFileSync(filePath, 'utf8'))
+      const saved2 = JSON.parse(readFileSync(defaultStatePath, 'utf8'))
       expect(saved2.seats[0].lifeTotal).toBe(22)
     })
 
-    it('preserves seat.isAi on server.close() without dangling disconnect overwrites and releases AI seats cleanly on restart', async () => {
+    it('preserves seat.isAi on server.close() without dangling disconnect overwrites and reattaches AI seats on restart', async () => {
       const dir = makeTempDir()
       const filePath = join(dir, 'table-state.json')
+      const defaultStatePath = join(dir, 'tables', 'default', 'state.json')
       const missingAiDecksDir = join(dir, 'nonexistent-ai-decks')
       const stubCatalog = {
         findPlayableCardByName: () => null,
@@ -368,14 +367,14 @@ describe('Remediation D — Server Gameplay, Persistence, Reset, Zone-Exit & Bou
       await server1.close()
       activeServers.pop()
 
-      // Wait >100ms (> 50ms debounce) to ensure no dangling disconnect save overwrites table-state.json
+      // Wait >100ms (> 50ms debounce) to ensure no dangling disconnect save overwrites state.json
       await new Promise((r) => setTimeout(r, 140))
 
-      const persisted = JSON.parse(readFileSync(filePath, 'utf8'))
+      const persisted = JSON.parse(readFileSync(defaultStatePath, 'utf8'))
       expect(persisted.seats[1].isAi).toBe(true)
       expect(persisted.seats[1].resumeToken).toBeTruthy()
 
-      // Reload into a fresh server and verify the dead AI seat is released and priority moves to Seat 1
+      // Reload into a fresh server and verify the persisted AI seat reattaches when listening
       const server2 = await createTableServer({
         port: 0,
         host: '127.0.0.1',
@@ -386,15 +385,21 @@ describe('Remediation D — Server Gameplay, Persistence, Reset, Zone-Exit & Bou
         loadSavedPlayersFromDisk: false,
         tableStatePath: filePath,
         aiDecksDir: missingAiDecksDir,
+        aiStepDelayMs: 50,
         cardCatalog: stubCatalog,
       })
       activeServers.push(server2)
+      await server2.listen(0, '127.0.0.1')
 
-      expect(server2.seats[1].isAi).toBe(false)
-      expect(server2.seats[1].resumeToken).toBeNull()
-      expect(server2.seats[1].ownerSocketId).toBeNull()
-      expect(server2.getTurnState().activeSeatId).toBe(1)
-      expect(server2.getTurnState().prioritySeatId).toBe(1)
+      // Wait briefly for loopback AI bot to reattach
+      const deadline = Date.now() + 3000
+      while (!server2.seats[1].ownerSocketId && Date.now() < deadline) {
+        await new Promise((r) => setTimeout(r, 25))
+      }
+
+      expect(server2.seats[1].isAi).toBe(true)
+      expect(server2.seats[1].resumeToken).toBeTruthy()
+      expect(server2.seats[1].ownerSocketId).toBeTruthy()
     })
 
     it('defaults legacy mid-game saves without gameStarted to gameStarted: true', () => {

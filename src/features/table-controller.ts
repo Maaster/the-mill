@@ -1,5 +1,6 @@
-import type { SeatSnapshot, ServerResponse } from '../models.ts'
+import type { SeatSnapshot, ServerResponse, ServerVersionPayload } from '../models.ts'
 import { socket } from '../services/socket.ts'
+import { createTableLifecycleUi } from './table-lifecycle-ui.ts'
 import { createTableSocketSync } from '../services/table-socket-sync.ts'
 import { createTableStore, getSeatDisplayName, type GameLogEntry } from '../state/table-store.ts'
 import { createCardPreview } from '../ui/card-preview.ts'
@@ -29,13 +30,52 @@ import { createPriorityAndTurnControls } from './priority-and-turn-controls.ts'
 import { initializeTableDndAndSelection } from './table-dnd-and-selection.ts'
 import { bindBoardstateExportButton } from './boardstate-export.ts'
 
-export function initializeTable(): void {
-  const store = createTableStore()
+export type TableControllerHandle = {
+  destroy: () => void
+}
+
+export function initializeTable(
+  tableId = 'default',
+  options: { onNavigateHome?: () => void; initialServerVersion?: ServerVersionPayload | null } = {},
+): TableControllerHandle {
+  const trackedDomListeners: Array<{
+    target: EventTarget
+    type: string
+    listener: EventListenerOrEventListenerObject
+    options?: boolean | AddEventListenerOptions
+  }> = []
+  const trackedSocketListeners: Array<{ event: string; listener: (...args: unknown[]) => void }> = []
+
+  const origWindowAdd = window.addEventListener.bind(window)
+  const origDocumentAdd = document.addEventListener.bind(document)
+  const origSocketOn = socket.on.bind(socket)
+
+  window.addEventListener = ((type: string, listener: EventListenerOrEventListenerObject, opts?: boolean | AddEventListenerOptions) => {
+    trackedDomListeners.push({ target: window, type, listener, options: opts })
+    return origWindowAdd(type, listener, opts)
+  }) as typeof window.addEventListener
+
+  document.addEventListener = ((type: string, listener: EventListenerOrEventListenerObject, opts?: boolean | AddEventListenerOptions) => {
+    trackedDomListeners.push({ target: document, type, listener, options: opts })
+    return origDocumentAdd(type, listener, opts)
+  }) as typeof document.addEventListener
+
+  socket.on = ((event: string, listener: (...args: unknown[]) => void) => {
+    trackedSocketListeners.push({ event, listener })
+    return origSocketOn(event as never, listener as never)
+  }) as typeof socket.on
+
+  let destroySocketSync = () => {}
+  let clearNoticeTimers = () => {}
+
+  try {
+  const store = createTableStore(tableId)
   const cardPreview = createCardPreview()
   const zoneAnimator = createZoneAnimator(document)
   const autoTapDialog = createAutoTapDialogController(document, cardPreview)
   const activationDialog = createActivationDialog(document)
   const promptDialog = createPromptDialog(document)
+  const openAddAiButton = document.querySelector<HTMLButtonElement>('#open-add-ai')!
 
   const importButton = document.querySelector<HTMLButtonElement>('#open-deck-import')!
   const openGameLogButton = document.querySelector<HTMLButtonElement>('#open-game-log')!
@@ -85,7 +125,20 @@ export function initializeTable(): void {
     tableNotice.classList.remove('is-fading')
     tableNotice.textContent = ''
   }
+  clearNoticeTimers = () => {
+    if (noticeFadeTimer !== null) { window.clearTimeout(noticeFadeTimer); noticeFadeTimer = null }
+    if (noticeClearTimer !== null) { window.clearTimeout(noticeClearTimer); noticeClearTimer = null }
+  }
   tableNotice.addEventListener('click', clearTableNotice)
+
+  const tableLifecycleUi = createTableLifecycleUi({
+    socket,
+    store,
+    tableId,
+    promptDialog,
+    showTableNotice,
+    onNavigateHome: options.onNavigateHome,
+  })
 
   function showTableNotice(message: string, state: 'error' | 'success' = 'error'): void {
     if (noticeFadeTimer !== null) { window.clearTimeout(noticeFadeTimer); noticeFadeTimer = null }
@@ -323,9 +376,21 @@ export function initializeTable(): void {
     onClearGameLog: clearGameLog,
     onRenderZoneViewers: (viewers) => publicZoneRenderer.renderZoneViewers(viewers),
     onRemoveLibrarySearchCard: (cardId) => librarySearchController.removeLibrarySearchCard(cardId),
+    onTableMetaUpdated: (meta) => {
+      tableLifecycleUi.applyTableMeta(meta)
+      if (store.getSeats().length > 0) renderTable(store.getSeats())
+    },
+    onTableNotFound: () => {
+      tableLifecycleUi.showTableNotFound()
+    },
+    onTableDeleted: () => {
+      options.onNavigateHome?.()
+    },
+    initialServerVersion: options.initialServerVersion ?? null,
     zoneAnimator,
     judgeDrawer,
   })
+  destroySocketSync = () => socketSync.destroy()
 
   const librarySearchController = createLibrarySearchController({
     socket,
@@ -510,9 +575,12 @@ export function initializeTable(): void {
     priorityAndTurnControls.renderTurnIndicator()
     store.pruneSelectionToLiveSeats(seats)
     const mine = store.ownedSeat()
+    const isReadOnly = store.isTableReadOnly()
+    const isCompleted = store.isTableCompleted()
     occupiedSeatCount.textContent = String(seats.filter((seat) => seat.occupied).length)
-    importButton.disabled = !socket.connected
-    deckImporter.updateAvailability(Boolean(mine))
+    importButton.disabled = !socket.connected || isReadOnly
+    openAddAiButton.disabled = !socket.connected || isReadOnly
+    deckImporter.updateAvailability(Boolean(mine) && !isReadOnly)
 
     for (const seat of seats) {
       handAndZonesRenderer.renderSeatHeaderAndUtilityZones(seat, seats, mine)
@@ -524,7 +592,12 @@ export function initializeTable(): void {
     }
 
     handAndZonesRenderer.renderPlanechaseHud()
-    handAndZonesRenderer.renderHand(mine)
+    const reviewSeat = !mine && isCompleted
+      ? (seats.find((s) => s.id === store.getSpectatorBottomSeatId())
+        ?? seats.find((s) => s.occupied && s.handCards.length > 0)
+        ?? seats.find((s) => s.occupied))
+      : mine
+    handAndZonesRenderer.renderHand(reviewSeat)
     const viewedPublicZone = store.getViewedPublicZone()
     if (publicZoneDialog.open && viewedPublicZone) {
       const viewedSeat = seats.find((seat) => seat.id === viewedPublicZone.seatId)
@@ -533,6 +606,9 @@ export function initializeTable(): void {
     sideboardController.render(mine)
     libraryActions.updateControls()
     handAndZonesRenderer.applyTwoPlayerFocusView()
+    if (isReadOnly) {
+      tableLifecycleUi.applyReadOnlyButtonLocks()
+    }
     zoneAnimator.animateAfterRender(store.getSeats(), store.getTurnState().stack ?? [])
   }
 
@@ -542,6 +618,7 @@ export function initializeTable(): void {
   bindBoardstateExportButton({
     button: exportBoardstateButton,
     frontendVersion: FRONTEND_VERSION,
+    tableId,
     isConnected: () => socket.connected,
     showTableNotice,
   })
@@ -582,4 +659,24 @@ export function initializeTable(): void {
   document.querySelector<HTMLButtonElement>('#game-log-close')!.addEventListener('click', () => {
     gameLogDialog.close()
   })
+  } finally {
+    window.addEventListener = origWindowAdd
+    document.addEventListener = origDocumentAdd
+    socket.on = origSocketOn
+  }
+
+  return {
+    destroy(): void {
+      clearNoticeTimers()
+      destroySocketSync()
+      for (const entry of trackedDomListeners) {
+        entry.target.removeEventListener(entry.type, entry.listener, entry.options)
+      }
+      trackedDomListeners.length = 0
+      for (const entry of trackedSocketListeners) {
+        socket.off(entry.event as never, entry.listener as never)
+      }
+      trackedSocketListeners.length = 0
+    },
+  }
 }

@@ -2,8 +2,9 @@ import type { PlayerProfileSummary, ServerResponse } from '../models.ts'
 import type { socket as SocketInstance } from '../services/socket.ts'
 import {
   AUTO_PASS_STORAGE_KEY,
+  clearSeatResumeToken,
   PLAYER_NAME_STORAGE_KEY,
-  SEAT_RESUME_TOKEN_KEY,
+  saveSeatResumeToken,
   type TableStore,
 } from '../state/table-store.ts'
 
@@ -159,7 +160,7 @@ export function createSeatAndAiDialogs(deps: SeatAndAiDialogsDeps) {
         return
       }
       tableNotice.textContent = ''
-      if (response.resumeToken) localStorage.setItem(SEAT_RESUME_TOKEN_KEY, response.resumeToken)
+      if (response.resumeToken) saveSeatResumeToken(store.getTableId(), response.resumeToken)
       closeSeatNameDialog()
     })
   })
@@ -172,7 +173,7 @@ export function createSeatAndAiDialogs(deps: SeatAndAiDialogsDeps) {
         if (!response.ok) showTableNotice(response.error ?? 'That seat action failed.')
         else {
           tableNotice.textContent = ''
-          localStorage.removeItem(SEAT_RESUME_TOKEN_KEY)
+          clearSeatResumeToken(store.getTableId())
         }
       })
       return

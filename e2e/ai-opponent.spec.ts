@@ -26,7 +26,7 @@ test.describe('AI Phase 4: Playable AI Opponent in Table UI', () => {
 
     await resetTable(request, false)
     await interceptExternalAssets(page)
-    await page.goto('/')
+    await page.goto('/table/default')
 
     // 1. Human claims Seat 1
     await claimSeatInUi(page, 1)
@@ -113,7 +113,7 @@ test.describe('AI Phase 4: Playable AI Opponent in Table UI', () => {
   test('player with Exploration on the battlefield can play a second land from hand in the UI', async ({ page, request }) => {
     await resetTable(request, false)
     await interceptExternalAssets(page)
-    await page.goto('/')
+    await page.goto('/table/default')
 
     await claimSeatInUi(page, 1)
     await page.locator('[data-testid="player-panel-1"][data-view-role="self"]').waitFor({ state: 'visible' })

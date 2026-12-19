@@ -3,6 +3,7 @@ import {
   type GameLogEntry,
   type JudgeFocusTarget,
   type SeatSnapshot,
+  type TableSummary,
   type TurnState,
 } from '../models.ts'
 import { players } from '../app-shell.ts'
@@ -13,6 +14,34 @@ export type { GameLogEntry }
 export const SEAT_RESUME_TOKEN_KEY = 'the-mill-seat-resume-token'
 export const PLAYER_NAME_STORAGE_KEY = 'the-mill-player-name'
 export const AUTO_PASS_STORAGE_KEY = 'the-mill-auto-pass'
+
+export function getSeatResumeTokenKey(tableId = 'default'): string {
+  return `${SEAT_RESUME_TOKEN_KEY}:${tableId}`
+}
+
+export function loadSeatResumeToken(tableId = 'default'): string | null {
+  const key = getSeatResumeTokenKey(tableId)
+  const scoped = localStorage.getItem(key)
+  if (scoped) return scoped
+  if (tableId === 'default') {
+    const legacy = localStorage.getItem(SEAT_RESUME_TOKEN_KEY)
+    if (legacy) {
+      localStorage.setItem(key, legacy)
+      localStorage.removeItem(SEAT_RESUME_TOKEN_KEY)
+      return legacy
+    }
+  }
+  return null
+}
+
+export function saveSeatResumeToken(tableId: string, token: string): void {
+  localStorage.setItem(getSeatResumeTokenKey(tableId), token)
+}
+
+export function clearSeatResumeToken(tableId = 'default'): void {
+  localStorage.removeItem(getSeatResumeTokenKey(tableId))
+  if (tableId === 'default') localStorage.removeItem(SEAT_RESUME_TOKEN_KEY)
+}
 
 export type PublicZoneKind = 'graveyard' | 'exile' | 'phasedOut'
 
@@ -27,7 +56,9 @@ export function getSeatDisplayName(seat: Pick<SeatSnapshot, 'id' | 'playerName'>
 
 export type TableStore = ReturnType<typeof createTableStore>
 
-export function createTableStore() {
+export function createTableStore(initialTableId = 'default') {
+  const tableId = initialTableId || 'default'
+  let tableMeta: TableSummary | null = null
   let tableSeats: SeatSnapshot[] = []
   let turnState: TurnState = { turnNumber: 0, activeSeatId: null }
   let dragAnchor = { x: 0.5, y: 0.5 }
@@ -171,6 +202,12 @@ export function createTableStore() {
   }
 
   return {
+    getTableId: () => tableId,
+    getTableMeta: () => tableMeta,
+    setTableMeta: (meta: TableSummary | null) => { tableMeta = meta },
+    isTablePaused: () => tableMeta?.status === 'paused',
+    isTableCompleted: () => tableMeta?.status === 'completed',
+    isTableReadOnly: () => tableMeta?.status === 'paused' || tableMeta?.status === 'completed',
     getSeats,
     setSeats,
     getTurnState,

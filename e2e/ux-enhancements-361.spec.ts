@@ -8,7 +8,7 @@ test.describe('UX Enhancements (#361: #362 Phase skipping, #363 Auto-pass, #364 
 
   test('#364 Player Names: offers name prompt on seat claim, persists returning players, and supports renaming', async ({ page, request }) => {
     await interceptExternalAssets(page)
-    await page.goto('/')
+    await page.goto('/table/default')
 
     // Clicking "Take seat" opens the Player Name modal.
     await page.locator('[data-testid="take-seat-1"]').click()
@@ -177,7 +177,7 @@ test.describe('UX Enhancements (#361: #362 Phase skipping, #363 Auto-pass, #364 
 
   test('claimSeatInUi works seamlessly with empty name (defaults to Player N)', async ({ page }) => {
     await interceptExternalAssets(page)
-    await page.goto('/')
+    await page.goto('/table/default')
     await claimSeatInUi(page, 1, '')
     await expect(page.locator('[data-testid="player-panel-1"] [data-you-tag="1"]')).toBeVisible()
   })

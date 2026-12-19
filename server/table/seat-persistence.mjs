@@ -260,6 +260,19 @@ export function hydrateSavedSeats(savedSeats, defaultSeats) {
         ? { playerId: savedSeat.playerId }
         : {}),
       ...(savedSeat.isAi === true ? { isAi: true } : {}),
+      ...(savedSeat.aiConfig && typeof savedSeat.aiConfig === 'object'
+        ? {
+          aiConfig: {
+            policy: typeof savedSeat.aiConfig.policy === 'string' ? savedSeat.aiConfig.policy.slice(0, 32) : 'v1',
+            ...(Number.isFinite(savedSeat.aiConfig.stepDelayMs) && savedSeat.aiConfig.stepDelayMs >= 10
+              ? { stepDelayMs: Math.min(10000, Math.floor(savedSeat.aiConfig.stepDelayMs)) }
+              : {}),
+            ...(typeof savedSeat.aiConfig.deckName === 'string'
+              ? { deckName: savedSeat.aiConfig.deckName.slice(0, 80) }
+              : {}),
+          },
+        }
+        : {}),
       ...(typeof savedSeat.autoPassEnabled === 'boolean'
         ? { autoPassEnabled: savedSeat.autoPassEnabled }
         : {}),
@@ -438,6 +451,9 @@ export function serializeSeatsForSave(seats) {
     playerName: seat.playerName,
     ...(typeof seat.playerId === 'string' && seat.playerId ? { playerId: seat.playerId } : {}),
     ...(seat.isAi === true ? { isAi: true } : {}),
+    ...(seat.isAi === true && seat.aiConfig && typeof seat.aiConfig === 'object'
+      ? { aiConfig: seat.aiConfig }
+      : {}),
     ...(typeof seat.autoPassEnabled === 'boolean' ? { autoPassEnabled: seat.autoPassEnabled } : {}),
     isEliminated: seat.isEliminated === true,
     mainDeck: seat.mainDeck,

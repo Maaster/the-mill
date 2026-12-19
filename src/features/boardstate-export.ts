@@ -1,5 +1,6 @@
 export type BoardstateExportOptions = {
   frontendVersion: string
+  tableId?: string
   fetchImpl?: typeof fetch
   documentRef?: Document
   urlRef?: Pick<typeof URL, 'createObjectURL' | 'revokeObjectURL'>
@@ -11,11 +12,13 @@ export function fallbackBoardstateFilename(): string {
 
 export async function downloadBoardstateExport({
   frontendVersion,
+  tableId,
   fetchImpl = fetch,
   documentRef = document,
   urlRef = URL,
 }: BoardstateExportOptions): Promise<{ filename: string }> {
   const query = new URLSearchParams({ frontendVersion })
+  if (tableId) query.set('tableId', tableId)
   const response = await fetchImpl(`/api/boardstate/export?${query.toString()}`, {
     method: 'GET',
     headers: { Accept: 'application/json' },
@@ -51,6 +54,7 @@ export async function downloadBoardstateExport({
 export type BindBoardstateExportDeps = {
   button: HTMLButtonElement
   frontendVersion: string
+  tableId?: string
   isConnected?: () => boolean
   showTableNotice: (message: string, state?: 'error' | 'success') => void
   fetchImpl?: typeof fetch
@@ -61,6 +65,7 @@ export type BindBoardstateExportDeps = {
 export function bindBoardstateExportButton({
   button,
   frontendVersion,
+  tableId,
   isConnected = () => true,
   showTableNotice,
   fetchImpl,
@@ -78,7 +83,7 @@ export function bindBoardstateExportButton({
     const originalLabel = button.textContent
     button.disabled = true
     button.textContent = 'Exporting…'
-    void downloadBoardstateExport({ frontendVersion, fetchImpl, documentRef, urlRef })
+    void downloadBoardstateExport({ frontendVersion, tableId, fetchImpl, documentRef, urlRef })
       .then(({ filename }) => {
         showTableNotice(`Exported boardstate (${filename}).`, 'success')
       })

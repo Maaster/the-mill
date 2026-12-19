@@ -14,6 +14,8 @@ Agents: add an entry (via your batch record in `docs/batches/`) only when a chan
    - Expected: battlefield cards visibly and cleanly reflect commander-only buffs, face-down states (`Yedora`, `Magar`, `Tezzeret, Cruel Machinist`), dynamic copies/text swaps (`Shifting Woodland`, `Exchange of Words`, `Deadpool`), melded permanents, and Aura attachments without visual overlap glitches.
 3. **At-a-glance readability for multi-step state & life-total effects (#34)** *(DOM/HUD assertions for `Yurlok of Scorch Thrash`, `Hall of Gemstone` World Rule, and `Enduring Angel` 0-life transform are automated in `e2e/archetypes-visuals-and-tools.spec.ts`; subjective readability remains manual).*
    - Expected: delay counters (`Ertai's Meddling`), phased-out zones & life lock (`Perch Protection`), World Rule cleanup, step-transition mana loss, and 0-life survival/transform states read clearly at a glance on the live table.
+4. **Multi-table Homescreen, Pause/Resume & Completed Review (#5–#9)** *(core flows automated in `e2e/homescreen-multi-table.spec.ts`; visual polish & multi-tab ergonomics remain manual).*
+   - Open `/` to view the Homescreen lobby, create two tables via **+ New Game**, seat yourself in both across browser tabs, verify zero cross-talk and per-table seat resumption on reload, pause/resume a game with an AI opponent attached, and archive/finish a game to inspect its Completed Game Review banner, full History log, and revealed hands in read-only mode.
 
 ## Optional Playwright follow-ups *(engine-tested in Vitest; UI edge cases not yet in E2E)*
 
@@ -25,29 +27,29 @@ Agents: add an entry (via your batch record in `docs/batches/`) only when a chan
 
 ## Attractions (#385)
 
-4. **Attractions UI walkthrough (#385):** Open one or more Attractions (e.g. `Coming Attraction`, `Step Right Up`, `Myra the Magnificent`, or `The Most Dangerous Gamer`), verify the glowing 1–6 light-bulb strip appears on each battlefield Attraction, advance to your precombat main phase to trigger the automatic d6 visit roll, verify visited Attractions highlight in gold and trigger their `Visit —` abilities, destroy an Attraction to confirm it moves to the Junkyard, and open the **Attractions** HUD modal to inspect open Attractions, last roll, deck count, and Junkyard.
+5. **Attractions UI walkthrough (#385):** Open one or more Attractions (e.g. `Coming Attraction`, `Step Right Up`, `Myra the Magnificent`, or `The Most Dangerous Gamer`), verify the glowing 1–6 light-bulb strip appears on each battlefield Attraction, advance to your precombat main phase to trigger the automatic d6 visit roll, verify visited Attractions highlight in gold and trigger their `Visit —` abilities, destroy an Attraction to confirm it moves to the Junkyard, and open the **Attractions** HUD modal to inspect open Attractions, last roll, deck count, and Junkyard.
 
 ## Planechase (#401)
 
-5. Before starting a game, open the `Table` drawer, toggle **Planechase: On** (and optionally switch **Planar Deck: Shared / Per-Player**), then click **Start game**.
-6. Verify the `#planechase-banner` appears at the top of the table with the starting Plane name, remaining planar deck count, **View Plane** button (opens full Plane card artwork and Oracle text), and **Roll Planar Die (Free)** button.
-7. During your main phase with an empty stack, click **Roll Planar Die (Free)** and verify the roll logs to History, updates the Last Roll badge, escalates the next roll button to `{1}`, and triggers Chaos or queues Planeswalk when rolled.
+6. Before starting a game, open the `Table` drawer, toggle **Planechase: On** (and optionally switch **Planar Deck: Shared / Per-Player**), then click **Start game**.
+7. Verify the `#planechase-banner` appears at the top of the table with the starting Plane name, remaining planar deck count, **View Plane** button (opens full Plane card artwork and Oracle text), and **Roll Planar Die (Free)** button.
+8. During your main phase with an empty stack, click **Roll Planar Die (Free)** and verify the roll logs to History, updates the Last Roll badge, escalates the next roll button to `{1}`, and triggers Chaos or queues Planeswalk when rolled.
 
 ## Subgames (#387)
 
-8. **Subgame UI walkthrough (#387):** Cast `Shahrazad` (or `The Countdown Is at One` / `Tug of War`), verify the top **SUBGAME (Depth 1)** banner appears with the card name and starting life, play or drop a player to 0 life to end the subgame, and verify the parent battlefield/hands restore cleanly with the subgame outcome applied (e.g. non-winner loses half life rounded up) and the subgame banner disappears.
+9. **Subgame UI walkthrough (#387):** Cast `Shahrazad` (or `The Countdown Is at One` / `Tug of War`), verify the top **SUBGAME (Depth 1)** banner appears with the card name and starting life, play or drop a player to 0 life to end the subgame, and verify the parent battlefield/hands restore cleanly with the subgame outcome applied (e.g. non-winner loses half life rounded up) and the subgame banner disappears.
 
 ## Tickets & Stickers (#384, #383)
 
-9. **Stickers & Tickets UI walkthrough (#383, #384):** Play a sticker/ticket card (e.g. `_____ Goblin`, `Aerialephant`, `Pin Collection`, or `Roxi, Publicist to the Stars`), verify the `TK` counter badge updates on the player HUD, place name/ability/P&T/art stickers via the interactive prompts, verify color-coded sticker pills appear on the battlefield card and in Card Inspector, and open the **Stickers** button on the HUD to verify the 3 active sticker sheets show `On <Card Name>` for placed stickers.
+10. **Stickers & Tickets UI walkthrough (#383, #384):** Play a sticker/ticket card (e.g. `_____ Goblin`, `Aerialephant`, `Pin Collection`, or `Roxi, Publicist to the Stars`), verify the `TK` counter badge updates on the player HUD, place name/ability/P&T/art stickers via the interactive prompts, verify color-coded sticker pills appear on the battlefield card and in Card Inspector, and open the **Stickers** button on the HUD to verify the 3 active sticker sheets show `On <Card Name>` for placed stickers.
 
 ## Silver-bordered / Acorn Wave 1 (#386)
 
-10. Assemble a Contraption (e.g. `Wrench-Rigger`), pick Sprocket 2, pass to your next upkeep, and verify the CRANK! counter advances to Sprocket 2, triggers the Contraption's crank ability, and displays the Sprocket badge on the battlefield.
-11. Cast a Host creature (e.g. `Adorable Kitten`), activate an Augment card (e.g. `Bat-`) from hand targeting it, and verify the Host gains +1/+1, flying, and the `Augmented: Bat-` badge.
+11. Assemble a Contraption (e.g. `Wrench-Rigger`), pick Sprocket 2, pass to your next upkeep, and verify the CRANK! counter advances to Sprocket 2, triggers the Contraption's crank ability, and displays the Sprocket badge on the battlefield.
+12. Cast a Host creature (e.g. `Adorable Kitten`), activate an Augment card (e.g. `Bat-`) from hand targeting it, and verify the Host gains +1/+1, flying, and the `Augmented: Bat-` badge.
 
 ## Silver-bordered / Acorn Wave 2 (#386)
 
-12. Play digitally feasible Un-set cards (`Krark's Other Thumb`, `Squirrel-Powered Scheme`, `Sword of Dungeons & Dragons`, `AWOL`, `Rare-B-Gone`, `Now I Know My ABC's`) and verify die-roll replacements/modifiers, rarity/name filters, and permanent exile resolve cleanly through the effect engine.
+13. Play digitally feasible Un-set cards (`Krark's Other Thumb`, `Squirrel-Powered Scheme`, `Sword of Dungeons & Dragons`, `AWOL`, `Rare-B-Gone`, `Now I Know My ABC's`) and verify die-roll replacements/modifiers, rarity/name filters, and permanent exile resolve cleanly through the effect engine.
 
 <!-- batches:end -->

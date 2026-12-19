@@ -14,7 +14,7 @@ test.describe('Delete saved decks (#370)', () => {
       await interceptExternalAssets(importerPage)
       await interceptExternalAssets(viewerPage)
 
-      await importerPage.goto('/')
+      await importerPage.goto('/table/default')
       await claimSeatInUi(importerPage, 1, 'DeckImporter')
 
       // Import the same deck twice so duplicate saved deck entries exist
@@ -32,7 +32,7 @@ test.describe('Delete saved decks (#370)', () => {
       await importOnce()
 
       // Open a second browser tab WITHOUT claiming a seat ("Let anyone be able to do it")
-      await viewerPage.goto('/')
+      await viewerPage.goto('/table/default')
       await viewerPage.locator('[data-testid="table-tab"]').click()
       await expect(viewerPage.locator('[data-testid="tools-drawer"]')).toBeVisible()
       await viewerPage.locator('#open-saved-decks').click()

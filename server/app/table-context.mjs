@@ -28,12 +28,16 @@ import {
   releaseSeat,
   resetSeat,
 } from '../table/seat-session.mjs'
-import { loadTableState, loadTurnState, saveTableState } from '../table/table-store.mjs'
+import { loadGameLog, loadTableState, loadTurnState, saveTableState } from '../table/table-store.mjs'
 import {
   serializeSeats as serializeSeatsView,
   serializeTurnStateForSocket as serializeTurnStateView,
 } from '../table-view.mjs'
 import { createGameLog } from './game-log.mjs'
+
+export function tableRoom(tableId) {
+  return `table:${tableId}`
+}
 
 export function createDefaultSeats() {
   return Array.from({ length: 4 }, (_, index) => createDefaultSeat(index + 1))
@@ -63,6 +67,11 @@ export function createDefaultTurnState() {
 }
 
 export function createTableContext({
+  tableId = 'default',
+  getTableMeta = null,
+  onTableMutated = null,
+  onGameOver = null,
+  releasePersistedAiSeatsOnLoad = false,
   backendVersion,
   testMode,
   tableStatePath,
@@ -93,6 +102,11 @@ export function createTableContext({
   let pendingSaveArgs = null
   let shuttingDown = false
   let stateSeq = 1
+  const roomName = tableRoom(tableId)
+
+  function emitToTable(event, ...args) {
+    io?.to(roomName).emit(event, ...args)
+  }
 
   function clearPendingSaveTimer() {
     if (pendingSaveTimer) {
@@ -106,11 +120,11 @@ export function createTableContext({
     pendingSaveArgs = null
   }
 
-  function persistTableState(nextSeats = seats, nextTurnState = turnState) {
+  function persistTableState(nextSeats = seats, nextTurnState = turnState, nextGameLog = log.gameLog) {
     clearPendingSaveTimer()
     pendingSaveArgs = null
     if (!persistState || shuttingDown) return
-    saveTableState(tableStatePath, nextSeats, nextTurnState)
+    saveTableState(tableStatePath, nextSeats, nextTurnState, nextGameLog)
   }
 
   function flushPendingSave() {
@@ -119,7 +133,7 @@ export function createTableContext({
     clearPendingSaveTimer()
     pendingSaveArgs = null
     if (!persistState || !args) return false
-    saveTableState(tableStatePath, args.seats, args.turnState)
+    saveTableState(tableStatePath, args.seats, args.turnState, args.gameLog ?? log.gameLog)
     return true
   }
 
@@ -130,9 +144,9 @@ export function createTableContext({
     return flushPendingSave()
   }
 
-  function scheduleTableStateSave(nextSeats = seats, nextTurnState = turnState) {
+  function scheduleTableStateSave(nextSeats = seats, nextTurnState = turnState, nextGameLog = log.gameLog) {
     if (!persistState || shuttingDown) return
-    pendingSaveArgs = { seats: nextSeats, turnState: nextTurnState }
+    pendingSaveArgs = { seats: nextSeats, turnState: nextTurnState, gameLog: nextGameLog }
     if (pendingSaveTimer) return
     const delayMs = Number.isFinite(saveDebounceMs) && saveDebounceMs >= 0 ? saveDebounceMs : 50
     pendingSaveTimer = setTimeout(() => {
@@ -141,7 +155,7 @@ export function createTableContext({
       pendingSaveArgs = null
       if (!persistState || shuttingDown || !args) return
       try {
-        saveTableState(tableStatePath, args.seats, args.turnState)
+        saveTableState(tableStatePath, args.seats, args.turnState, args.gameLog ?? log.gameLog)
       } catch (error) {
         console.error('Unable to persist table state:', error)
       }
@@ -150,12 +164,12 @@ export function createTableContext({
   }
 
   const seats = loadTableState(loadSavedTableState ? tableStatePath : null, createDefaultSeats())
-  // Release any persisted AI seats on startup since no live loopback bot is attached yet,
-  // preventing reloaded tables from deadlocking on an unowned AI seat.
-  for (const seat of seats) {
-    if (seat.isAi === true) {
-      releaseSeat(seat, seats)
-      seat.isAi = false
+  if (releasePersistedAiSeatsOnLoad) {
+    for (const seat of seats) {
+      if (seat.isAi === true) {
+        releaseSeat(seat, seats)
+        seat.isAi = false
+      }
     }
   }
 
@@ -214,11 +228,17 @@ export function createTableContext({
   let turnState = loadTurnState(loadSavedTableState ? tableStatePath : null, seats)
   if (turnState.rulesEnabled) refreshBattlefieldRuleEffects(seats, turnState)
   let knownBattlefieldCardIds = new Set(seats.flatMap((seat) => seat.battlefieldCards.map((card) => card.id)))
+  const initialGameLog = loadSavedTableState ? loadGameLog(tableStatePath) : []
 
   const log = createGameLog({
     getIo: () => io,
+    emitToTable,
     getSeats: () => seats,
     getTurnState: () => turnState,
+    initialEntries: initialGameLog,
+    onLogMutated: () => {
+      if (!shuttingDown) scheduleTableStateSave(seats, turnState, log.gameLog)
+    },
   })
 
   function getOwnedSeat(socketId) {
@@ -300,11 +320,13 @@ export function createTableContext({
   }
 
   function serializeSeats(socketId) {
-    return serializeSeatsView(seats, turnState, socketId, withLocalImages)
+    const revealAll = getTableMeta?.()?.status === 'completed'
+    return serializeSeatsView(seats, turnState, socketId, withLocalImages, { revealAll })
   }
 
   function serializeTurnStateForSocket(socketId) {
-    return serializeTurnStateView(seats, turnState, socketId, withLocalImages)
+    const revealAll = getTableMeta?.()?.status === 'completed'
+    return serializeTurnStateView(seats, turnState, socketId, withLocalImages, { revealAll })
   }
 
   function syncKnownBattlefieldCardIds() {
@@ -329,7 +351,7 @@ export function createTableContext({
       : null
     log.clearGameLog()
     judgeService?.resetAll()
-    io?.emit('judge-public-cleared')
+    emitToTable('judge-public-cleared')
     seats.forEach((seat, index) => {
       resetSeat(seat)
       if (savedClaims?.[index]) {
@@ -348,7 +370,7 @@ export function createTableContext({
     knownBattlefieldCardIds = new Set()
     if (clearZoneViewers) {
       zoneViewers.clear()
-      io?.emit('zone-viewers', zoneViewers.list())
+      emitToTable('zone-viewers', zoneViewers.list())
     }
   }
 
@@ -393,12 +415,23 @@ export function createTableContext({
       } catch (error) {
         console.error('Unable to persist player game stats:', error)
       }
+      try {
+        onGameOver?.()
+      } catch (error) {
+        console.error('Unable to archive completed table:', error)
+      }
     } else if (turnState.gameOver !== true) {
       gameStatsRecorded = false
     }
 
     try {
-      scheduleTableStateSave(seats, turnState)
+      onTableMutated?.()
+    } catch (error) {
+      console.error('Unable to update table index metadata:', error)
+    }
+
+    try {
+      scheduleTableStateSave(seats, turnState, log.gameLog)
     } catch (error) {
       console.error('Unable to persist table state:', error)
     }
@@ -406,11 +439,15 @@ export function createTableContext({
     if (io) {
       stateSeq += 1
       const seq = stateSeq
-      withDerivationCache(seats, turnState, () => {
-        for (const client of io.sockets.sockets.values()) {
-          emitTableSyncToSocketUncached(client, seq)
-        }
-      })
+      const roomSockets = io.sockets.adapter.rooms.get(roomName)
+      if (roomSockets && roomSockets.size > 0) {
+        withDerivationCache(seats, turnState, () => {
+          for (const clientId of roomSockets) {
+            const client = io.sockets.sockets.get(clientId)
+            if (client) emitTableSyncToSocketUncached(client, seq)
+          }
+        })
+      }
     }
 
     schedulePriorityAutomation()
@@ -419,10 +456,13 @@ export function createTableContext({
   function emitTableSyncToSocketUncached(client, seq = stateSeq) {
     const serializedTurnState = serializeTurnStateForSocket(client.id)
     const serializedSeats = serializeSeats(client.id)
+    const tableMeta = getTableMeta?.() ?? undefined
     client.emit('table-sync', {
       seats: serializedSeats,
       turnState: serializedTurnState,
       stateSeq: seq,
+      tableId,
+      ...(tableMeta ? { tableMeta } : {}),
     })
     client.emit('turn-state', serializedTurnState)
     client.emit('table-state', serializedSeats)
@@ -488,6 +528,8 @@ export function createTableContext({
   function schedulePriorityAutomation() {
     stopPriorityAutomation()
     if (shuttingDown) return
+    const status = getTableMeta?.()?.status
+    if (status && status !== 'active') return
     if (!turnState?.rulesEnabled || turnState.gameOver
       || turnState.mulliganWindowOpen === true
       || turnState.pregameWindow) {
@@ -610,6 +652,10 @@ export function createTableContext({
   }
 
   return {
+    tableId,
+    roomName,
+    emitToTable,
+    getTableMeta: () => getTableMeta?.() ?? null,
     backendVersion,
     testMode,
     tableStatePath,

@@ -902,7 +902,7 @@ export async function runUiSelfPlayGame({
       sessions.push(session)
     }
 
-    await Promise.all(sessions.map((s) => s.page.goto('/')))
+    await Promise.all(sessions.map((s) => s.page.goto('/table/default')))
 
     for (const s of sessions) {
       await s.page.locator(`[data-testid="take-seat-${s.seatId}"]`).click()

@@ -68,9 +68,13 @@ export async function claimSeatInUi(page: Page, seatId: number, playerName?: str
   await dialog.waitFor({ state: 'hidden' })
 }
 
-export async function openAndClaimSeat(page: Page, seatId: number, playerName?: string): Promise<void> {
+export async function openTable(page: Page, tableId = 'default'): Promise<void> {
+  await page.goto(`/table/${encodeURIComponent(tableId)}`)
+}
+
+export async function openAndClaimSeat(page: Page, seatId: number, playerName?: string, tableId = 'default'): Promise<void> {
   await interceptExternalAssets(page)
-  await page.goto('/')
+  await openTable(page, tableId)
   await claimSeatInUi(page, seatId, playerName)
   await page.locator(`[data-testid="player-panel-${seatId}"] [data-you-tag="${seatId}"]`).waitFor({ state: 'visible' })
 }
@@ -92,11 +96,11 @@ export async function openTwoSeats(browser: Browser): Promise<TwoSeatSession> {
   await interceptExternalAssets(page1)
   await interceptExternalAssets(page2)
 
-  await page1.goto('/')
+  await openTable(page1)
   await claimSeatInUi(page1, 1)
   await page1.locator('[data-testid="player-panel-1"][data-view-role="self"]').waitFor({ state: 'visible' })
 
-  await page2.goto('/')
+  await openTable(page2)
   await claimSeatInUi(page2, 2)
   await page2.locator('[data-testid="player-panel-2"][data-view-role="self"]').waitFor({ state: 'visible' })
 

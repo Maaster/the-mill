@@ -128,12 +128,20 @@ export function renderShellDrawersTemplate(players: Player[]): string {
         <div class="tools-drawer-brand">
           <img class="brand-logo-img tools-drawer-logo" src="/the-mill-logo.png" alt="" aria-hidden="true" />
           <div>
-            <span class="eyebrow">THE MILL · ROOM 7F2A</span>
+            <span class="eyebrow" id="drawer-table-eyebrow">THE MILL · ROOM 7F2A</span>
             <h1 id="table-heading">Table &amp; Decks</h1>
           </div>
         </div>
         <button class="dialog-close" id="tools-drawer-close" type="button" aria-label="Close table drawer">Close</button>
       </header>
+      <div class="tools-drawer-section">
+        <span class="tools-section-title">TABLE CONTROLS</span>
+        <div class="tools-button-grid">
+          <button class="topbar-import-button" id="drawer-back-home" data-testid="drawer-back-home" type="button">← Homescreen</button>
+          <button class="topbar-import-button" id="toggle-pause-table" data-testid="toggle-pause-table" type="button">Pause game</button>
+          <button class="topbar-import-button" id="complete-table-btn" data-testid="complete-table-btn" type="button">Archive game</button>
+        </div>
+      </div>
       <div class="tools-drawer-section">
         <span class="tools-section-title">DECKS &amp; CARDS</span>
         <div class="tools-button-grid">

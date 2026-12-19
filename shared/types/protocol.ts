@@ -14,8 +14,51 @@ import type {
   TurnState,
 } from './game-state.ts'
 
+export type TableStatus = 'active' | 'paused' | 'completed'
+
+export type TableSeatSummary = {
+  id: number
+  occupied: boolean
+  isAi: boolean
+  playerName: string | null
+  commanderName: string | null
+  lifeTotal: number
+  isEliminated: boolean
+}
+
+export type TableSummary = {
+  id: string
+  name: string
+  status: TableStatus
+  createdAt: string
+  updatedAt: string
+  pausedAt: string | null
+  completedAt: string | null
+  rulesEnabled: boolean
+  planechaseEnabled: boolean
+  turnNumber: number
+  gameStarted: boolean
+  gameOver: boolean
+  winnerSeatId: number | null
+  winnerName: string | null
+  seats: TableSeatSummary[]
+}
+
+export type CreateTablePayload = {
+  id?: string
+  name?: string
+  rulesEnabled?: boolean
+  planechaseEnabled?: boolean
+}
+
+export type JoinTablePayload = {
+  tableId: string
+}
+
 export type TableSyncPayload = TableSnapshot & {
   stateSeq: number
+  tableId?: string
+  tableMeta?: TableSummary
 }
 
 export type GameLogEntry = {
@@ -246,6 +289,9 @@ export type ServerResponse = {
 export type SocketAck<TResponse = ServerResponse> = (response: TResponse) => void
 
 export interface ServerToClientEvents {
+  'tables-list-updated': (tables: TableSummary[]) => void
+  'table-meta': (meta: TableSummary) => void
+  'table-deleted': (payload: { tableId: string }) => void
   'server-version': (payload: ServerVersionPayload) => void
   'table-sync': (payload: TableSyncPayload) => void
   'table-state': (seats: SeatSnapshot[]) => void
@@ -268,6 +314,15 @@ export interface ServerToClientEvents {
 }
 
 export interface ClientToServerEvents {
+  'list-tables': (acknowledge: SocketAck<ServerResponse & { tables?: TableSummary[] }>) => void
+  'create-table': (payload: CreateTablePayload, acknowledge: SocketAck<ServerResponse & { table?: TableSummary }>) => void
+  'delete-table': (payload: { tableId: string }, acknowledge: SocketAck<ServerResponse & { tableId?: string }>) => void
+  'rename-table': (payload: { tableId: string; name: string }, acknowledge: SocketAck<ServerResponse & { table?: TableSummary }>) => void
+  'join-table': (payload: JoinTablePayload | string, acknowledge: SocketAck<ServerResponse & { table?: TableSummary }>) => void
+  'leave-table': (acknowledge?: SocketAck) => void
+  'pause-table': (payload: { tableId?: string }, acknowledge: SocketAck<ServerResponse & { table?: TableSummary }>) => void
+  'resume-table': (payload: { tableId?: string }, acknowledge: SocketAck<ServerResponse & { table?: TableSummary }>) => void
+  'complete-table': (payload: { tableId?: string }, acknowledge: SocketAck<ServerResponse & { table?: TableSummary }>) => void
   'zone-view': (payload: { zone: 'library' | 'graveyard' | 'exile'; targetSeatId: number; active: boolean }) => void
   'ask-judge': (payload: JudgeAskPayload, acknowledge: SocketAck<JudgeAskResponse>) => void
   'clear-judge-chat': (payload: { scope: JudgeScope }, acknowledge: SocketAck) => void
