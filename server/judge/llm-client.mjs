@@ -1,0 +1,137 @@
+// Dependency-free LLM HTTP client for the Rules Judge Bot using Node's native `fetch`.
+// Targets Gemini's OpenAI-compatible chat-completions endpoint by default, and supports
+// swapping to any OpenAI-compatible provider (OpenAI, Ollama, vLLM) via env vars.
+
+const DEFAULT_JUDGE_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'
+const DEFAULT_JUDGE_MODEL = 'gemini-3.5-flash-lite'
+const DEFAULT_JUDGE_TIMEOUT_MS = 30000
+
+export function resolveJudgeConfig(overrides = {}, env = process.env) {
+  const apiKey = String(overrides.apiKey ?? env.JUDGE_API_KEY ?? env.GEMINI_API_KEY ?? '').trim()
+  const model = String(overrides.model ?? env.JUDGE_MODEL ?? DEFAULT_JUDGE_MODEL).trim() || DEFAULT_JUDGE_MODEL
+  const baseUrl = String(overrides.baseUrl ?? env.JUDGE_API_BASE_URL ?? DEFAULT_JUDGE_BASE_URL).trim() || DEFAULT_JUDGE_BASE_URL
+  const rawTimeout = overrides.timeoutMs ?? env.JUDGE_TIMEOUT_MS ?? DEFAULT_JUDGE_TIMEOUT_MS
+  const parsedTimeout = Number(rawTimeout)
+  const timeoutMs = Number.isFinite(parsedTimeout) && parsedTimeout > 0 ? parsedTimeout : DEFAULT_JUDGE_TIMEOUT_MS
+
+  return {
+    apiKey,
+    model,
+    baseUrl,
+    timeoutMs,
+    configured: apiKey.length > 0,
+  }
+}
+
+export async function callJudgeLlm({
+  messages,
+  tools = [],
+  config,
+  fetchImpl = globalThis.fetch,
+  maxTokens = 4096,
+  temperature = 0.2,
+  maxRetries = 2,
+}) {
+  if (!config?.configured) {
+    return { ok: false, error: 'Judge LLM API key is not configured.' }
+  }
+  if (typeof fetchImpl !== 'function') {
+    return { ok: false, error: 'HTTP fetch implementation is unavailable.' }
+  }
+
+  for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
+    const controller = new AbortController()
+    const timer = setTimeout(() => controller.abort(), config.timeoutMs)
+
+    try {
+      const isGeminiEndpoint = /generativelanguage\.googleapis\.com/i.test(config.baseUrl)
+      const body = {
+        model: config.model,
+        messages,
+        temperature,
+        max_tokens: maxTokens,
+        ...(isGeminiEndpoint ? { reasoning_effort: 'low' } : {}),
+        ...(Array.isArray(tools) && tools.length > 0 ? { tools, tool_choice: 'auto' } : {}),
+      }
+
+      const response = await fetchImpl(config.baseUrl, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${config.apiKey}`,
+        },
+        body: JSON.stringify(body),
+        signal: controller.signal,
+      })
+
+      if (!response.ok) {
+        if (response.status === 503 && attempt < maxRetries) {
+          clearTimeout(timer)
+          await new Promise((r) => setTimeout(r, 700 * (attempt + 1)))
+          continue
+        }
+        let detail = ''
+        try {
+          const rawText = await response.text()
+          try {
+            const errJson = JSON.parse(rawText)
+            const first = Array.isArray(errJson) ? errJson[0] : errJson
+            detail = first?.error?.message || first?.message || rawText.slice(0, 200)
+          } catch {
+            detail = rawText.slice(0, 200)
+          }
+        } catch { /* ignore */ }
+        return {
+          ok: false,
+          status: response.status,
+          error: detail
+            ? `Judge LLM request failed (${response.status}): ${detail}`
+            : `Judge LLM request failed with HTTP ${response.status}.`,
+        }
+      }
+
+      let payload
+      try {
+        payload = await response.json()
+      } catch {
+        return { ok: false, error: 'Judge LLM returned invalid JSON.' }
+      }
+
+      const choice = payload?.choices?.[0]
+      const message = choice?.message
+      if (!message || typeof message !== 'object') {
+        return { ok: false, error: 'Judge LLM returned an empty response.' }
+      }
+
+      const content = typeof message.content === 'string'
+        ? message.content.trim()
+        : Array.isArray(message.content)
+          ? message.content.map((part) => (typeof part === 'string' ? part : part?.text ?? '')).join('').trim()
+          : ''
+
+      const toolCalls = Array.isArray(message.tool_calls)
+        ? message.tool_calls.map((tc, idx) => ({
+            id: tc.id || `call_${idx + 1}`,
+            name: tc.function?.name ?? '',
+            argumentsRaw: tc.function?.arguments ?? '{}',
+          }))
+        : []
+
+      return {
+        ok: true,
+        content,
+        toolCalls,
+        rawMessage: message,
+        usage: payload?.usage ?? null,
+      }
+    } catch (err) {
+      if (err?.name === 'AbortError') {
+        return { ok: false, error: `Judge LLM request timed out after ${Math.round(config.timeoutMs / 1000)}s.` }
+      }
+      return { ok: false, error: err instanceof Error ? err.message : String(err) }
+    } finally {
+      clearTimeout(timer)
+    }
+  }
+  return { ok: false, error: 'Judge LLM request failed after retries.' }
+}

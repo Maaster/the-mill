@@ -1,0 +1,4 @@
+# Generated card definitions (npm run cards:generate) stay byte-identical to the generator output.
+server/card-scripts/generated/data/*.json text eol=lf
+tests/fixtures/card-definitions/*.json text eol=lf
+*.sh text eol=lf

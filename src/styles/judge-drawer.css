@@ -1,0 +1,438 @@
+/* ==========================================================================
+   RULES JUDGE CHAT DRAWER
+   ========================================================================== */
+
+.judge-tab-unread {
+  position: absolute;
+  top: 4px;
+  left: 4px;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border-radius: 999px;
+  background: var(--accent-gold);
+  color: #090d18;
+  font: 700 9px/15px var(--mono);
+  text-align: center;
+  writing-mode: horizontal-tb;
+}
+
+.judge-drawer {
+  position: fixed;
+  z-index: 39;
+  top: 0;
+  right: 30px;
+  bottom: 0;
+  width: min(420px, calc(100vw - 44px));
+  display: flex;
+  flex-direction: column;
+  padding: 18px 16px 14px;
+  border-left: 1px solid var(--line-strong);
+  background: rgba(12, 18, 34, 0.97);
+  backdrop-filter: blur(14px);
+  box-shadow: -14px 0 42px rgba(0, 0, 0, 0.6);
+  color: var(--ink);
+}
+
+.judge-drawer-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 10px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.judge-drawer-header h2 {
+  margin: 2px 0 4px;
+  font-family: 'Fraunces', Georgia, serif;
+  font-size: 20px;
+  line-height: 1.15;
+  color: #f8fafc;
+}
+
+.judge-header-actions {
+  display: flex;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.judge-mode-pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong);
+  background: rgba(148, 163, 184, 0.12);
+  color: var(--muted);
+  font: 600 10px/1.4 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+.judge-mode-pill.is-llm {
+  border-color: rgba(231, 190, 91, 0.45);
+  background: var(--accent-gold-soft);
+  color: var(--accent-gold);
+}
+
+.judge-scope-bar {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-top: 10px;
+}
+
+.judge-scope-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line);
+  background: rgba(20, 29, 50, 0.8);
+  color: var(--muted);
+  font: 600 12px/1.2 'DM Sans', system-ui, sans-serif;
+  cursor: pointer;
+  transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+}
+
+.judge-scope-btn:hover:not(:disabled) {
+  border-color: var(--line-strong);
+  color: var(--ink);
+}
+
+.judge-scope-btn.is-active {
+  border-color: var(--accent-gold);
+  background: rgba(231, 190, 91, 0.14);
+  color: #fff;
+}
+
+.judge-scope-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.judge-unread-badge {
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--accent-gold);
+  color: #090d18;
+  font: 700 10px/16px var(--mono);
+  text-align: center;
+}
+
+.judge-scope-hint {
+  margin: 6px 0 8px;
+  font-size: 11.5px;
+  line-height: 1.35;
+  color: var(--muted);
+}
+
+.judge-messages-wrap {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-right: 4px;
+}
+
+.judge-empty {
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px dashed var(--line-strong);
+  background: rgba(20, 29, 50, 0.45);
+  color: var(--muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.judge-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.judge-exchange {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.judge-question {
+  padding: 9px 11px;
+  border-radius: 10px;
+  background: rgba(30, 45, 76, 0.8);
+  border: 1px solid var(--line);
+}
+
+.judge-exchange.judge-scope-public .judge-question {
+  border-color: rgba(74, 222, 128, 0.28);
+  background: rgba(22, 46, 44, 0.55);
+}
+
+.judge-answer {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(15, 22, 39, 0.92);
+  border: 1px solid rgba(231, 190, 91, 0.25);
+}
+
+.judge-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 4px;
+  font: 600 10.5px/1.2 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+
+.judge-author {
+  color: #dbe6f7;
+  font-weight: 600;
+}
+
+.judge-role-label {
+  color: var(--accent-gold);
+}
+
+.judge-card-tag {
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(231, 190, 91, 0.16);
+  color: var(--accent-gold);
+  font-size: 10px;
+  text-transform: none;
+}
+
+.judge-answer-body {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.judge-question-text,
+.judge-answer-paragraph {
+  margin: 0 0 6px;
+  font-size: 13px;
+  line-height: 1.48;
+  color: var(--ink);
+  word-break: break-word;
+}
+
+.judge-question-text:last-child,
+.judge-answer-paragraph:last-child {
+  margin-bottom: 0;
+}
+
+.judge-answer-list {
+  margin: 4px 0 6px;
+  padding-left: 18px;
+  font-size: 13px;
+  line-height: 1.48;
+  color: var(--ink);
+}
+
+.judge-answer-list li {
+  margin-bottom: 3px;
+}
+
+.judge-inline-code {
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: rgba(148, 163, 184, 0.16);
+  font: 500 12px var(--mono);
+}
+
+.judge-cr-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  margin: 0 2px;
+  border-radius: 5px;
+  border: 1px solid rgba(231, 190, 91, 0.45);
+  background: rgba(231, 190, 91, 0.14);
+  color: var(--accent-gold);
+  font: 600 11px/1.4 var(--mono);
+  cursor: pointer;
+}
+
+.judge-cr-badge:hover,
+.judge-cr-badge[aria-expanded='true'] {
+  background: rgba(231, 190, 91, 0.28);
+  color: #fff;
+}
+
+.judge-citations-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--line);
+}
+
+.judge-cr-popover {
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid rgba(231, 190, 91, 0.4);
+  background: rgba(9, 13, 24, 0.96);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.judge-cr-popover-title {
+  margin-bottom: 4px;
+  font: 700 11px/1.2 var(--mono);
+  color: var(--accent-gold);
+  text-transform: uppercase;
+}
+
+.judge-cr-popover-text {
+  margin: 0;
+  color: var(--ink);
+  white-space: pre-wrap;
+}
+
+.judge-checked {
+  margin-top: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.judge-checked summary {
+  cursor: pointer;
+  user-select: none;
+}
+
+.judge-checked-body {
+  margin-top: 4px;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  color: var(--muted);
+}
+
+.judge-loading {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: rgba(231, 190, 91, 0.1);
+  border: 1px dashed rgba(231, 190, 91, 0.35);
+  color: var(--accent-gold);
+  font-size: 12.5px;
+}
+
+.judge-composer-area {
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.judge-quick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.judge-quick-chip {
+  padding: 4px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: rgba(20, 29, 50, 0.85);
+  color: #cbd5e1;
+  font-size: 11.5px;
+  cursor: pointer;
+  text-align: left;
+}
+
+.judge-quick-chip:hover:not(:disabled) {
+  border-color: var(--accent-gold);
+  color: #fff;
+}
+
+.judge-focus-chip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 5px 9px;
+  border-radius: 7px;
+  background: rgba(231, 190, 91, 0.14);
+  border: 1px solid rgba(231, 190, 91, 0.35);
+  font-size: 12px;
+  color: #f8fafc;
+}
+
+.judge-focus-clear {
+  border: 0;
+  background: transparent;
+  color: var(--accent-gold);
+  font-size: 16px;
+  line-height: 1;
+  cursor: pointer;
+  padding: 0 4px;
+}
+
+.judge-error {
+  margin: 0;
+  padding: 7px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(248, 113, 113, 0.45);
+  background: rgba(248, 113, 113, 0.12);
+  color: #fecaca;
+  font-size: 12px;
+}
+
+.judge-form {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.judge-input {
+  width: 100%;
+  resize: vertical;
+  min-height: 54px;
+  max-height: 140px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid var(--line-strong);
+  background: rgba(9, 13, 24, 0.9);
+  color: var(--ink);
+  font: 400 13px/1.4 'DM Sans', system-ui, sans-serif;
+}
+
+.judge-input:focus {
+  outline: none;
+  border-color: var(--accent-gold);
+}
+
+.judge-submit {
+  align-self: flex-end;
+  padding: 7px 14px;
+  border-radius: 8px;
+  border: 1px solid rgba(231, 190, 91, 0.55);
+  background: rgba(231, 190, 91, 0.2);
+  color: #fff;
+  font: 600 12.5px/1.2 'DM Sans', system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.judge-submit:hover:not(:disabled) {
+  background: rgba(231, 190, 91, 0.34);
+}
+
+.judge-submit:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}

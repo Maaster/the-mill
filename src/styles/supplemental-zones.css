@@ -1,0 +1,486 @@
+/* Supplemental zones & overlays: Stickers, Attractions, Contraptions, Subgames, Planechase (#409). */
+
+.card-stickers-strip {
+  position: absolute;
+  top: 22px;
+  right: 3px;
+  left: 3px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  pointer-events: none;
+}
+
+.card-sticker-pill {
+  overflow: hidden;
+  padding: 1px 4px;
+  border: 1px solid rgba(255, 255, 255, 0.45);
+  border-radius: 3px;
+  color: #fff;
+  font: 700 7px/1.25 var(--mono);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.45);
+}
+
+.card-sticker-pill.is-name { background: rgba(168, 114, 18, 0.94); }
+.card-sticker-pill.is-ability { background: rgba(24, 96, 152, 0.94); }
+.card-sticker-pill.is-pt { background: rgba(22, 118, 68, 0.94); }
+.card-sticker-pill.is-art { background: rgba(154, 42, 108, 0.94); }
+.card-sticker-pill.is-more { background: rgba(48, 52, 64, 0.94); }
+
+.ticket-badge {
+  background: rgba(182, 122, 16, 0.22);
+  border-color: rgba(235, 178, 64, 0.55);
+}
+
+.sticker-sheets-btn {
+  cursor: pointer;
+  background: rgba(142, 54, 134, 0.25);
+  border: 1px solid rgba(220, 132, 212, 0.55);
+  color: inherit;
+}
+
+.sticker-sheets-btn:hover {
+  background: rgba(168, 66, 158, 0.42);
+}
+
+.sticker-sheets-panel {
+  max-width: min(980px, 94vw);
+  width: 100%;
+}
+
+.sticker-sheets-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 12px;
+  padding: 12px 0 4px;
+  max-height: 72vh;
+  overflow-y: auto;
+}
+
+.sticker-sheet-card {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  padding: 10px;
+}
+
+.sticker-sheet-name {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.sticker-sheet-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sticker-sheet-item {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 5px;
+  background: rgba(0, 0, 0, 0.25);
+  font-size: 11.5px;
+}
+
+.sticker-sheet-item.is-placed {
+  opacity: 0.6;
+}
+
+.sticker-kind-tag {
+  padding: 1px 5px;
+  border-radius: 3px;
+  font: 700 9px/1.3 var(--mono);
+  color: #fff;
+}
+
+.sticker-kind-tag.is-name { background: #a87212; }
+.sticker-kind-tag.is-ability { background: #186098; }
+.sticker-kind-tag.is-pt { background: #167644; }
+.sticker-kind-tag.is-art { background: #9a2a6c; }
+
+.sticker-item-meta {
+  font: 600 10px/1.2 var(--mono);
+  opacity: 0.85;
+  white-space: nowrap;
+}
+
+.attraction-lights-bar {
+  position: absolute;
+  right: 3px;
+  bottom: 3px;
+  left: 3px;
+  z-index: 3;
+  display: flex;
+  justify-content: center;
+  gap: 2px;
+  padding: 2px 3px;
+  border-radius: 4px;
+  background: rgba(14, 18, 28, 0.9);
+  border: 1px solid rgba(255, 255, 255, 0.25);
+  pointer-events: none;
+}
+
+.attraction-lights-bar.is-visited {
+  border-color: rgba(255, 214, 82, 0.95);
+  box-shadow: 0 0 8px rgba(255, 198, 48, 0.65);
+}
+
+.face-up-card.is-attraction-visited {
+  box-shadow: 0 0 0 2px rgba(255, 210, 70, 0.9), 0 0 12px rgba(255, 186, 42, 0.55);
+}
+
+.attraction-bulb {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 13px;
+  height: 13px;
+  border-radius: 999px;
+  font: 700 8px/1 var(--mono);
+  color: rgba(255, 255, 255, 0.35);
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+}
+
+.attraction-bulb.is-lit {
+  color: #161206;
+  background: linear-gradient(135deg, #ffe26a, #ff9d2e);
+  border-color: #fff3b0;
+  box-shadow: 0 0 5px rgba(255, 196, 56, 0.85);
+}
+
+.attractions-btn {
+  cursor: pointer;
+  background: rgba(230, 146, 26, 0.24);
+  border: 1px solid rgba(255, 200, 82, 0.6);
+  color: inherit;
+}
+
+.attractions-btn:hover {
+  background: rgba(242, 162, 42, 0.42);
+}
+
+.attractions-panel {
+  max-width: min(920px, 94vw);
+  width: 100%;
+}
+
+.attractions-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 10px 0 4px;
+  max-height: 72vh;
+  overflow-y: auto;
+}
+
+.attractions-roll-banner {
+  padding: 8px 12px;
+  border-radius: 6px;
+  background: rgba(255, 194, 52, 0.16);
+  border: 1px solid rgba(255, 206, 84, 0.5);
+  font: 600 12.5px/1.3 var(--mono);
+}
+
+.attractions-section-title {
+  margin: 4px 0 0;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.attractions-cards-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 10px;
+}
+
+.attraction-tile {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  padding: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.attraction-tile.is-visited {
+  border-color: rgba(255, 208, 72, 0.85);
+  background: rgba(255, 194, 52, 0.08);
+}
+
+.attraction-tile-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.attraction-tile-lights {
+  display: flex;
+  gap: 3px;
+}
+
+.attraction-tile-text {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.4;
+  opacity: 0.9;
+}
+
+.attraction-tile-imprint {
+  font: 600 11px/1.3 var(--mono);
+  color: #8fd3ff;
+}
+
+.attractions-junkyard-list {
+  margin: 0;
+  padding-left: 18px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 18px;
+  font-size: 12.5px;
+}
+
+.subgame-banner {
+  position: fixed;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(126, 38, 168, 0.96), rgba(64, 20, 114, 0.96));
+  border: 1px solid rgba(232, 180, 255, 0.78);
+  color: #fff;
+  font: 700 12px/1.2 var(--mono);
+  letter-spacing: 0.03em;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5);
+}
+
+.subgame-banner-btn {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font: 600 11px/1.2 var(--mono);
+  cursor: pointer;
+}
+
+.subgame-banner-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.subgame-banner-btn.is-danger {
+  background: rgba(186, 42, 48, 0.78);
+  border-color: rgba(255, 168, 172, 0.65);
+}
+
+.subgame-banner-btn.is-danger:hover:not(:disabled) {
+  background: rgba(214, 48, 56, 0.92);
+}
+
+.subgame-banner-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.planechase-banner {
+  position: fixed;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 39;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: 999px;
+  background: linear-gradient(135deg, rgba(22, 86, 128, 0.96), rgba(14, 48, 86, 0.96));
+  border: 1px solid rgba(140, 212, 255, 0.78);
+  color: #fff;
+  font: 700 12px/1.2 var(--mono);
+  letter-spacing: 0.03em;
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5);
+}
+
+body.is-subgame-active .planechase-banner {
+  top: 46px;
+}
+
+.planechase-die-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  font: 600 11px/1.2 var(--mono);
+}
+
+.planechase-banner-btn {
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.4);
+  background: rgba(255, 255, 255, 0.14);
+  color: #fff;
+  font: 600 11px/1.2 var(--mono);
+  cursor: pointer;
+}
+
+.planechase-banner-btn.is-primary {
+  background: rgba(46, 148, 212, 0.85);
+  border-color: rgba(182, 232, 255, 0.8);
+}
+
+.planechase-banner-btn:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.28);
+}
+
+.planechase-banner-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.planechase-toggle-row {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.planechase-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 12px 0;
+}
+
+.planechase-card-detail {
+  display: flex;
+  gap: 16px;
+  align-items: flex-start;
+  flex-wrap: wrap;
+}
+
+.planechase-card-image {
+  max-width: 340px;
+  width: 100%;
+  border-radius: 10px;
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+
+.planechase-card-meta {
+  flex: 1 1 240px;
+}
+
+.planechase-card-type {
+  opacity: 0.8;
+  font-size: 13px;
+  margin: 4px 0 10px;
+}
+
+.planechase-card-oracle {
+  white-space: pre-line;
+  line-height: 1.45;
+}
+
+body.is-subgame-active::after {
+  content: '';
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 35;
+  box-shadow: inset 0 0 0 3px rgba(178, 92, 232, 0.75), inset 0 0 42px rgba(130, 42, 196, 0.34);
+}
+
+body.is-subgame-nested::after {
+  box-shadow: inset 0 0 0 4px rgba(236, 128, 255, 0.9), inset 0 0 64px rgba(162, 52, 224, 0.46);
+}
+
+.parent-board-panel {
+  max-width: min(940px, 94vw);
+  width: 100%;
+}
+
+.parent-board-body {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 10px 0 4px;
+  max-height: 74vh;
+  overflow-y: auto;
+}
+
+.parent-board-level-title {
+  margin: 0 0 8px;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.parent-board-seats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+  gap: 10px;
+}
+
+.parent-board-seat {
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 8px;
+  padding: 10px;
+}
+
+.parent-board-seat.is-eliminated {
+  opacity: 0.55;
+}
+
+.parent-board-seat-header {
+  font-weight: 700;
+  font-size: 12.5px;
+  margin-bottom: 4px;
+}
+
+.parent-board-seat-zones {
+  font: 600 11px/1.3 var(--mono);
+  opacity: 0.8;
+  margin-bottom: 6px;
+}
+
+.parent-board-bf-list {
+  margin: 0;
+  padding-left: 16px;
+  font-size: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.parent-board-empty {
+  list-style: none;
+  margin-left: -16px;
+  opacity: 0.65;
+  font-style: italic;
+}
+
+.contraption-sprocket-badge {
+  background: rgba(66, 74, 92, 0.94);
+  border-color: rgba(180, 198, 224, 0.45);
+}
+
+.contraption-sprocket-badge.is-cranked {
+  background: rgba(188, 92, 18, 0.96);
+  border-color: rgba(255, 212, 118, 0.9);
+  box-shadow: 0 0 8px rgba(255, 146, 36, 0.7);
+}

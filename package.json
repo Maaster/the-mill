@@ -1,0 +1,44 @@
+{
+  "name": "the-mill",
+  "private": true,
+  "version": "0.30.8",
+  "type": "module",
+  "scripts": {
+    "dev": "concurrently -k -s first \"node --watch server.mjs\" \"vite --host 0.0.0.0\"",
+    "server": "node server.mjs",
+    "test": "vitest run",
+    "test:quiet": "node scripts/test-quiet.mjs",
+    "test:prune-fixtures": "node scripts/prune-test-definitions.mjs",
+    "test:e2e": "node scripts/run-e2e.mjs",
+    "ai:selfplay": "node scripts/ai-selfplay.mjs",
+    "ai:selfplay:ui": "node scripts/ai-ui-selfplay.mjs",
+    "build": "tsc && vite build",
+    "validate": "npm test && npm run build",
+    "validate:fast": "node scripts/test-quiet.mjs tests/effect-migration-snapshot.test.ts tests/full-catalog-integrity.test.ts && npm run build",
+    "cards:generate": "node scripts/generate-card-definitions.mjs",
+    "cards:sweeps": "node scripts/cards/sweeps.mjs",
+    "docs:batches": "node scripts/docs-batches.mjs",
+    "integrate": "node scripts/integrate.mjs",
+    "catalog:unpack": "node scripts/ensure-card-catalog.mjs",
+    "catalog:update": "node scripts/update-catalog.mjs",
+    "images:sync": "node scripts/sync-card-images.mjs",
+    "cards:triage": "node scripts/new-cards-triage.mjs",
+    "cr:lookup": "node scripts/cr-lookup.mjs",
+    "cr:update": "node scripts/update-cr.mjs",
+    "cr:diff": "node scripts/cr-diff.mjs",
+    "postinstall": "node -e \"import('node:fs').then(fs => fs.existsSync('scripts/ensure-card-catalog.mjs') && import('./scripts/ensure-card-catalog.mjs'))\"",
+    "preview": "vite preview"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.0",
+    "concurrently": "^9.2.5",
+    "jsdom": "^26.1.0",
+    "typescript": "~6.0.2",
+    "vite": "^6.4.6",
+    "vitest": "^4.1.12"
+  },
+  "dependencies": {
+    "socket.io": "^4.8.4",
+    "socket.io-client": "^4.8.4"
+  }
+}

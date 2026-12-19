@@ -1,0 +1,461 @@
+// Target candidate building and target-selection prompts for activated abilities.
+// Extracted from ability-activation-controller.ts.
+
+import type { SeatSnapshot, TurnState } from '../models.ts'
+import type { ActivationDialog } from '../ui/prompt-dialog.ts'
+import { attackedThisTurn } from '../../shared/attacked-key.ts'
+import { allowsStackKind, type countedTargetOf, type declaredTargetOf } from './declared-ability-targets.ts'
+import { matchesCostFilter, matchesTargetRequirements } from './spell-cast-choices.ts'
+import {
+  canTargetBattlefieldPermanent,
+  seatLabelForId,
+  type SeatDisplayNameFn,
+} from './action-declaration-pipeline.ts'
+import type { LandActivatedAbility } from './ability-labels.ts'
+
+export type ActivateLandAbilityFn = (
+  cardId: string,
+  abilityIndex: number,
+  targetCardId?: string,
+  ability?: LandActivatedAbility,
+  targetSeatId?: number,
+  targetStackObjectId?: string,
+  selectedXValue?: number,
+  selectedTargetSeatIdsInput?: number[],
+  selectedDamageTargetSeatId?: number,
+  selectedDamageSourceCardId?: string,
+  selectedTargetCardIdsInput?: string[],
+  targetDivisions?: number[],
+) => Promise<void>
+
+type AbilityTargetChooserDeps = {
+  activationDialog: ActivationDialog
+  getSeats: () => SeatSnapshot[]
+  getTurnState: () => TurnState
+  ownedSeat: () => SeatSnapshot | undefined
+  getSeatDisplayName: SeatDisplayNameFn
+  showTableNotice: (message: string, state?: 'error' | 'success') => void
+  activateLandAbilityRequest: ActivateLandAbilityFn
+}
+
+function getStackObjectManaValue(stackObject: {
+  cardSnapshot?: { cmc?: number } | null
+  xValue?: number
+}): number | null {
+  const baseManaValue = stackObject.cardSnapshot?.cmc
+  const spellXValue = stackObject.xValue ?? 0
+  return typeof baseManaValue === 'number' && Number.isSafeInteger(baseManaValue)
+    && Number.isSafeInteger(spellXValue) && spellXValue >= 0
+    && Number.isSafeInteger(baseManaValue + spellXValue)
+    ? baseManaValue + spellXValue
+    : null
+}
+
+export function createAbilityTargetChooser(deps: AbilityTargetChooserDeps) {
+  const {
+    activationDialog,
+    getSeats,
+    getTurnState,
+    ownedSeat,
+    getSeatDisplayName,
+    showTableNotice,
+    activateLandAbilityRequest,
+  } = deps
+
+  function canTargetPermanent(permanent: SeatSnapshot['battlefieldCards'][number], targetSeat: SeatSnapshot): boolean {
+    const seats = getSeats()
+    const actorSeat = ownedSeat() ?? seats.find((item) => item.isMine)
+    return canTargetBattlefieldPermanent(permanent, targetSeat, actorSeat, getTurnState())
+  }
+
+  async function chooseCountedAbilityTargets(
+    cardId: string,
+    cardName: string,
+    abilityIndex: number,
+    ability: LandActivatedAbility | undefined,
+    countedTarget: NonNullable<ReturnType<typeof countedTargetOf>>,
+  ): Promise<void> {
+    const casterSeatId = ownedSeat()?.id
+    const liveSeats = getSeats().filter((seat) => seat.occupied && !seat.isEliminated)
+    const options: { id?: string; seatId?: number; label: string }[] = [
+      ...liveSeats.flatMap((seat) =>
+        (countedTarget.zone === 'graveyard' ? seat.graveyardCards : seat.battlefieldCards)
+          .filter((candidate) => matchesTargetRequirements(candidate, seat.id, casterSeatId, countedTarget.requirements, cardId))
+          .map((candidate) => ({ id: candidate.id, label: `${candidate.name} — ${getSeatDisplayName(seat)}` }))),
+      ...(countedTarget.players ? liveSeats.map((seat) => ({ seatId: seat.id, label: getSeatDisplayName(seat) })) : []),
+    ]
+    if (options.length < countedTarget.count.min) {
+      showTableNotice(`There are not enough legal targets for ${cardName}.`)
+      return
+    }
+    const selection = options.length === 0 ? [] : await activationDialog.ask({
+      kind: 'many',
+      question: countedTarget.count.min === countedTarget.count.max
+        ? `Choose ${countedTarget.count.min} targets:`
+        : `Choose ${countedTarget.count.min} to ${countedTarget.count.max} targets:`,
+      options: options.map((option) => option.label),
+      min: countedTarget.count.min,
+      max: Math.min(countedTarget.count.max, options.length),
+    })
+    if (selection === null) return
+    const chosen = selection.map((index) => options[index])
+    let divisions: number[] | undefined
+    if (countedTarget.divideAmount !== undefined && chosen.length > 1) {
+      const shares = await activationDialog.ask({
+        kind: 'divide',
+        question: `Divide ${countedTarget.divideAmount} among the targets (at least 1 each):`,
+        amount: countedTarget.divideAmount,
+        labels: chosen.map((option) => option.label),
+      })
+      if (shares === null) return
+      divisions = shares
+    }
+    const seatIds = chosen.flatMap((option) => option.seatId ?? [])
+    await activateLandAbilityRequest(
+      cardId, abilityIndex, undefined, ability, undefined, undefined, undefined,
+      seatIds.length ? seatIds : undefined, undefined, undefined,
+      chosen.flatMap((option) => option.id ?? []), divisions,
+    )
+  }
+
+  async function chooseDeclaredGraveyardTarget(
+    cardId: string,
+    cardName: string,
+    abilityIndex: number,
+    ability: LandActivatedAbility | undefined,
+    declaredTarget: NonNullable<ReturnType<typeof declaredTargetOf>>,
+  ): Promise<void> {
+    const casterSeatId = ownedSeat()?.id
+    const options = getSeats().filter((seat) => seat.occupied).flatMap((seat) => seat.graveyardCards
+      .filter((candidate) => candidate.isToken !== true
+        && !(declaredTarget.excludeSourceCard === true && candidate.id === cardId)
+        && matchesTargetRequirements(candidate, seat.id, casterSeatId, declaredTarget, cardId))
+      .map((candidate) => ({ id: candidate.id, label: `${candidate.name} — ${getSeatDisplayName(seat)}'s graveyard` })))
+    if (options.length === 0) {
+      showTableNotice(`There are no legal graveyard cards for ${cardName} to target.`)
+      return
+    }
+    const chosen = await activationDialog.ask({
+      kind: 'one',
+      question: 'Choose a card in a graveyard to target:',
+      options: options.map((option) => option.label),
+    })
+    if (chosen === null) return
+    await activateLandAbilityRequest(cardId, abilityIndex, options[chosen].id, ability)
+  }
+
+  async function chooseLandAbilityTarget(
+    cardId: string,
+    abilityIndex: number,
+    ability: LandActivatedAbility,
+    cardName: string,
+  ): Promise<void> {
+    if (ability.targetCount === 'x' && ability.targetFilter === 'land') {
+      const candidates = getSeats().flatMap((seat) => seat.battlefieldCards
+        .filter((permanent) => /\bLand\b/i.test(permanent.type_line) && canTargetPermanent(permanent, seat))
+        .map((card) => ({ seat, card })))
+      const maximumX = Math.min(999, candidates.length)
+      const xValue = await activationDialog.ask({
+        kind: 'number',
+        question: 'Choose X. The ability targets exactly X lands.',
+        min: 0,
+        max: maximumX,
+        initial: maximumX > 0 ? 1 : 0,
+      })
+      if (xValue === null) return
+      let selectedTargetCardIds: string[] = []
+      if (xValue > 0) {
+        const indexes = await activationDialog.ask({
+          kind: 'many',
+          question: `Choose ${xValue} lands to target:`,
+          options: candidates.map(({ seat, card }) => `${card.name} — ${getSeatDisplayName(seat)}`),
+          min: xValue,
+          max: xValue,
+        })
+        if (indexes === null) return
+        selectedTargetCardIds = indexes.map((index) => candidates[index].card.id)
+      }
+      await activateLandAbilityRequest(
+        cardId, abilityIndex, undefined, ability, undefined, undefined,
+        xValue, undefined, undefined, undefined, selectedTargetCardIds,
+      )
+      return
+    }
+    if (ability.targetPlayerChoice === 'anyNumber' || ability.targetPlayerChoice === 'exactlyTwo') {
+      const candidates = getSeats().filter((seat) => !seat.isEliminated)
+      const exactlyTwo = ability.targetPlayerChoice === 'exactlyTwo'
+      const indexes = await activationDialog.ask({
+        kind: 'many',
+        question: exactlyTwo ? 'Choose two players to target:' : 'Choose any number of players whose graveyards to exile:',
+        options: candidates.map((seat) => getSeatDisplayName(seat)),
+        min: exactlyTwo ? 2 : 0,
+        max: exactlyTwo ? 2 : candidates.length,
+      })
+      if (indexes === null) return
+      const selectedTargetSeatIds = indexes.map((index) => candidates[index].id)
+      await activateLandAbilityRequest(cardId, abilityIndex, undefined, ability, undefined, undefined, undefined, selectedTargetSeatIds)
+      return
+    }
+
+    const targetsAny = ability.targetKind === 'any'
+    const targetsPlayerOrPlaneswalker = ability.targetKind === 'playerOrPlaneswalker'
+    const choosesDamageSource = ability.chooseDamageSource === true
+    const choosesSeparateDamageSource = ability.chooseDamageSourceSeparately === true
+    const chooseSeparateDamageSource = async (): Promise<string | undefined> => {
+      if (!choosesSeparateDamageSource) return undefined
+      const sources = [
+        ...getSeats().flatMap((seat) => seat.battlefieldCards.map((card) => ({
+          id: card.id,
+          label: `${card.name} — ${getSeatDisplayName(seat)}`,
+        }))),
+        ...(getTurnState().stack ?? []).flatMap((stackObject) =>
+          stackObject.cardSnapshot?.id
+            ? [{ id: stackObject.cardSnapshot.id, label: `${stackObject.cardSnapshot.name ?? stackObject.label} — stack` }]
+            : []),
+      ]
+      const uniqueSources = [...new Map(sources.map((source) => [source.id, source])).values()]
+      const index = await activationDialog.ask({
+        kind: 'one',
+        question: 'Choose the damage source:',
+        options: uniqueSources.map((source) => source.label),
+      })
+      return index === null ? undefined : uniqueSources[index].id
+    }
+    if (choosesSeparateDamageSource && !ability.targetKind && !ability.targetFilter && !ability.targetPlayerChoice) {
+      const chosenSourceId = await chooseSeparateDamageSource()
+      if (chosenSourceId) {
+        await activateLandAbilityRequest(cardId, abilityIndex, undefined, ability, undefined, undefined, undefined, undefined, undefined, chosenSourceId)
+      }
+      return
+    }
+
+    const seats = getSeats()
+    const turnState = getTurnState()
+    const mySeatId = seats.find((seat) => seat.isMine)?.id
+    const targetsPlayer = ability.targetKind === 'player'
+      || ability.targetKind === 'playerChoice'
+      || targetsPlayerOrPlaneswalker || targetsAny
+    const spellCandidates = ability.targetKind === 'source'
+      ? (turnState.stack ?? []).filter((stackObject) => typeof stackObject.cardSnapshot?.id === 'string')
+      : ability.targetKind === 'spell'
+        ? (turnState.stack ?? []).filter((stackObject) =>
+          stackObject.kind === 'spell'
+          && stackObject.controllerSeatId === mySeatId
+          && /\b(?:Instant|Sorcery)\b/i.test(stackObject.cardSnapshot?.type_line ?? ''))
+        : []
+    const stackObjectCandidates = ability.targetKind === 'stackObject'
+      ? (turnState.stack ?? []).filter((stackObject) => {
+        const manaValue = ability.targetStackFilter === 'singlePlayerTargetingController'
+          ? getStackObjectManaValue(stackObject)
+          : null
+        return (!ability.targetStackKinds || allowsStackKind(ability.targetStackKinds, stackObject.kind))
+          && (ability.targetStackController !== 'controller' || stackObject.controllerSeatId === mySeatId)
+          && (ability.targetStackFilter === 'singlePlayerTargetingController'
+            ? stackObject.kind === 'spell'
+              && stackObject.targets?.length === 1
+              && (stackObject.targets[0].seatId ?? stackObject.targets[0].targetSeatId) === mySeatId
+              && manaValue !== null
+              && Number.isSafeInteger(manaValue * (ability.targetStackManaValueXMultiplier ?? 1))
+              && manaValue * (ability.targetStackManaValueXMultiplier ?? 1) <= 999
+            : ability.targetStackFilter === 'activatedOrTriggeredAbility'
+              ? ['activatedAbility', 'triggeredAbility'].includes(stackObject.kind)
+              : ability.targetStackFilter === 'triggeredAbility'
+                ? stackObject.kind === 'triggeredAbility'
+                : ability.targetStackFilter === 'noncreatureSpell'
+                  ? stackObject.kind === 'spell' && !/\bCreature\b/i.test(stackObject.cardSnapshot?.type_line ?? '')
+                  : ability.targetStackFilter === 'permanentSpell'
+                    ? stackObject.kind === 'spell' && Boolean(stackObject.permanentType)
+                    : ability.targetStackFilter === 'instantSorcery'
+                      ? stackObject.kind === 'spell' && /\b(?:Instant|Sorcery)\b/i.test(stackObject.cardSnapshot?.type_line ?? '')
+                      : true)
+      })
+      : []
+
+    const targetType = targetsAny ? 'creature, planeswalker, battle, or player'
+      : choosesDamageSource ? 'damage source'
+      : targetsPlayerOrPlaneswalker ? 'player or planeswalker'
+      : ability.targetKind === 'playerChoice' ? 'player to receive mana'
+      : ability.targetKind === 'player' ? 'player'
+      : ability.targetKind === 'spell' ? 'instant or sorcery spell you control'
+      : ability.targetKind === 'stackObject'
+        ? ability.targetStackFilter === 'singlePlayerTargetingController' ? 'single-target spell targeting you'
+          : ability.targetStackFilter === 'activatedOrTriggeredAbility' ? 'activated or triggered ability'
+          : ability.targetStackFilter === 'permanentSpell' ? 'permanent spell'
+          : ability.targetStackKinds && !ability.targetStackKinds.includes('spell') ? 'activated or triggered ability'
+          : ability.targetStackKinds && ability.targetStackKinds.length > 1 ? 'spell or ability on the stack'
+          : 'spell on the stack'
+      : ability.targetManaValueEqualsX ? 'nontoken artifact you control'
+      : ability.targetArtifact && ability.targetNoncreature ? 'noncreature artifact'
+      : ability.targetFilter === 'artifact' ? 'Artifact'
+      : ability.targetFilter === 'artifactCreatureOrPlaneswalker' ? 'artifact, creature, or planeswalker'
+      : ability.targetFilter === 'artifactOrCreature' ? 'artifact or creature'
+      : ability.targetFilter === 'vehicle' ? 'Vehicle'
+      : ability.targetFilter === 'artifactOrEnchantment' ? 'artifact or enchantment'
+      : ability.targetFilter === 'nonlandPermanent' ? 'nonland permanent'
+      : ability.targetFilter === 'permanent' ? 'permanent you control'
+      : ability.targetFilter === 'anyPermanent' ? 'permanent'
+      : ability.targetFilter === 'room' ? 'Room you control'
+      : ability.targetFilter === 'land' || ability.targetFilter === 'nonbasic-land' ? 'Land' : 'Creature'
+
+    const candidates = ['player', 'playerChoice', 'spell', 'stackObject'].includes(ability.targetKind ?? '')
+      ? []
+      : seats.flatMap((seat) => seat.battlefieldCards
+        .filter((permanent) => {
+          const typeLine = permanent.type_line ?? ''
+          const matches = choosesDamageSource ? true
+            : targetsAny ? /\b(?:Creature|Planeswalker|Battle)\b/i.test(typeLine)
+            : targetsPlayerOrPlaneswalker ? /\bPlaneswalker\b/i.test(typeLine)
+            : ability.targetFilter === 'artifact' ? /\bArtifact\b/i.test(typeLine)
+            : ability.targetFilter === 'room'
+              ? seat.isMine && permanent.card_faces?.length === 2
+                && permanent.card_faces.every((face) => /\bRoom\b/i.test(face.type_line ?? ''))
+            : ability.targetFilter === 'artifactCreatureOrPlaneswalker' ? /\b(?:Artifact|Creature|Planeswalker)\b/i.test(typeLine)
+            : ability.targetFilter === 'vehicle' ? /\bVehicle\b/i.test(typeLine)
+            : ability.targetFilter === 'artifactOrEnchantment' ? /\b(?:Artifact|Enchantment)\b/i.test(typeLine)
+            : ability.targetFilter === 'artifactOrCreature' ? /\b(?:Artifact|Creature)\b/i.test(typeLine)
+            : ability.targetFilter === 'nonlandPermanent' ? /\b(?:Artifact|Battle|Creature|Enchantment|Planeswalker)\b/i.test(typeLine)
+            : ability.targetFilter === 'permanent' || ability.targetFilter === 'anyPermanent'
+              ? /\b(?:Artifact|Battle|Creature|Enchantment|Land|Planeswalker)\b/i.test(typeLine)
+            : ability.targetFilter === 'land' || ability.targetFilter === 'nonbasic-land' ? /\bLand\b/i.test(typeLine)
+            : /\bCreature\b/i.test(typeLine)
+          const [cardTypes] = typeLine.split('—', 1)
+          const subtypeLine = typeLine.split('—', 2)[1] ?? ''
+          const power = typeof permanent.derivedPower === 'number' ? permanent.derivedPower : Number(permanent.power)
+          const toughness = typeof permanent.derivedToughness === 'number' ? permanent.derivedToughness : Number(permanent.toughness)
+          return matches
+            && (ability.targetFilter !== 'nonbasic-land' || !/\bBasic\b/i.test(cardTypes))
+            && (!ability.targetLegendary || /\bLegendary\b/i.test(cardTypes))
+            && (!ability.targetSubtype || new RegExp(`\\b${ability.targetSubtype}\\b`, 'i').test(subtypeLine))
+            && (!ability.targetSubtypes || ability.targetSubtypes.some((subtype) => new RegExp(`\\b${subtype}\\b`, 'i').test(subtypeLine)))
+            && (!ability.targetKeyword || permanent.keywords?.some((k) => k.toLocaleLowerCase('en') === ability.targetKeyword?.toLocaleLowerCase('en')))
+            && (!ability.targetFlying || permanent.keywords?.some((k) => k.toLocaleLowerCase('en') === 'flying'))
+            && (!ability.targetMustNotHaveFlying || !permanent.keywords?.some((k) => k.toLocaleLowerCase('en') === 'flying'))
+            && (!ability.targetArtifact || /\bArtifact\b/i.test(typeLine))
+            && (!ability.targetMustBeSnow || /\bSnow\b/i.test(cardTypes))
+            && (!ability.targetMustBeNonSnow || !/\bSnow\b/i.test(cardTypes))
+            && (!ability.targetMustBeBasic || /\bBasic\b/i.test(cardTypes))
+            && (!ability.targetNonToken || permanent.isToken !== true)
+            && (!ability.targetManaValueEqualsX || (typeof permanent.cmc === 'number' && Number.isSafeInteger(permanent.cmc) && permanent.cmc >= 0))
+            && (!ability.targetNoncreature || !/\bCreature\b/i.test(typeLine))
+            && (!ability.targetHasAnyCounter
+              || Object.entries(permanent).some(([key, value]) => /Counters$/.test(key) && typeof value === 'number' && Number.isSafeInteger(value) && value > 0)
+              || Object.values(permanent.counters ?? {}).some((value) => Number.isSafeInteger(value) && value > 0))
+            && (!ability.targetController
+              || (ability.targetController === 'controller' && seat.isMine)
+              || (ability.targetController === 'opponent' && (!seat.isMine || targetsPlayerOrPlaneswalker)))
+            && (ability.targetOwner !== 'controller' || (Number.isSafeInteger(permanent.ownerSeatId) ? permanent.ownerSeatId : seat.id) === mySeatId)
+            && (!ability.targetMustBeAttacking || (turnState.attackers ?? []).some((a) => a.cardId === permanent.id))
+            && (!ability.targetAttackedThisTurn || attackedThisTurn(turnState, permanent))
+            && (!ability.targetMustHavePreparedKeyword || permanent.keywords?.some((k) => k.toLocaleLowerCase('en') === 'prepared'))
+            && (!ability.targetMustBeAttackingController || (turnState.attackers ?? []).some((a) => a.cardId === permanent.id && a.defenderSeatId === mySeatId))
+            && (!ability.targetMustBeBlocking || (turnState.blockers ?? []).some((b) => b.cardId === permanent.id))
+            && (!ability.targetMustBeAttackingOrBlocking
+              || (turnState.attackers ?? []).some((a) => a.cardId === permanent.id)
+              || (turnState.blockers ?? []).some((b) => b.cardId === permanent.id))
+            && (ability.targetPower === undefined || power === ability.targetPower)
+            && (ability.targetToughness === undefined || toughness === ability.targetToughness)
+            && (ability.targetPowerMax === undefined || power <= ability.targetPowerMax)
+            && (!ability.targetWhere || matchesCostFilter(permanent, ability.targetWhere, { sourceId: cardId, casterSeatId: mySeatId }))
+            && (choosesDamageSource || canTargetPermanent(permanent, seat))
+        })
+        .map((card) => ({ seatName: getSeatDisplayName(seat), card })))
+
+    const playerCandidates = targetsPlayer
+      ? seats.filter((seat) => !seat.isEliminated && (ability.targetController !== 'opponent' || !seat.isMine))
+      : []
+
+    if (!candidates.length && !playerCandidates.length && !spellCandidates.length
+      && !stackObjectCandidates.length && ability.optionalTarget !== true) {
+      showTableNotice(`There are no legal ${targetType.toLocaleLowerCase('en')} targets for ${cardName}.`)
+      return
+    }
+
+    const question = choosesDamageSource ? 'Choose a source of damage to prevent this turn.'
+      : ability.targetKind === 'playerChoice'
+        ? ability.opponentChoosesCreatureTarget === true ? 'Choose an opponent to choose a creature they control.' : 'Choose a player to add {C}.'
+      : ability.targetKind === 'spell' ? 'Choose an instant or sorcery spell you control to copy.'
+      : ability.targetKind === 'stackObject' ? `Choose a ${targetType.toLocaleLowerCase('en')} to target.`
+      : targetsAny ? 'Choose a creature, planeswalker, battle, or player to target.'
+      : targetsPlayerOrPlaneswalker ? 'Choose a player or planeswalker to target.'
+      : `Choose a ${targetType.toLocaleLowerCase('en')} to target.`
+
+    const choices: { label: string; run: () => Promise<void> }[] = []
+    for (const { seatName, card } of candidates) {
+      choices.push({
+        label: `${card.name} — ${seatName}`,
+        run: async () => {
+          const chosenSourceId = await chooseSeparateDamageSource()
+          if (choosesSeparateDamageSource && !chosenSourceId) return
+          await activateLandAbilityRequest(
+            cardId, abilityIndex, card.id, ability, undefined, undefined,
+            ability.targetManaValueEqualsX ? card.cmc : undefined, undefined, undefined, chosenSourceId,
+          )
+        },
+      })
+    }
+    for (const seat of playerCandidates) {
+      choices.push({
+        label: `${getSeatDisplayName(seat)} — player`,
+        run: async () => {
+          if (ability.additionalDamageTarget !== true) {
+            const chosenSourceId = await chooseSeparateDamageSource()
+            if (choosesSeparateDamageSource && !chosenSourceId) return
+            await activateLandAbilityRequest(cardId, abilityIndex, undefined, ability, seat.id, undefined, undefined, undefined, undefined, chosenSourceId)
+            return
+          }
+          const damageTargets: { label: string; cardId?: string; seatId?: number }[] = seats.flatMap((targetSeat) => [
+            ...targetSeat.battlefieldCards
+              .filter((permanent) => /\b(?:Battle|Creature|Planeswalker)\b/i.test(permanent.type_line ?? ''))
+              .map((permanent) => ({ label: `${permanent.name} — ${getSeatDisplayName(targetSeat)}`, cardId: permanent.id })),
+            ...(!targetSeat.isEliminated ? [{ label: `${getSeatDisplayName(targetSeat)} — player`, seatId: targetSeat.id }] : []),
+          ])
+          const damageTargetIndex = await activationDialog.ask({
+            kind: 'one',
+            question: 'Choose a separate target for 3 damage:',
+            options: damageTargets.map((target) => target.label),
+          })
+          if (damageTargetIndex === null) return
+          const damageChoice = damageTargets[damageTargetIndex]
+          await activateLandAbilityRequest(cardId, abilityIndex, damageChoice.cardId, ability, seat.id, undefined, undefined, undefined, damageChoice.seatId)
+        },
+      })
+    }
+    for (const stackObject of spellCandidates) {
+      choices.push({
+        label: `${stackObject.cardSnapshot?.name ?? stackObject.label} — ${choosesDamageSource ? 'source' : 'spell'}`,
+        run: () => activateLandAbilityRequest(
+          cardId, abilityIndex, choosesDamageSource ? stackObject.cardSnapshot?.id : undefined,
+          ability, undefined, choosesDamageSource ? undefined : stackObject.id,
+        ),
+      })
+    }
+    for (const stackObject of stackObjectCandidates) {
+      choices.push({
+        label: `${stackObject.label} — ${seatLabelForId(seats, stackObject.controllerSeatId, getSeatDisplayName)}`,
+        run: () => {
+          const manaValue = getStackObjectManaValue(stackObject)
+          const xValue = ability.targetStackManaValueXMultiplier !== undefined && manaValue !== null
+            ? manaValue * ability.targetStackManaValueXMultiplier
+            : undefined
+          return activateLandAbilityRequest(cardId, abilityIndex, undefined, ability, undefined, stackObject.id, xValue)
+        },
+      })
+    }
+
+    const chosen = await activationDialog.ask({
+      kind: 'one',
+      question,
+      options: choices.map((choice) => choice.label),
+      ...(ability.optionalTarget === true ? { noneLabel: 'Activate without a target' } : {}),
+    })
+    if (chosen === null) return
+    if (chosen === -1) await activateLandAbilityRequest(cardId, abilityIndex, undefined, ability)
+    else await choices[chosen].run()
+  }
+
+  return {
+    chooseLandAbilityTarget,
+    chooseCountedAbilityTargets,
+    chooseDeclaredGraveyardTarget,
+  }
+}

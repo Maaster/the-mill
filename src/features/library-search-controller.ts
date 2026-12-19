@@ -1,0 +1,248 @@
+// Library search (#library-search-dialog) and supplemental cards browser (#supplemental-dialog).
+// Delegates Dungeon room tracking to dungeon-dialog.ts.
+
+import type { Socket } from 'socket.io-client'
+import type { SeatSnapshot, ServerResponse } from '../models.ts'
+import type { createCardPreview } from '../ui/card-preview.ts'
+import { filterLibraryCards } from '../services/deck-data.ts'
+import type { CardContextMenuOptions, ContextSearchZone } from './card-context-menu.ts'
+import { createDungeonDialog } from './dungeon-dialog.ts'
+
+type SupplementalCard = { id: string; name: string; type_line: string; imageUrl?: string; filterType?: string }
+
+type LibrarySearchControllerDeps = {
+  socket: Socket
+  cardPreview: ReturnType<typeof createCardPreview>
+  getSeats: () => SeatSnapshot[]
+  ownedSeat: () => SeatSnapshot | undefined
+  getSeatDisplayName: (seat: Pick<SeatSnapshot, 'id' | 'playerName'>) => string
+  showTableNotice: (message: string, state?: 'error' | 'success') => void
+  setZoneView: (zone: 'graveyard' | 'exile' | 'library', targetSeatId: number, active: boolean) => void
+  emitSetDungeonRoom: (cardId: string, roomIndex: number) => Promise<ServerResponse>
+  setCardDragImage: (event: DragEvent, element: HTMLElement) => void
+  closeLibraryContextMenu: () => void
+  openCardContextMenu: (event: MouseEvent, trigger: HTMLElement, cardId: string | undefined, options?: CardContextMenuOptions) => void
+}
+
+export function createLibrarySearchController(deps: LibrarySearchControllerDeps) {
+  const {
+    socket, cardPreview, getSeats, ownedSeat, getSeatDisplayName,
+    setZoneView, setCardDragImage, closeLibraryContextMenu, openCardContextMenu,
+  } = deps
+  const dungeonDialog = createDungeonDialog(deps)
+
+  const librarySearchDialog = document.querySelector<HTMLDialogElement>('#library-search-dialog')!
+  const librarySearchEyebrow = document.querySelector<HTMLElement>('#library-search-eyebrow')!
+  const librarySearchTitle = document.querySelector<HTMLHeadingElement>('#library-search-title')!
+  const librarySearchFilter = document.querySelector<HTMLInputElement>('#library-search-filter')!
+  const librarySearchStatus = document.querySelector<HTMLOutputElement>('#library-search-status')!
+  const librarySearchResults = document.querySelector<HTMLDivElement>('#library-search-results')!
+  let librarySearchCards: NonNullable<ServerResponse['cards']> = []
+  let librarySearchRequestId = 0
+  let viewingLibrarySeatId: number | null = null
+
+  const supplementalDialog = document.querySelector<HTMLDialogElement>('#supplemental-dialog')!
+  const supplementalTypeFilter = document.querySelector<HTMLSelectElement>('#supplemental-type-filter')!
+  const supplementalCardFilter = document.querySelector<HTMLInputElement>('#supplemental-card-filter')!
+  const supplementalCardStatus = document.querySelector<HTMLOutputElement>('#supplemental-card-status')!
+  const supplementalCardResults = document.querySelector<HTMLDivElement>('#supplemental-card-results')!
+  let supplementalCards: SupplementalCard[] = []
+  let supplementalCardsLoaded = false
+  let supplementalCardsCanAdd = false
+
+  function renderLibrarySearchResults(): void {
+    cardPreview.clearWithin(librarySearchResults)
+    const filteredCards = filterLibraryCards(librarySearchCards, librarySearchFilter.value)
+    librarySearchStatus.textContent = filteredCards.length === librarySearchCards.length
+      ? `${filteredCards.length} ${filteredCards.length === 1 ? 'card' : 'cards'}`
+      : `${filteredCards.length} of ${librarySearchCards.length} cards`
+
+    if (filteredCards.length === 0) {
+      const emptyState = document.createElement('p')
+      emptyState.className = 'library-search-empty'
+      emptyState.textContent = librarySearchCards.length === 0 ? 'This deck is empty.' : 'No cards match this filter.'
+      librarySearchResults.replaceChildren(emptyState)
+      return
+    }
+
+    const rows = filteredCards.map((card) => {
+      const row = document.createElement('article')
+      row.className = 'library-search-card'
+      row.draggable = socket.connected && Boolean(ownedSeat())
+      const image = document.createElement('img')
+      image.className = 'library-search-card-image'
+      image.src = card.imageUrl
+      image.alt = ''
+      image.loading = 'lazy'
+      row.addEventListener('dragstart', (event) => {
+        setCardDragImage(event, image)
+        event.dataTransfer?.setData('application/x-the-mill-card', JSON.stringify({ source: 'library-search', id: card.id }))
+        if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'
+      })
+      row.addEventListener('contextmenu', (event) => openCardContextMenu(event, row, card.id))
+      const name = document.createElement('strong')
+      name.className = 'library-search-card-name'
+      name.textContent = card.name
+      row.append(image, name)
+      cardPreview.attach(row, card.imageUrl, card.name)
+      return row
+    })
+    librarySearchResults.replaceChildren(...rows)
+  }
+
+  function renderSupplementalCards(): void {
+    cardPreview.clearWithin(supplementalCardResults)
+    const query = supplementalCardFilter.value.trim().toLocaleLowerCase('en')
+    const type = supplementalTypeFilter.value
+    const canAddCards = socket.connected && Boolean(ownedSeat())
+    supplementalCardsCanAdd = canAddCards
+    const filteredCards = supplementalCards.filter((card) => {
+      const [cardTypes] = card.type_line.split('—', 2)
+      const matchesType = type === 'all' || card.filterType === type || cardTypes.toLocaleLowerCase('en').split(/\s+/).includes(type)
+      const matchesQuery = !query || `${card.name} ${card.type_line}`.toLocaleLowerCase('en').includes(query)
+      return matchesType && matchesQuery
+    })
+    supplementalCardStatus.textContent = `${filteredCards.length} of ${supplementalCards.length} cards${canAddCards ? '' : ' · Take a seat to place cards'}`
+    if (filteredCards.length === 0) {
+      const emptyState = document.createElement('p')
+      emptyState.className = 'library-search-empty'
+      emptyState.textContent = supplementalCards.length === 0 ? 'No supplemental cards in the local catalog.' : 'No cards match this filter.'
+      supplementalCardResults.replaceChildren(emptyState)
+      return
+    }
+
+    const rows = filteredCards.map((card) => {
+      const row = document.createElement('article')
+      row.className = 'library-search-card supplemental-card-row'
+      row.draggable = canAddCards && Boolean(card.imageUrl)
+      row.title = !canAddCards ? 'Take a seat to place cards' : card.imageUrl ? `Drag ${card.name} onto your battlefield` : card.name
+      if (card.imageUrl) {
+        const image = document.createElement('img')
+        image.className = 'library-search-card-image'
+        image.src = card.imageUrl
+        image.alt = ''
+        image.loading = 'lazy'
+        row.append(image)
+      } else {
+        const placeholder = document.createElement('span')
+        placeholder.className = 'supplemental-card-placeholder'
+        placeholder.setAttribute('aria-hidden', 'true')
+        row.append(placeholder)
+      }
+      const name = document.createElement('strong')
+      name.className = 'library-search-card-name'
+      name.textContent = card.name
+      row.append(name)
+      if (card.imageUrl) cardPreview.attach(row, card.imageUrl, card.name)
+      row.addEventListener('dragstart', (event) => {
+        if (!card.imageUrl) return
+        setCardDragImage(event, row)
+        event.dataTransfer?.setData('application/x-the-mill-card', JSON.stringify({ source: 'supplemental', id: card.id }))
+        if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'
+      })
+      return row
+    })
+    supplementalCardResults.replaceChildren(...rows)
+  }
+
+  async function openSupplementalCards(): Promise<void> {
+    if (!supplementalDialog.open) supplementalDialog.show()
+    supplementalCardFilter.value = ''
+    supplementalTypeFilter.value = 'all'
+    if (supplementalCardsLoaded) {
+      renderSupplementalCards()
+      supplementalCardFilter.focus()
+      return
+    }
+
+    supplementalCardStatus.textContent = 'Loading supplemental cards...'
+    supplementalCardResults.replaceChildren()
+    supplementalCardFilter.focus()
+    try {
+      const response = await fetch('/api/cards/supplemental')
+      if (!response.ok) throw new Error('Unable to load supplemental cards.')
+      const result = await response.json() as { ready: boolean; cards?: SupplementalCard[] }
+      if (!result.ready) {
+        supplementalCardStatus.textContent = 'Import the local card catalog first.'
+        return
+      }
+      supplementalCards = result.cards ?? []
+      supplementalCardsLoaded = true
+      renderSupplementalCards()
+    } catch (error) {
+      supplementalCardStatus.textContent = error instanceof Error ? error.message : 'Unable to load supplemental cards.'
+    }
+  }
+
+  function openLibrarySearch(seatId: number, zone: ContextSearchZone = 'library'): void {
+    closeLibraryContextMenu()
+    const seat = getSeats().find((item) => item.id === seatId)
+    if (!socket.connected || !ownedSeat() || !seat) return
+
+    librarySearchCards = []
+    librarySearchFilter.value = ''
+    librarySearchEyebrow.textContent = zone === 'library' ? (seat.isMine ? 'YOUR LIBRARY' : 'OPPONENT LIBRARY') : 'EXTRA DECK'
+    const deckLabel = zone === 'attraction' ? 'Attractions' : zone === 'contraption' ? 'Contraptions' : zone === 'special' ? 'extra decks' : 'library'
+    librarySearchTitle.textContent = `Search ${getSeatDisplayName(seat)}'s ${deckLabel}`
+    librarySearchStatus.textContent = `Loading ${deckLabel.toLowerCase()}...`
+    librarySearchResults.replaceChildren()
+    if (viewingLibrarySeatId !== null && (zone !== 'library' || viewingLibrarySeatId !== seatId)) {
+      setZoneView('library', viewingLibrarySeatId, false)
+      viewingLibrarySeatId = null
+    }
+    if (!librarySearchDialog.open) librarySearchDialog.show()
+    if (zone === 'library') {
+      viewingLibrarySeatId = seatId
+      setZoneView('library', seatId, true)
+    }
+    librarySearchFilter.focus()
+    const requestId = ++librarySearchRequestId
+
+    socket.timeout(5000).emit('search-library', { targetSeatId: seatId, zone }, (error: Error | null, response: ServerResponse) => {
+      if (requestId !== librarySearchRequestId || !librarySearchDialog.open) return
+      if (error) {
+        librarySearchStatus.textContent = 'The table server did not respond.'
+        return
+      }
+      if (!response.ok) {
+        librarySearchStatus.textContent = response.error ?? 'Unable to search this library.'
+        return
+      }
+      librarySearchCards = response.cards ?? []
+      renderLibrarySearchResults()
+    })
+  }
+
+  function removeLibrarySearchCard(id: string): void {
+    const remainingCards = librarySearchCards.filter((card) => card.id !== id)
+    if (remainingCards.length === librarySearchCards.length) return
+    librarySearchCards = remainingCards
+    renderLibrarySearchResults()
+  }
+
+  function syncOnTableUpdate(): void {
+    if (supplementalDialog.open && supplementalCardsLoaded
+      && supplementalCardsCanAdd !== (socket.connected && Boolean(ownedSeat()))) renderSupplementalCards()
+    dungeonDialog.renderDungeonRoomDialog()
+  }
+
+  librarySearchFilter.addEventListener('input', renderLibrarySearchResults)
+  document.querySelector<HTMLButtonElement>('#library-search-close')!.addEventListener('click', () => librarySearchDialog.close())
+  document.querySelector<HTMLButtonElement>('#open-supplemental-cards')!.addEventListener('click', () => { void openSupplementalCards() })
+  supplementalCardFilter.addEventListener('input', renderSupplementalCards)
+  supplementalTypeFilter.addEventListener('change', renderSupplementalCards)
+  document.querySelector<HTMLButtonElement>('#supplemental-close')!.addEventListener('click', () => supplementalDialog.close())
+  librarySearchDialog.addEventListener('close', () => {
+    librarySearchRequestId += 1
+    if (viewingLibrarySeatId !== null) setZoneView('library', viewingLibrarySeatId, false)
+    viewingLibrarySeatId = null
+  })
+
+  return {
+    openLibrarySearch,
+    openSupplementalCards,
+    openDungeonRoomDialog: dungeonDialog.openDungeonRoomDialog,
+    removeLibrarySearchCard,
+    syncOnTableUpdate,
+  }
+}

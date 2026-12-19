@@ -1,0 +1,13 @@
+node_modules
+dist
+.git
+data
+npm-debug.log
+.env
+.env.*
+tests
+e2e
+docs/*
+!docs/reference/MagicCompRules.txt
+.claude
+test-results

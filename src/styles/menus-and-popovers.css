@@ -1,0 +1,210 @@
+/* ==========================================================================
+   CARD PREVIEW, INSPECTOR TYPOGRAPHY & CONTEXT MENUS
+   ========================================================================== */
+
+.phase-action-menu {
+  position: fixed;
+  z-index: 60;
+  min-width: 196px;
+}
+
+.battlefield-card-preview {
+  position: fixed;
+  z-index: 1006;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: 24px;
+  border: 0;
+  pointer-events: none;
+  background: rgba(6, 10, 20, 0.68);
+}
+
+.battlefield-card-preview[popover] { box-sizing: border-box; width: 100vw; height: 100vh; }
+.card-preview-layout {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 18px;
+  max-width: calc(100vw - 48px);
+  max-height: 88vh;
+  animation: card-preview-in 120ms ease-out;
+}
+.battlefield-card-preview img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: min(420px, 82vw);
+  max-height: 88vh;
+  object-fit: contain;
+  border-radius: 14px;
+  box-shadow: 0 28px 86px rgba(0, 0, 0, 0.75);
+}
+.card-preview-info {
+  width: min(350px, 40vw);
+  max-height: 84vh;
+  overflow: hidden;
+  padding: 16px 18px;
+  border: 1px solid rgba(217, 169, 64, 0.35);
+  border-radius: 12px;
+  background: rgba(11, 17, 32, 0.94);
+  color: var(--ink);
+  box-shadow: 0 22px 64px rgba(0, 0, 0, 0.72);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+/* Card Inspector Modal & Shared Details Typography */
+.card-inspect-panel { max-height: min(86vh, 760px); display: flex; flex-direction: column; }
+.card-inspect-header-actions { display: flex; align-items: center; gap: 8px; }
+.card-inspect-body {
+  display: grid;
+  grid-template-columns: minmax(220px, 300px) minmax(0, 1fr);
+  gap: 20px;
+  overflow-y: auto;
+  padding-top: 4px;
+}
+@media (max-width: 680px) {
+  .card-inspect-body { grid-template-columns: 1fr; }
+}
+.card-inspect-art { display: flex; align-items: flex-start; justify-content: center; }
+.card-inspect-art img {
+  width: 100%;
+  max-width: 300px;
+  border-radius: 12px;
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.65);
+}
+.card-inspect-details { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.card-inspect-header { display: flex; flex-direction: column; gap: 5px; }
+.card-inspect-title-row { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; }
+.card-inspect-name { font-size: 16px; font-weight: 700; color: #f8fafc; }
+.card-inspect-mana { font: 600 12px var(--mono); color: var(--accent-gold); white-space: nowrap; }
+.card-inspect-zone { font: 600 10px/1.3 var(--mono); text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
+.card-inspect-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; }
+.card-inspect-type { font-size: 12.5px; color: #cbd5e1; }
+.card-inspect-type.is-modified { color: #fde68a; font-weight: 600; }
+.card-inspect-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  border: 1px solid rgba(148, 163, 184, 0.3);
+  background: rgba(30, 41, 59, 0.85);
+  color: #e2e8f0;
+  font: 600 11px/1.25 var(--mono);
+}
+.card-inspect-pill.is-modified { border-color: rgba(217, 169, 64, 0.7); color: #fde68a; }
+.card-inspect-pill.is-warning { border-color: rgba(251, 146, 60, 0.75); background: rgba(124, 45, 18, 0.55); color: #fdba74; }
+.card-inspect-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid rgba(148, 163, 184, 0.16);
+}
+.card-inspect-section-title {
+  margin: 0;
+  font: 700 10px/1.2 var(--mono);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--accent-gold);
+}
+.card-inspect-effects-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.card-inspect-effect-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 6px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(148, 163, 184, 0.18);
+  background: rgba(15, 23, 42, 0.72);
+  font-size: 12.5px;
+  line-height: 1.4;
+}
+.card-inspect-effect-source { font-weight: 600; color: #f1f5f9; }
+.card-inspect-link-btn {
+  align-self: flex-start;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #7dd3fc;
+  font: 600 12.5px/1.35 inherit;
+  text-align: left;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: rgba(125, 211, 252, 0.45);
+  text-underline-offset: 2px;
+}
+.card-inspect-link-btn:hover { color: #bae6fd; text-decoration-color: #bae6fd; }
+.card-inspect-effect-detail { color: #cbd5e1; font-size: 12px; }
+.card-inspect-face { display: flex; flex-direction: column; gap: 4px; }
+.card-inspect-face + .card-inspect-face {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1px dashed rgba(148, 163, 184, 0.2);
+}
+.card-inspect-face-header { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; font-size: 13px; color: #f8fafc; }
+.card-inspect-face-type { font-size: 11.5px; color: #94a3b8; }
+.card-inspect-oracle-text {
+  white-space: pre-wrap;
+  font-size: 13px;
+  line-height: 1.5;
+  color: #e2e8f0;
+}
+.card-inspect-face-stats { font: 600 11.5px var(--mono); color: #cbd5e1; align-self: flex-end; }
+
+@keyframes card-preview-in {
+  from { opacity: 0; transform: scale(0.96); }
+  to { opacity: 1; transform: scale(1); }
+}
+
+.library-context-menu,
+.card-context-menu {
+  position: fixed;
+  z-index: 1001;
+  display: flex;
+  width: min(240px, calc(100vw - 16px));
+  max-height: calc(100vh - 16px);
+  flex-direction: column;
+  overflow: auto;
+  padding: 5px;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  background: rgba(15, 22, 39, 0.98);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 16px 42px rgba(0, 0, 0, 0.65);
+}
+
+.library-context-menu button,
+.card-context-menu button {
+  min-height: 30px;
+  padding: 6px 10px;
+  border: 0;
+  border-radius: 5px;
+  color: var(--ink);
+  background: transparent;
+  cursor: pointer;
+  text-align: left;
+  font-size: 11.5px;
+}
+
+.library-context-menu button:hover:not(:disabled),
+.library-context-menu button:focus-visible,
+.card-context-menu button:hover:not(:disabled),
+.card-context-menu button:focus-visible {
+  outline: none;
+  background: rgba(231, 190, 91, 0.16);
+  color: #fff;
+}
+
+.library-context-menu button:disabled,
+.card-context-menu button:disabled { opacity: 0.4; cursor: default; }
+
+.library-context-separator {
+  height: 1px;
+  flex: 0 0 1px;
+  margin: 4px 4px;
+  background: var(--line);
+}

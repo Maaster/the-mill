@@ -1,0 +1,53 @@
+# Manual checks in a running game
+
+This file tracks **only what still needs manual verification** in a live browser.
+
+> **Completed & historical checks:** Automated/owner-verified UI checks and historical Phase 5/6 itemized checks are kept in the legacy archive repository.
+
+Agents: add an entry (via your batch record in `docs/batches/`) only when a change introduces or alters a **new UI surface, prompt, menu, or visual behavior** that isn't already covered in Playwright. Once a check is automated in Playwright or verified by the owner, remove it from the remaining list below.
+
+## Remaining manual checks
+
+1. **Human feel & layout ergonomics (#35)** *(revisit alongside #343, #344, #345)*.
+   - Expected: long choice/target dialogs remain readable and scrollable, card dragging/placement and hover previews feel smooth, error notices are clear and non-destructive, and stack/zone transitions are easy to follow.
+2. **Visual polish for dynamic characteristics, copies, meld & face-down states (#33)** *(DOM/state assertions for `Bastion Protector`, `Animate Dead`, and `Urza, Planeswalker` meld are automated in `e2e/archetypes-visuals-and-tools.spec.ts`; subjective visual polish remains manual).*
+   - Expected: battlefield cards visibly and cleanly reflect commander-only buffs, face-down states (`Yedora`, `Magar`, `Tezzeret, Cruel Machinist`), dynamic copies/text swaps (`Shifting Woodland`, `Exchange of Words`, `Deadpool`), melded permanents, and Aura attachments without visual overlap glitches.
+3. **At-a-glance readability for multi-step state & life-total effects (#34)** *(DOM/HUD assertions for `Yurlok of Scorch Thrash`, `Hall of Gemstone` World Rule, and `Enduring Angel` 0-life transform are automated in `e2e/archetypes-visuals-and-tools.spec.ts`; subjective readability remains manual).*
+   - Expected: delay counters (`Ertai's Meddling`), phased-out zones & life lock (`Perch Protection`), World Rule cleanup, step-transition mana loss, and 0-life survival/transform states read clearly at a glance on the live table.
+
+## Optional Playwright follow-ups *(engine-tested in Vitest; UI edge cases not yet in E2E)*
+
+- **Mana-spend restrictions (#8):** `Security Rhox` (Treasure vs. land mana), `Titans' Nest` (exile graveyard card for `{C}`).
+- **Non-battlefield zone UI activations (#15):** suspended-exile (`Greater Gargadon`), stack (`Lightning Storm`), hand special action (`Circling Vultures`), emblem (`Karn, Living Legacy`).
+- **Pending-payment special action UI (#16):** `Leonin Arbiter` (`{2}` search exemption), `Quenchable Fire` (`{U}`), `Guardian Angel` (`{1}`).
+
+<!-- batches:start (generated from docs/batches/ by `npm run docs:batches`; edit those files, not this region) -->
+
+## Attractions (#385)
+
+4. **Attractions UI walkthrough (#385):** Open one or more Attractions (e.g. `Coming Attraction`, `Step Right Up`, `Myra the Magnificent`, or `The Most Dangerous Gamer`), verify the glowing 1–6 light-bulb strip appears on each battlefield Attraction, advance to your precombat main phase to trigger the automatic d6 visit roll, verify visited Attractions highlight in gold and trigger their `Visit —` abilities, destroy an Attraction to confirm it moves to the Junkyard, and open the **Attractions** HUD modal to inspect open Attractions, last roll, deck count, and Junkyard.
+
+## Planechase (#401)
+
+5. Before starting a game, open the `Table` drawer, toggle **Planechase: On** (and optionally switch **Planar Deck: Shared / Per-Player**), then click **Start game**.
+6. Verify the `#planechase-banner` appears at the top of the table with the starting Plane name, remaining planar deck count, **View Plane** button (opens full Plane card artwork and Oracle text), and **Roll Planar Die (Free)** button.
+7. During your main phase with an empty stack, click **Roll Planar Die (Free)** and verify the roll logs to History, updates the Last Roll badge, escalates the next roll button to `{1}`, and triggers Chaos or queues Planeswalk when rolled.
+
+## Subgames (#387)
+
+8. **Subgame UI walkthrough (#387):** Cast `Shahrazad` (or `The Countdown Is at One` / `Tug of War`), verify the top **SUBGAME (Depth 1)** banner appears with the card name and starting life, play or drop a player to 0 life to end the subgame, and verify the parent battlefield/hands restore cleanly with the subgame outcome applied (e.g. non-winner loses half life rounded up) and the subgame banner disappears.
+
+## Tickets & Stickers (#384, #383)
+
+9. **Stickers & Tickets UI walkthrough (#383, #384):** Play a sticker/ticket card (e.g. `_____ Goblin`, `Aerialephant`, `Pin Collection`, or `Roxi, Publicist to the Stars`), verify the `TK` counter badge updates on the player HUD, place name/ability/P&T/art stickers via the interactive prompts, verify color-coded sticker pills appear on the battlefield card and in Card Inspector, and open the **Stickers** button on the HUD to verify the 3 active sticker sheets show `On <Card Name>` for placed stickers.
+
+## Silver-bordered / Acorn Wave 1 (#386)
+
+10. Assemble a Contraption (e.g. `Wrench-Rigger`), pick Sprocket 2, pass to your next upkeep, and verify the CRANK! counter advances to Sprocket 2, triggers the Contraption's crank ability, and displays the Sprocket badge on the battlefield.
+11. Cast a Host creature (e.g. `Adorable Kitten`), activate an Augment card (e.g. `Bat-`) from hand targeting it, and verify the Host gains +1/+1, flying, and the `Augmented: Bat-` badge.
+
+## Silver-bordered / Acorn Wave 2 (#386)
+
+12. Play digitally feasible Un-set cards (`Krark's Other Thumb`, `Squirrel-Powered Scheme`, `Sword of Dungeons & Dragons`, `AWOL`, `Rare-B-Gone`, `Now I Know My ABC's`) and verify die-roll replacements/modifiers, rarity/name filters, and permanent exile resolve cleanly through the effect engine.
+
+<!-- batches:end -->

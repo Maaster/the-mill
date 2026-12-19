@@ -1,0 +1,11 @@
+/* Main stylesheet entrypoint — cascade order is load-bearing. */
+@import './styles/tokens-and-reset.css';
+@import './styles/table-layout-and-panels.css';
+@import './styles/battlefield-and-cards.css';
+@import './styles/supplemental-zones.css';
+@import './styles/hand-mana-and-hud.css';
+@import './styles/phase-bar.css';
+@import './styles/menus-and-popovers.css';
+@import './styles/drawers-and-decks.css';
+@import './styles/judge-drawer.css';
+@import './styles/dialogs.css';

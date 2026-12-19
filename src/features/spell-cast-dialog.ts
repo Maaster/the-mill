@@ -1,0 +1,266 @@
+// Spell cast dialog face/door/split resolution, title formatting, target submission validation,
+// and target button rendering. Extracted from spell-cast-controller.ts.
+
+import type { SeatSnapshot } from '../models.ts'
+import type { PromptDialog } from '../ui/prompt-dialog.ts'
+import { manaCostText } from '../../shared/mana-cost.ts'
+import { parseRoomManaCost } from './action-declaration-pipeline.ts'
+import {
+  MODAL_BACK_FACE_CLIENT_ZONES,
+  type CastDialogShell,
+  type DynamicCastControls,
+  type SpellCastOptions,
+  type SpellCastTargets,
+  type SpellSourceZone,
+  type SpellTargetChoice,
+} from './spell-cast-types.ts'
+
+const formatManaCost = manaCostText
+
+export type ResolvedSpellFace = {
+  card: SeatSnapshot['handCards'][number]
+  roomDoorIndex?: number
+  adventureFaceIndex?: number
+  splitFaceIndex?: number
+  modalBackFace?: boolean
+}
+
+export async function resolveSpellFaceSelection(
+  initialCard: SeatSnapshot['handCards'][number],
+  sourceZone: SpellSourceZone,
+  promptDialog: PromptDialog,
+  showTableNotice: (message: string, state?: 'error' | 'success') => void,
+): Promise<ResolvedSpellFace | null> {
+  let card = initialCard
+  let roomDoorIndex: number | undefined
+  let adventureFaceIndex: number | undefined
+  let modalBackFace: boolean | undefined
+
+  const escapeOptions = sourceZone === 'escape' ? card.rulesSpell?.escapeOptions ?? [] : []
+  if (escapeOptions.length > 1 && card.rulesSpell) {
+    const idx = await promptDialog.chooseOne(
+      card.name,
+      `Choose an escape cost for ${card.name}:`,
+      escapeOptions.map((option) => `${formatManaCost(option.manaCost)} and exile ${option.exileCount} other cards`),
+      { eyebrow: 'ESCAPE COST' },
+    )
+    if (idx === null) return null
+    const chosen = escapeOptions[idx]
+    if (!chosen) return null
+    card = { ...card, rulesSpell: { ...card.rulesSpell, escapeCost: chosen.manaCost, escapeExileCount: chosen.exileCount } }
+  }
+
+  const roomFaces = card.card_faces?.length === 2
+    && card.card_faces.every((face) => /\bRoom\b/i.test(face.type_line ?? ''))
+    ? card.card_faces
+    : null
+  if (roomFaces) {
+    const picked = await promptDialog.chooseOne(
+      card.name,
+      'Choose a Room door to cast:',
+      roomFaces.map((face) => `${face.name} (${face.mana_cost})`),
+      { eyebrow: 'CAST ROOM' },
+    )
+    if (picked === null) return null
+    roomDoorIndex = picked
+    const manaCost = parseRoomManaCost(roomFaces[roomDoorIndex].mana_cost)
+    if (!manaCost || !card.rulesSpell) {
+      showTableNotice('The selected Room door has an unsupported mana cost.')
+      return null
+    }
+    card = {
+      ...card,
+      rulesSpell: {
+        ...card.rulesSpell,
+        hybridManaSymbols: manaCost.hybridManaSymbols,
+      },
+    }
+  }
+
+  let splitFaceIndex: number | undefined
+  const splitFaces = card.rulesSpell?.splitFaces
+  const aftermathHalf = splitFaces?.findIndex((face) => face.aftermathCost !== undefined) ?? -1
+  if (splitFaces?.length === 2 && aftermathHalf >= 0) {
+    splitFaceIndex = sourceZone === 'aftermath' ? aftermathHalf : 1 - aftermathHalf
+    card = { ...card, rulesSpell: splitFaces[splitFaceIndex] }
+  } else if (splitFaces?.length === 2) {
+    const castCard = card
+    const picked = await promptDialog.chooseOne(
+      castCard.name,
+      `Choose a half of ${castCard.name} to cast:`,
+      splitFaces.map((face, index) => `${face.name}${castCard.card_faces?.[index]?.mana_cost ? ` — ${castCard.card_faces[index].mana_cost}` : ''}`),
+      { eyebrow: 'SPLIT CARD' },
+    )
+    if (picked === null) return null
+    splitFaceIndex = picked
+    card = { ...card, rulesSpell: splitFaces[picked] }
+  }
+
+  const adventureFaces = card.card_faces?.map((face, index) => ({ face, index }))
+    .filter(({ face }) => /\b(?:Adventure|Omen)\b/i.test(face.type_line ?? '')
+      && /\b(?:Instant|Sorcery)\b/i.test((face.type_line ?? '').split('—', 1)[0])) ?? []
+  const vengeanceBackFace = sourceZone === 'aftermath' && card.rulesSpell?.spellFaces?.[1]?.vengeance === true
+    ? card.rulesSpell.spellFaces[1] : undefined
+  const modalSpellBackFace = !roomFaces && !splitFaces && adventureFaces.length === 0 && !vengeanceBackFace
+    && MODAL_BACK_FACE_CLIENT_ZONES.has(sourceZone) && card.rulesSpell?.spellFaces?.[1]?.vengeance !== true
+    ? card.rulesSpell?.spellFaces?.[1] : undefined
+  const modalPermanentBackFace = !roomFaces && !splitFaces && adventureFaces.length === 0 && !vengeanceBackFace
+    && !modalSpellBackFace && MODAL_BACK_FACE_CLIENT_ZONES.has(sourceZone)
+    ? card.rulesSpell?.modalBackFace : undefined
+
+  if (card.prepareCopy) {
+    adventureFaceIndex = 1
+    card = { ...card, mana_cost: card.card_faces?.[1]?.mana_cost, rulesSpell: card.rulesSpell?.spellFaces?.[1] ?? card.rulesSpell }
+  } else if (vengeanceBackFace) {
+    adventureFaceIndex = 1
+    card = { ...card, mana_cost: vengeanceBackFace.manaCostText ?? card.card_faces?.[1]?.mana_cost, rulesSpell: vengeanceBackFace }
+  } else if (adventureFaces.length > 0 && (sourceZone === 'hand' || sourceZone === 'commander' || sourceZone === 'effect')) {
+    const faceLabels = [
+      `${card.card_faces?.[0]?.name ?? card.name}${card.card_faces?.[0]?.mana_cost ? ` — ${card.card_faces[0].mana_cost}` : ''}`,
+      ...adventureFaces.map(({ face }) => `${face.name} — ${face.mana_cost}`),
+    ]
+    const picked = await promptDialog.chooseOne(card.name, 'Choose a face to cast:', faceLabels, { eyebrow: 'CHOOSE FACE' })
+    if (picked === null) return null
+    if (picked > 0) {
+      const chosen = adventureFaces[picked - 1]
+      adventureFaceIndex = chosen.index
+      card = {
+        ...card,
+        mana_cost: chosen.face.mana_cost,
+        rulesSpell: card.rulesSpell?.spellFaces?.[chosen.index] ?? {
+          ...card.rulesSpell,
+          speed: /\bInstant\b/i.test(chosen.face.type_line ?? '') ? 'instant' : 'sorcery',
+          targetKind: undefined,
+        },
+      }
+    }
+  } else if (modalSpellBackFace || modalPermanentBackFace) {
+    const backSummary = modalSpellBackFace ?? modalPermanentBackFace!
+    const backMana = backSummary.manaCostText ?? card.card_faces?.[1]?.mana_cost ?? ''
+    const frontLabel = `${card.card_faces?.[0]?.name ?? card.name} — ${card.card_faces?.[0]?.mana_cost ?? card.mana_cost ?? ''}`
+    const backLabel = `${backSummary.name} — ${backMana}`
+    const picked = await promptDialog.chooseOne(card.name, 'Choose a face to cast:', [frontLabel, backLabel], { eyebrow: 'CHOOSE FACE' })
+    if (picked === null) return null
+    if (picked === 1) {
+      if (modalSpellBackFace) adventureFaceIndex = 1
+      else modalBackFace = true
+      card = { ...card, mana_cost: backMana, rulesSpell: backSummary }
+    }
+  }
+
+  return { card, roomDoorIndex, adventureFaceIndex, splitFaceIndex, modalBackFace }
+}
+
+export function spellCastDialogTitle(cardName: string, sourceZone: SpellSourceZone): string {
+  if (sourceZone === 'tabletDiscovery') return `Play ${cardName} from your graveyard with Tablet of Discovery`
+  if (sourceZone === 'graveyardPermission') return `Cast ${cardName} from your graveyard`
+  if (sourceZone === 'graveyard') return `Cast ${cardName} with Flashback`
+  if (sourceZone === 'aftermath') return `Cast ${cardName} with Aftermath`
+  if (sourceZone === 'escape') return `Cast ${cardName} with Escape`
+  if (sourceZone === 'jumpStart') return `Cast ${cardName} with Jump-start`
+  if (sourceZone === 'retrace') return `Cast ${cardName} with Retrace`
+  if (sourceZone === 'harmonize') return `Cast ${cardName} with Harmonize`
+  if (sourceZone === 'beamMeUp') return `Cast ${cardName} with Beam me up`
+  if (sourceZone === 'disturb') return `Cast ${cardName} with Disturb`
+  if (sourceZone === 'madness') return `Cast ${cardName} with Madness`
+  if (sourceZone === 'cascade' || sourceZone === 'discover') return `Cast ${cardName} for free`
+  return `Cast ${cardName}`
+}
+
+export function resolveCastTargetsForSubmit(
+  shell: CastDialogShell,
+  controls: DynamicCastControls,
+  sourceZone: SpellSourceZone,
+  normalTargetKind: string | undefined,
+  targets: SpellCastTargets,
+): SpellCastTargets | null {
+  if (sourceZone === 'beamMeUp' && !controls.beamMeUpCreature?.value) {
+    shell.status.textContent = 'Choose a creature you control to return for Beam me up.'
+    return null
+  }
+  if (controls.bestow?.checked && controls.awaken?.checked) {
+    shell.status.textContent = 'Choose only one alternate casting cost.'
+    return null
+  }
+  if (controls.awaken?.checked) {
+    if (!controls.awakenLand?.value) {
+      shell.status.textContent = 'Choose a land to target with Awaken.'
+      return null
+    }
+    if (controls.awakenLand.dataset.separate !== 'true') return { targetCardId: controls.awakenLand.value }
+  }
+  if (controls.bestow?.checked && !targets.targetCardId) {
+    shell.status.textContent = 'Choose a creature to enchant with Bestow.'
+    return null
+  }
+  if (controls.mutate?.checked && !targets.targetCardId) {
+    shell.status.textContent = 'Choose a non-Human creature you control to mutate.'
+    return null
+  }
+  if (controls.mutate?.checked) return targets
+  if (!controls.bestow?.checked && !normalTargetKind) return {}
+  return targets
+}
+
+export function renderSpellCastTargetButtons(opts: {
+  shell: CastDialogShell
+  controls: DynamicCastControls
+  card: SeatSnapshot['handCards'][number]
+  sourceZone: SpellSourceZone
+  normalTargetKind: string | undefined
+  choices: readonly SpellTargetChoice[]
+  getDialogCastOptions: () => SpellCastOptions
+  castRuleSpell: (cardId: string, targets: SpellCastTargets, options: SpellCastOptions, onComplete?: () => void, onCancel?: () => void) => void
+  onComplete?: () => void
+  onCancel?: () => void
+}): void {
+  const { shell, controls, card, sourceZone, normalTargetKind, choices, getDialogCastOptions, castRuleSpell, onComplete, onCancel } = opts
+  const hasBestowOption = Boolean(controls.bestow)
+  const targetButtons = choices.map(({ label, targets, mutate }) => {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'rules-cast-target'
+    button.textContent = !hasBestowOption || normalTargetKind
+      ? label
+      : `Cast with Bestow targeting ${label}`
+    button.addEventListener('click', () => {
+      if (mutate && !controls.mutate?.checked) {
+        shell.status.textContent = 'Select Mutate before choosing this creature.'
+        return
+      }
+      if (hasBestowOption && !normalTargetKind
+        && !controls.bestow?.checked && !controls.awaken?.checked) {
+        shell.status.textContent = 'Select Bestow or Awaken before choosing this target.'
+        return
+      }
+      const castTargets = resolveCastTargetsForSubmit(shell, controls, sourceZone, normalTargetKind, controls.overload?.checked ? {} : targets)
+      if (!castTargets) return
+      castRuleSpell(card.id, castTargets, getDialogCastOptions(), onComplete, onCancel)
+    })
+    return button
+  })
+  if (!normalTargetKind) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'rules-cast-target'
+    button.textContent = `Cast ${card.name}${card.rulesSpell?.bestowCost ? ' normally' : ''}`
+    button.addEventListener('click', () => {
+      const castTargets = resolveCastTargetsForSubmit(shell, controls, sourceZone, normalTargetKind, {})
+      if (!castTargets) return
+      castRuleSpell(card.id, castTargets, { ...getDialogCastOptions() }, onComplete, onCancel)
+    })
+    targetButtons.push(button)
+  }
+  if (card.rulesSpell?.overloadCost) {
+    const button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'rules-cast-target'
+    button.textContent = `Cast ${card.name} with Overload`
+    button.addEventListener('click', () => {
+      if (controls.overload) controls.overload.checked = true
+      castRuleSpell(card.id, {}, { ...getDialogCastOptions(), overload: true }, onComplete, onCancel)
+    })
+    targetButtons.push(button)
+  }
+  shell.targets.replaceChildren(...targetButtons)
+}
