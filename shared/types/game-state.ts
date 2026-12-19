@@ -34,15 +34,28 @@ export type PriorityPassTarget = {
   activeSeatId: number
 }
 
+export type PlayerProfileStats = {
+  gamesPlayed: number
+  gamesWon: number
+  draws: number
+  placements: Record<string, number>
+  totalDamageDealt: number
+  totalDamageReceived: number
+  creaturesDestroyed: number
+  boardwipesPlayed: number
+  totalLifeGained: number
+  totalLifeLost: number
+  cardsMilledSelf: number
+  cardsMilledOpponents: number
+  spellsCountered: number
+  spellsHadCountered: number
+}
+
 export type PlayerProfileSummary = {
   id: string | null
   name: string
   lastSeenAt: string | null
-  stats: {
-    gamesPlayed: number
-    gamesWon: number
-    totalDamageDealt: number
-  }
+  stats: PlayerProfileStats
 }
 
 export type InspectionPlacement = 'top' | 'bottom' | 'graveyard' | 'hand'

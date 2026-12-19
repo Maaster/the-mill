@@ -146,6 +146,7 @@ export function renderShellDrawersTemplate(players: Player[]): string {
           </button>
           <button class="topbar-import-button" id="open-card-lookup" type="button">Card lookup</button>
           <button class="topbar-import-button" id="open-supplemental-cards" type="button">Extra Cards</button>
+          <button class="topbar-import-button" id="open-player-stats" data-testid="open-player-stats" type="button">Player stats</button>
         </div>
       </div>
       <div class="tools-drawer-section">
@@ -313,6 +314,19 @@ export function renderCatalogAndDeckDialogsTemplate(): string {
         </div>
       </header>
       <div class="public-zone-card-list" id="public-zone-card-list"></div>
+    </section>
+  </dialog>
+  <dialog class="deck-dialog library-search-dialog player-stats-dialog" id="player-stats-dialog" data-testid="player-stats-dialog" aria-labelledby="player-stats-title">
+    <section class="deck-dialog-panel">
+      <header class="deck-dialog-heading">
+        <div><span class="eyebrow">CAREER STATS</span><h2 id="player-stats-title">Player statistics</h2></div>
+        <div class="saved-deck-detail-actions">
+          <button class="dialog-close" id="player-stats-refresh" type="button" aria-label="Refresh player statistics">Refresh</button>
+          <button class="dialog-close" id="player-stats-close" type="button" aria-label="Close player statistics">Close</button>
+        </div>
+      </header>
+      <output class="library-search-status" id="player-stats-status" aria-live="polite">Loading player statistics...</output>
+      <div class="player-stats-list" id="player-stats-list" data-testid="player-stats-list" aria-label="Player statistics"></div>
     </section>
   </dialog>`
 }

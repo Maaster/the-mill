@@ -7,6 +7,7 @@ import { isDeathEvent } from './trigger-events.mjs'
 const DAMAGE_EVENTS_THIS_TURN = Symbol.for('mtg.damageEventsThisTurn')
 const COMBAT_DAMAGE_BY_NAME_THIS_GAME = Symbol.for('mtg.combatDamageByNameThisGame')
 const DAMAGE_DEALT_BY_SEAT_THIS_GAME = Symbol.for('mtg.damageDealtBySeatThisGame')
+const DAMAGE_RECEIVED_BY_SEAT_THIS_GAME = Symbol.for('mtg.damageReceivedBySeatThisGame')
 
 const MAX_DAMAGE_EVENTS_PER_TURN = 2000
 
@@ -59,11 +60,34 @@ export function recordDamageEvent(turnState, entry) {
       ?? (turnState[DAMAGE_DEALT_BY_SEAT_THIS_GAME] = {})
     bySeat[record.sourceControllerSeatId] = (bySeat[record.sourceControllerSeatId] ?? 0) + amount
   }
+
+  // Per-game total damage received by each player seat (for player profile stats).
+  if (Number.isSafeInteger(record.targetSeatId) && amount > 0) {
+    const receivedBySeat = turnState[DAMAGE_RECEIVED_BY_SEAT_THIS_GAME]
+      ?? (turnState[DAMAGE_RECEIVED_BY_SEAT_THIS_GAME] = {})
+    receivedBySeat[record.targetSeatId] = (receivedBySeat[record.targetSeatId] ?? 0) + amount
+  }
 }
 
 export function getDamageDealtBySeatThisGame(turnState) {
   const fromSymbol = turnState?.[DAMAGE_DEALT_BY_SEAT_THIS_GAME]
   const fromField = turnState?.damageDealtBySeatId
+  const out = {}
+  for (const source of [fromField, fromSymbol]) {
+    if (!source || typeof source !== 'object' || Array.isArray(source)) continue
+    for (const [seatId, amount] of Object.entries(source)) {
+      const id = Number(seatId)
+      if (Number.isSafeInteger(id) && Number.isFinite(amount) && amount > 0) {
+        out[id] = (out[id] ?? 0) + Math.floor(amount)
+      }
+    }
+  }
+  return out
+}
+
+export function getDamageReceivedBySeatThisGame(turnState) {
+  const fromSymbol = turnState?.[DAMAGE_RECEIVED_BY_SEAT_THIS_GAME]
+  const fromField = turnState?.damageReceivedBySeatId
   const out = {}
   for (const source of [fromField, fromSymbol]) {
     if (!source || typeof source !== 'object' || Array.isArray(source)) continue

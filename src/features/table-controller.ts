@@ -24,6 +24,7 @@ import { createSpecialActionsController } from './special-actions-controller.ts'
 import { createCardContextMenuController } from './card-context-menu.ts'
 import { createLibrarySearchController } from './library-search-controller.ts'
 import { createSeatAndAiDialogs } from './seat-and-ai-dialogs.ts'
+import { createPlayerStatsDialog } from './player-stats-dialog.ts'
 import { createPriorityAndTurnControls } from './priority-and-turn-controls.ts'
 import { initializeTableDndAndSelection } from './table-dnd-and-selection.ts'
 import { bindBoardstateExportButton } from './boardstate-export.ts'
@@ -297,6 +298,8 @@ export function initializeTable(): void {
     showTableNotice,
     setToolsDrawerOpen,
   })
+
+  createPlayerStatsDialog({ setToolsDrawerOpen })
 
   const socketSync = createTableSocketSync({
     socket,

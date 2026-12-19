@@ -139,6 +139,13 @@ export const mill = defineOp({
         if (milled.milledCards.length > 0) {
           const event = ctx.events.at(-1)
           if (event?.type === 'cards-milled') {
+            if (Number.isSafeInteger(ctx.stackObject?.controllerSeatId)) {
+              Object.defineProperty(event, 'milledBySeatId', {
+                value: ctx.stackObject.controllerSeatId,
+                enumerable: false,
+                configurable: true,
+              })
+            }
             if (step.eventCardOrder === 'bottomFirst') {
               event.cardIds.reverse()
               const addedToGraveyard = seat.graveyardCards.filter((card) => !graveyardBefore.has(card))

@@ -175,6 +175,9 @@ export const counter = defineOp({
     Object.defineProperty(counteredEvent, 'controllerSeatId', {
       value: countered.controllerSeatId ?? countered.ownerSeatId, enumerable: false, configurable: true,
     })
+    Object.defineProperty(counteredEvent, 'counteredBySeatId', {
+      value: ctx.stackObject.controllerSeatId, enumerable: false, configurable: true,
+    })
     Object.defineProperty(counteredEvent, 'spellCopy', {
       value: countered.spellCopy === true, enumerable: false, configurable: true,
     })
@@ -202,8 +205,15 @@ export const markSpellCountered = defineOp({
     const spell = ctx.turnState.stack?.find((item) => item.id === step.stackObject)
     if (!spell || spell.kind === 'spell' && staticallyUncounterable(ctx, spell)) return undefined
     spell.countered = true
-    ctx.events.push({ type: 'spell-countered', sourceCardId: ctx.stackObject.sourceCardId,
-      targetStackObjectId: spell.id, cardName: spell.cardSnapshot?.name ?? '' })
+    const markedEvent = { type: 'spell-countered', sourceCardId: ctx.stackObject.sourceCardId,
+      targetStackObjectId: spell.id, cardName: spell.cardSnapshot?.name ?? '' }
+    Object.defineProperty(markedEvent, 'controllerSeatId', {
+      value: spell.controllerSeatId ?? spell.ownerSeatId, enumerable: false, configurable: true,
+    })
+    Object.defineProperty(markedEvent, 'counteredBySeatId', {
+      value: ctx.stackObject.controllerSeatId, enumerable: false, configurable: true,
+    })
+    ctx.events.push(markedEvent)
     return undefined
   },
   describe: () => 'mark a spell countered',

@@ -12,6 +12,7 @@ import {
   resolveCombatDamage,
 } from '../combat-rules.mjs'
 import { getDamageDealtBySeatThisGame } from '../engine/damage-history.mjs'
+import { getPlayerGameStats } from '../engine/player-stats.mjs'
 import { landPlayOrigin } from '../engine/entry-origin.mjs'
 import { getRedactedFaceDownStackLabel, isFaceDownStackItem } from '../faces/face-down-identity.mjs'
 import { normalizeCreatureType } from '../rules-mana/mana-restrictions.mjs'
@@ -385,6 +386,7 @@ export function createTableContext({
             seats,
             winnerSeatId: turnState.winnerSeatId,
             damageDealtBySeatId: getDamageDealtBySeatThisGame(turnState),
+            gameStats: getPlayerGameStats(turnState),
           },
           { persist: persistPlayers },
         )
