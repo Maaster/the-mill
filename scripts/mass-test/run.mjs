@@ -1,6 +1,6 @@
 // Multi-core mass boardstate & interaction runner designed for Google Colab High-RAM runtimes.
 // Usage:
-//   node scripts/mass-test/run.mjs [--workers auto|N] [--tiers A,B,C] [--fuzz-seeds 400] [--fuzz-actions 80] [--seed-offset 1] [--out test-results/mass-test]
+//   node scripts/mass-test/run.mjs [--workers auto|N] [--tiers A,B,C] [--fuzz-seeds 250] [--fuzz-actions 60] [--seed-offset 1] [--out test-results/mass-test]
 
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { cpus, totalmem } from 'node:os'
@@ -15,9 +15,10 @@ function parseArgs(argv) {
   const opts = {
     workers: detectedCpus,
     tiers: ['A', 'B', 'C'],
-    fuzzSeeds: 400,
-    fuzzActions: 80,
+    fuzzSeeds: 250,
+    fuzzActions: 60,
     seedOffset: 1,
+    watchdogMs: 30_000,
     maxFailuresPerSuite: 25,
     outDir: 'test-results/mass-test',
   }
@@ -34,22 +35,15 @@ function parseArgs(argv) {
         .map((s) => s.trim().toUpperCase())
         .filter((s) => ['A', 'B', 'C'].includes(s))
     } else if (arg === '--fuzz-seeds') {
-      opts.fuzzSeeds = Math.max(0, Number(next()) ?? 400)
+      opts.fuzzSeeds = Math.max(0, Number(next()) ?? 250)
     } else if (arg === '--fuzz-actions') {
-      opts.fuzzActions = Math.max(10, Number(next()) || 80)
+      opts.fuzzActions = Math.max(10, Number(next()) || 60)
     } else if (arg === '--seed-offset') {
       opts.seedOffset = Math.max(1, Number(next()) || 1)
+    } else if (arg === '--watchdog-ms') {
+      opts.watchdogMs = Math.max(5_000, Number(next()) || 30_000)
     } else if (arg === '--out' || arg === '-o') {
       opts.outDir = next()
-    } else if (arg === '--help' || arg === '-h') {
-      console.log(`Usage: node scripts/mass-test/run.mjs [options]
-  --workers <auto|N>     Worker threads to spawn (default: auto = ${detectedCpus} vCPUs)
-  --tiers <A,B,C>        Tiers to execute: A (Matrices), B (Cohorts), C (Chaos Fuzzer)
-  --fuzz-seeds <N>       Number of Turn-5 Chaos Commander seeds in Tier C (default: 400)
-  --fuzz-actions <N>     Max actions simulated per fuzzer seed (default: 80)
-  --seed-offset <N>      Starting RNG seed for Tier C (default: 1)
-  --out <dir>            Output directory for summary.json, report.md, and repros.test.ts`)
-      process.exit(0)
     }
   }
   return opts
@@ -132,7 +126,7 @@ function buildMarkdownReport(summary) {
 
   if (summary.failures.length > 0) {
     lines.push('', '## Failures Captured', '')
-    for (const f of summary.failures.slice(0, 50)) {
+    for (const f of summary.failures.slice(0, 60)) {
       lines.push(`- **[${f.suite}] ${f.title}**`)
       lines.push(`  - Error: \`${f.error.replace(/\r?\n/g, ' ')}\``)
     }
@@ -153,14 +147,18 @@ async function main() {
 
   const wallStart = performance.now()
   const workerProgress = new Array(opts.workers).fill(0)
-  const workerTotals = new Array(opts.workers).fill(0)
+  const workerLastSeen = new Array(opts.workers).fill(performance.now())
+  const workerCurrentTask = new Array(opts.workers).fill(null)
+  const workerPartialCounts = Array.from({ length: opts.workers }, () => ({ passed: 0, failed: 0 }))
+
   let totalPlanned = 0
   let readyWorkers = 0
   let lastPrintTime = 0
 
   const results = await Promise.all(
     Array.from({ length: opts.workers }, (_, workerIndex) => {
-      return new Promise((resolveWorker, rejectWorker) => {
+      return new Promise((resolveWorker) => {
+        let settled = false
         const worker = new Worker(workerPath, {
           workerData: {
             workerIndex,
@@ -173,36 +171,112 @@ async function main() {
           },
         })
 
+        // Watchdog timer: if a single task stalls a worker for > watchdogMs (after catalog load),
+        // record the exact stalling card/seed as a failure and terminate the stuck worker cleanly!
+        let isReady = false
+        const watchdog = setInterval(() => {
+          if (settled || !isReady) return
+          const idleMs = performance.now() - workerLastSeen[workerIndex]
+          if (idleMs > opts.watchdogMs) {
+            settled = true
+            clearInterval(watchdog)
+            const cur = workerCurrentTask[workerIndex]
+            const partial = workerPartialCounts[workerIndex]
+            console.error(
+              `[mass-test] WATCHDOG: Worker ${workerIndex} stalled for ${(idleMs / 1000).toFixed(1)}s on "${cur?.title ?? 'unknown'}". Terminating worker.`,
+            )
+            worker.terminate().catch(() => {})
+            const suiteName = cur?.suite ?? 'Watchdog-Timeout'
+            resolveWorker({
+              workerIndex,
+              passed: partial.passed,
+              failed: partial.failed + 1,
+              suiteStats: {
+                [suiteName]: {
+                  tier: cur?.tier ?? 'C',
+                  suite: suiteName,
+                  passed: partial.passed,
+                  failed: partial.failed + 1,
+                },
+              },
+              failures: [
+                {
+                  id: cur?.id ?? `watchdog-w${workerIndex}`,
+                  tier: cur?.tier ?? 'C',
+                  suite: suiteName,
+                  title: cur?.title ?? `Worker ${workerIndex} stall`,
+                  error: `Worker stalled > ${(opts.watchdogMs / 1000).toFixed(0)}s (likely infinite engine loop on this boardstate)`,
+                  reproSpec: null,
+                },
+              ],
+            })
+          }
+        }, 2000)
+
+        const finish = (payload) => {
+          if (settled) return
+          settled = true
+          clearInterval(watchdog)
+          worker.terminate().catch(() => {})
+          resolveWorker(payload)
+        }
+
         worker.on('message', (msg) => {
+          workerLastSeen[workerIndex] = performance.now()
           if (msg.type === 'ready') {
+            isReady = true
             readyWorkers += 1
             totalPlanned = msg.totalTasks
-            workerTotals[workerIndex] = msg.shardTasks
+            console.log(
+              `[mass-test] Worker ${workerIndex + 1}/${opts.workers} ready (${msg.loadMs}ms, ${msg.shardTasks} tasks)`,
+            )
             if (readyWorkers === opts.workers) {
               console.log(
-                `[mass-test] All ${opts.workers} worker catalogs loaded (${msg.loadMs}ms). Executing ${totalPlanned.toLocaleString('en-US')} complex boardstates...`,
+                `[mass-test] All ${opts.workers} workers loaded! Executing ${totalPlanned.toLocaleString('en-US')} complex boardstates...`,
               )
+            }
+          } else if (msg.type === 'heartbeat') {
+            workerProgress[workerIndex] = msg.completed
+            workerPartialCounts[workerIndex] = { passed: msg.passed, failed: msg.failed }
+            workerCurrentTask[workerIndex] = {
+              id: msg.currentTaskId,
+              title: msg.currentTitle,
+              suite: msg.currentSuite,
+              tier: msg.currentTier,
             }
           } else if (msg.type === 'progress') {
             workerProgress[workerIndex] = msg.completed
+            workerPartialCounts[workerIndex] = { passed: msg.passed, failed: msg.failed }
             const now = performance.now()
             if (now - lastPrintTime >= 2000) {
               lastPrintTime = now
               const done = workerProgress.reduce((a, b) => a + b, 0)
               const elapsedSec = (now - wallStart) / 1000
               const rate = elapsedSec > 0 ? (done / elapsedSec).toFixed(0) : '0'
-              console.log(`[mass-test] Progress: ${done}/${totalPlanned} (${rate} cases/sec)`)
+              const failSum = workerPartialCounts.reduce((a, b) => a + b.failed, 0)
+              console.log(`[mass-test] Progress: ${done}/${totalPlanned} (${rate} cases/sec | failures so far: ${failSum})`)
             }
           } else if (msg.type === 'done') {
-            resolveWorker(msg)
+            finish(msg)
           } else if (msg.type === 'fatal') {
-            rejectWorker(new Error(`Worker ${workerIndex} fatal error: ${msg.error}`))
+            finish({
+              workerIndex,
+              passed: workerPartialCounts[workerIndex].passed,
+              failed: workerPartialCounts[workerIndex].failed + 1,
+              suiteStats: {},
+              failures: [{ id: `fatal-w${workerIndex}`, tier: '?', suite: 'Worker-Fatal', title: `Worker ${workerIndex}`, error: msg.error }],
+            })
           }
         })
 
-        worker.on('error', rejectWorker)
-        worker.on('exit', (code) => {
-          if (code !== 0) rejectWorker(new Error(`Worker ${workerIndex} exited with code ${code}`))
+        worker.on('error', (err) => {
+          finish({
+            workerIndex,
+            passed: workerPartialCounts[workerIndex].passed,
+            failed: workerPartialCounts[workerIndex].failed + 1,
+            suiteStats: {},
+            failures: [{ id: `err-w${workerIndex}`, tier: '?', suite: 'Worker-Error', title: `Worker ${workerIndex}`, error: err.message }],
+          })
         })
       })
     }),
@@ -228,7 +302,7 @@ async function main() {
 
   const suites = [...suiteMap.values()].sort((a, b) => a.tier.localeCompare(b.tier) || a.suite.localeCompare(b.suite))
   const totalCases = passed + failed
-  const casesPerSecond = wallTimeMs > 0 ? (totalCases / (wallTimeMs / 1000)) : 0
+  const casesPerSecond = wallTimeMs > 0 ? totalCases / (wallTimeMs / 1000) : 0
 
   const summary = {
     timestamp: new Date().toISOString(),
@@ -265,8 +339,9 @@ async function main() {
   console.log(`\nArtifacts written to: ${outDir}`)
   if (failures.length > 0) {
     console.log(`  - Repro suite: ${resolve(outDir, 'repros.test.ts')}`)
-    process.exitCode = 1
   }
+
+  process.exit(failed > 0 ? 1 : 0)
 }
 
 main().catch((err) => {

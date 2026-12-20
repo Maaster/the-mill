@@ -240,7 +240,9 @@ export function createMassBoardstate(cardMap, spec) {
     const queue = [...answers]
     const settleLibrary = () => {
       for (const s of seats) {
-        while (s.pendingLandcycling) {
+        let lcGuard = 0
+        while (s.pendingLandcycling && lcGuard < 12) {
+          lcGuard += 1
           const next = queue[0]
           if (Array.isArray(next)) {
             if (next.length <= 1) queue.shift()

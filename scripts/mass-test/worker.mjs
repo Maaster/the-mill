@@ -32,8 +32,26 @@ async function runShard() {
   const failures = []
   const suiteFailureCounts = {}
 
+  let lastHeartbeat = performance.now()
+
   for (let i = 0; i < myTasks.length; i += 1) {
     const task = myTasks[i]
+    const now = performance.now()
+    if (i === 0 || now - lastHeartbeat >= 500) {
+      lastHeartbeat = now
+      parentPort.postMessage({
+        type: 'heartbeat',
+        workerIndex,
+        currentTaskId: task.id,
+        currentTitle: task.title,
+        currentSuite: task.suite,
+        currentTier: task.tier,
+        completed: i,
+        total: myTasks.length,
+        passed,
+        failed,
+      })
+    }
     if (!suiteStats[task.suite]) {
       suiteStats[task.suite] = { tier: task.tier, suite: task.suite, passed: 0, failed: 0 }
     }
@@ -82,6 +100,7 @@ async function runShard() {
     failures,
     durationMs: Math.round(performance.now() - t0),
   })
+  process.exit(0)
 }
 
 runShard().catch((err) => {
