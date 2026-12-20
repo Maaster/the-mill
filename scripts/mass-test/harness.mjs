@@ -100,12 +100,21 @@ function normalizeSpec(entry, fallbackId) {
   return typeof entry === 'string' ? { name: entry, id: fallbackId } : { id: fallbackId, ...entry }
 }
 
+const landRulesCache = new Map()
+
 function hydrateLandIfNeeded(card) {
   if (/\bLand\b/i.test(card.type_line ?? '')) {
-    if (card.card_faces?.length) {
-      card.landRulesDefinitions = getCardLandRulesDefinitions(card)
+    let cached = landRulesCache.get(card.name)
+    if (!cached) {
+      cached = card.card_faces?.length
+        ? { multi: true, defs: getCardLandRulesDefinitions(card) }
+        : { multi: false, def: getCardLandRulesDefinition(card) }
+      landRulesCache.set(card.name, cached)
+    }
+    if (cached.multi) {
+      card.landRulesDefinitions = structuredClone(cached.defs)
     } else {
-      card.landRulesDefinition = getCardLandRulesDefinition(card)
+      card.landRulesDefinition = structuredClone(cached.def)
     }
   }
   return card

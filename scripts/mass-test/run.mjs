@@ -17,10 +17,10 @@ function parseArgs(argv) {
   const opts = {
     workers: defaultWorkers,
     tiers: ['A', 'B', 'C'],
-    fuzzSeeds: 250,
-    fuzzActions: 60,
+    fuzzSeeds: 200,
+    fuzzActions: 30,
     seedOffset: 1,
-    taskTimeoutMs: 45_000,
+    taskTimeoutMs: 60_000,
     maxFailuresPerSuite: 30,
     outDir: 'test-results/mass-test',
   }

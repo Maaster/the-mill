@@ -163,8 +163,18 @@ export function createEffectApplies(ctx) {
   return (effect) => {
     if (!findEffectSource(seats, effect, turnState)) return false
     // An engine condition ("as long as ...") the effect applies under.
-    if (effect.when && !(state.engineStatics.evaluateCondition && state.engineStatics.evaluateCondition(
-      engineStaticContext(effect, continuousEffects, seats, turnState), effect.when))) return false
+    if (effect.when) {
+      const whenCache = state.probeDepth === 0 ? ctx.activeCache?.byEffectWhen : null
+      let holds
+      if (whenCache?.has(effect)) {
+        holds = whenCache.get(effect)
+      } else {
+        holds = Boolean(state.engineStatics.evaluateCondition && state.engineStatics.evaluateCondition(
+          engineStaticContext(effect, continuousEffects, seats, turnState), effect.when))
+        if (whenCache) whenCache.set(effect, holds)
+      }
+      if (!holds) return false
+    }
     if (effect.condition?.type === 'duringOtherPlayersTurn'
       && (!Number.isSafeInteger(turnState.activeSeatId)
         || turnState.activeSeatId === effect.controllerSeatId)) return false

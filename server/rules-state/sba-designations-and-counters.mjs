@@ -8,7 +8,7 @@ import { isTransformingCard } from '../faces/transform.mjs'
 import { isModalPermanentBack } from '../faces/modal-faces.mjs'
 import { randomInt } from '../engine/random.mjs'
 import { checkPhenomenonSba, handlePlayerLeavesPlanechase } from '../engine/planechase.mjs'
-import { deriveCardCharacteristics, findBattlefieldCard } from '../rules-characteristics.mjs'
+import { deriveCardCharacteristics, findBattlefieldCard, withDerivationCache } from '../rules-characteristics.mjs'
 import { cardHasRule, hasCardGameLossReplacement, hasCardLifeTotalLossPrevention, getPlayerStatics } from '../card-rules.mjs'
 import { applyStaticControlEffects } from './rules-static-control.mjs'
 import { engineSchemas, startProcedure } from './effect-schemas.mjs'
@@ -306,6 +306,7 @@ export function checkPostLoopDesignationsAndLegendRule({
   }
 
   separateMergedCards(seats)
+  withDerivationCache(seats, turnState, () => {
   const hasActiveDerivedKeyword = (card, keywordName) => {
     if (!isPermanentActiveFaceUp(card)) return false
     const characteristics = deriveCardCharacteristics(card, turnState.continuousEffects ?? [], seats, turnState)
@@ -390,6 +391,7 @@ export function checkPostLoopDesignationsAndLegendRule({
       break
     }
   }
+  })
 
   // SC2: again, after an Aura left or fell off.
   events.push(...applyStaticControlEffects(seats, turnState))

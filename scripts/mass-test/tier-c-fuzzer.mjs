@@ -6,8 +6,8 @@
 import assert from 'node:assert/strict'
 import { createRng } from '../../server/ai/rng.mjs'
 import { getBattlefieldTriggeredAbilities, getCardSpellDefinition } from '../../server/card-rules.mjs'
-import { declareAttacker, declareBlocker, passPriority, resolveCombatDamage } from '../../server/combat-rules.mjs'
-import { castSpell, resolvePendingKeywordChoice } from '../../server/rules-engine.mjs'
+import { advanceCombatStep, declareAttacker, declareBlocker, passPriority, resolveCombatDamage } from '../../server/combat-rules.mjs'
+import { castSpell, resolvePendingKeywordChoice, resolveWardPayment } from '../../server/rules-engine.mjs'
 import { resolveInspection, resolveLandcycling } from '../../server/table/library-actions.mjs'
 import { assertBoardInvariants, createMassBoardstate } from './harness.mjs'
 
@@ -51,9 +51,18 @@ function settlePendingWithRng(game, rng, maxGuard = 60) {
   while (
     guard < maxGuard
     && (game.state.pendingKeywordChoice
+      || game.state.pendingWardPayment
       || game.seats.some((s) => s.pendingLandcycling || s.pendingInspection))
   ) {
     guard += 1
+    if (game.state.pendingWardPayment) {
+      const payerId = game.state.pendingWardPayment.payerSeatId ?? 1
+      const payRes = resolveWardPayment(game.seats, game.state, payerId, rng.next() < 0.5)
+      if (!payRes?.ok) {
+        resolveWardPayment(game.seats, game.state, payerId, false)
+      }
+      continue
+    }
     for (const s of game.seats) {
       if (s.pendingLandcycling && !game.state.pendingKeywordChoice) {
         const cands = s.pendingLandcycling.candidateCardIds ?? []
@@ -63,7 +72,8 @@ function settlePendingWithRng(game, rng, maxGuard = 60) {
       }
       if (s.pendingInspection) {
         const count = s.pendingInspectionCount ?? 1
-        const placements = Array.from({ length: count }, () => (rng.next() < 0.5 ? 'top' : 'bottom'))
+        const altDest = s.pendingInspection === 'surveil' ? 'graveyard' : 'bottom'
+        const placements = Array.from({ length: count }, () => (rng.next() < 0.5 ? 'top' : altDest))
         const order = Array.from({ length: count }, (_, idx) => idx)
         const res = resolveInspection(s, placements, order)
         assert.equal(res.ok, true, res.error ?? 'Fuzzer resolveInspection failed')
@@ -258,36 +268,21 @@ export function runChaosSeed(catalog, seed, maxActions = 80) {
             declareAttacker(game.seats, game.state, activeId, c.id, def.id)
           }
         }
-        // Check if current attacker selection satisfies must-attack / can't-attack-alone rules:
-        const probe = passPriority(game.seats, game.state, activeId, getBattlefieldTriggeredAbilities)
-        if (probe.ok) {
-          if (probe.turnState && probe.turnState !== game.state) {
-            for (const k of Object.keys(game.state)) delete game.state[k]
-            Object.assign(game.state, probe.turnState)
+        // Validate against must-attack / can't-attack-alone restrictions via advanceCombatStep probe!
+        const probe1 = advanceCombatStep(game.seats, structuredClone(game.state), getBattlefieldTriggeredAbilities)
+        if (!probe1.ok) {
+          // Try declaring ALL eligible attackers (satisfies must-attack & can't-attack-alone)
+          for (const c of activeSeat.battlefieldCards) {
+            if (!game.state.attackers?.some((a) => a.cardId === c.id)) {
+              declareAttacker(game.seats, game.state, activeId, c.id, defenders[0].id)
+            }
           }
-          game.sba()
-          settlePendingWithRng(game, rng)
-          assertBoardInvariants(game, `seed-${seed}:atk-${stepIdx}`)
-          continue
-        }
-        // Fallback: try declaring ALL eligible attackers (satisfies must-attack & can't-attack-alone), else 0 attackers
-        for (const c of activeSeat.battlefieldCards) {
-          if (!game.state.attackers?.some((a) => a.cardId === c.id)) {
-            declareAttacker(game.seats, game.state, activeId, c.id, defenders[0].id)
+          const probe2 = advanceCombatStep(game.seats, structuredClone(game.state), getBattlefieldTriggeredAbilities)
+          if (!probe2.ok) {
+            // If a lone creature has can't-attack-alone and no second attacker exists, clear attackers
+            game.state.attackers = []
           }
         }
-        const retryAll = passPriority(game.seats, game.state, activeId, getBattlefieldTriggeredAbilities)
-        if (retryAll.ok) {
-          if (retryAll.turnState && retryAll.turnState !== game.state) {
-            for (const k of Object.keys(game.state)) delete game.state[k]
-            Object.assign(game.state, retryAll.turnState)
-          }
-          game.sba()
-          settlePendingWithRng(game, rng)
-          assertBoardInvariants(game, `seed-${seed}:atkAll-${stepIdx}`)
-          continue
-        }
-        game.state.attackers = []
       }
     }
 

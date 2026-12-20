@@ -259,6 +259,8 @@ export function withDerivationCache(seats, turnState, fn) {
     byCard: new Map(),
     byCardSkipDyn: new Map(),
     byPlayerStatics: new Map(),
+    byEffectWhen: new Map(),
+    byEffectDepends: new Map(),
     battlefieldIndex: null,
   }
   try {
@@ -280,7 +282,8 @@ export function deriveCardCharacteristics(
     && typeof card === 'object'
     && seats === activeDerivationCache.seats
     && turnState === activeDerivationCache.turnState
-    && continuousEffects === activeDerivationCache.continuousEffects
+    && (continuousEffects === activeDerivationCache.continuousEffects
+      || (continuousEffects.length === 0 && activeDerivationCache.continuousEffects.length === 0))
     && !options?.dependencyProbe
     && options?.skipDependencies !== true
     && state.probeDepth === 0
@@ -307,6 +310,7 @@ export function deriveCardCharacteristics(
     seats,
     turnState,
     options,
+    activeCache: canUseCache ? activeDerivationCache : null,
     derived: null,
     battlefieldController: null,
     battlefieldIndex,
@@ -417,9 +421,22 @@ export function deriveCardCharacteristics(
     },
     options.skipDependencies === true || state.probeDepth > 0
       ? null
-      : (dependent, dependency) => (isSyntheticStage(dependent) || isSyntheticStage(dependency)
-        ? false
-        : effectDependsOn(dependent, dependency, card, continuousEffects, seats, turnState, deriveCardCharacteristics)),
+      : (dependent, dependency) => {
+        if (isSyntheticStage(dependent) || isSyntheticStage(dependency)) return false
+        const cacheMap = ctx.activeCache && ctx.battlefieldController ? ctx.activeCache.byEffectDepends : null
+        if (cacheMap) {
+          let row = cacheMap.get(dependent)
+          if (row?.has(dependency)) return row.get(dependency)
+          const val = effectDependsOn(dependent, dependency, card, continuousEffects, seats, turnState, deriveCardCharacteristics)
+          if (!row) {
+            row = new Map()
+            cacheMap.set(dependent, row)
+          }
+          row.set(dependency, val)
+          return val
+        }
+        return effectDependsOn(dependent, dependency, card, continuousEffects, seats, turnState, deriveCardCharacteristics)
+      },
     (effect, existing) => isSyntheticStage(effect) || effectExists(effect, existing),
   )
   if (cantBeBlocked) keepCantBeBlocked(ctx.derived)

@@ -16,6 +16,7 @@ import {
   findBattlefieldCard,
   hasKeyword,
   hasLostAllAbilities,
+  withDerivationCache,
 } from '../rules-characteristics.mjs'
 import { cardHasRule, getCardSpell } from '../card-rules.mjs'
 import { adjustPermanentCounter, getCounterAmount } from './rules-counters.mjs'
@@ -317,11 +318,13 @@ const simultaneousLeaves = new WeakMap()
 
 export function holdCharacteristics(seats, turnState, cards) {
   if (!turnState || cards.length < 2 || simultaneousLeaves.has(turnState)) return () => {}
-  simultaneousLeaves.set(turnState, new Map(cards.map((card) => [card.id,
-    deriveCardCharacteristics(card, turnState.continuousEffects ?? [], seats, turnState)])))
-  // RV43S: so are the replacements of where they go (614.12): a source that leaves with them still applies.
-  const releaseGraveyard = holdGraveyardReplacements(seats, turnState, cards)
-  return () => { simultaneousLeaves.delete(turnState); releaseGraveyard() }
+  return withDerivationCache(seats, turnState, () => {
+    simultaneousLeaves.set(turnState, new Map(cards.map((card) => [card.id,
+      deriveCardCharacteristics(card, turnState.continuousEffects ?? [], seats, turnState)])))
+    // RV43S: so are the replacements of where they go (614.12): a source that leaves with them still applies.
+    const releaseGraveyard = holdGraveyardReplacements(seats, turnState, cards)
+    return () => { simultaneousLeaves.delete(turnState); releaseGraveyard() }
+  })
 }
 
 export function heldCharacteristics(turnState, cardId) {

@@ -35,6 +35,12 @@ import { cardHasRule, getCardRuleDefinition, isPermanentActiveFaceUp, storedSurf
 // them). `effects`: the battlefield's card-rule effects, when the caller has them.
 export function grantedAbilitiesOf(card, seats = [], turnState = {}, effects = undefined) {
   if (typeof card?.id !== 'string' || !findBattlefieldCard(seats, card.id)) return []
+  const activeCache = getActiveDerivationCache(seats, turnState)
+  if (activeCache && Array.isArray(turnState?.continuousEffects)
+    && (effects === undefined || turnState.continuousEffects.some((e) => e.isCardRuleEffect === true))) {
+    if (!turnState.continuousEffects.some((effect) => effect.operation?.type === 'grantAbilities')) return []
+    return deriveCardCharacteristics(card, turnState.continuousEffects, seats, turnState).grantedAbilities ?? []
+  }
   const cardRuleEffects = effects ?? getBattlefieldContinuousEffects(seats)
   const runtimeEffects = (turnState?.continuousEffects ?? []).filter((effect) => effect.isCardRuleEffect !== true)
   if (!cardRuleEffects.some((effect) => effect.operation?.type === 'grantAbilities')

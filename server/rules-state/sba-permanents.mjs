@@ -29,6 +29,7 @@ import {
   hasLostAllAbilities,
   isCreature,
   restoreAwakenedLandCharacteristics,
+  withDerivationCache,
 } from '../rules-characteristics.mjs'
 import { cardHasRule, getCardRuleDefinition } from '../card-rules.mjs'
 import { getCounterAmount, getPermanentCounterTypes } from './rules-counters.mjs'
@@ -183,31 +184,38 @@ export function checkPermanentStateBasedActions({
     }
     // CR 616.1: If any creature or zero-loyalty planeswalker dying in this SBA pass
     // has 2+ non-commuting replacement effects, pause SBA and ask the affected player(s).
-    if (!turnState.pendingKeywordChoice && engineSchemas.startProcedure) {
-      const sbaChoices = probeSbaDiesReplacementChoices(seats, turnState)
-      if (sbaChoices.length > 0) {
-        startProcedure(seats, turnState, {
-          kind: 'sbaDiesReplacement',
-          controllerSeatId: sbaChoices[0].chooserSeatId,
-          label: 'Replacement effects',
-          program: [{
-            op: 'orderReplacementEvents',
-            choices: sbaChoices,
-            context: { cardIds: sbaChoices.map((choice) => choice.eventIndex) },
-          }],
-        }, events)
-        return { changed, breakLoop: true }
+    const prePassSnapshot = withDerivationCache(seats, turnState, () => {
+      if (!turnState.pendingKeywordChoice && engineSchemas.startProcedure) {
+        const sbaChoices = probeSbaDiesReplacementChoices(seats, turnState)
+        if (sbaChoices.length > 0) {
+          return { sbaChoices }
+        }
       }
+      const releaseDies = holdDiesReplacements(turnState,
+        seats.flatMap((seat) => (seat.battlefieldCards ?? []).map((card) => ({ card, seat }))),
+        (card, seat) => dyingCreatureReplacementInfo(seats, turnState, card, seat))
+      const releaseChars = holdCharacteristics(seats, turnState, seats.flatMap((seat) => seat.battlefieldCards ?? []))
+      return { sbaChoices: null, releaseDies, releaseChars }
+    })
+    if (prePassSnapshot.sbaChoices) {
+      const sbaChoices = prePassSnapshot.sbaChoices
+      startProcedure(seats, turnState, {
+        kind: 'sbaDiesReplacement',
+        controllerSeatId: sbaChoices[0].chooserSeatId,
+        label: 'Replacement effects',
+        program: [{
+          op: 'orderReplacementEvents',
+          choices: sbaChoices,
+          context: { cardIds: sbaChoices.map((choice) => choice.eventIndex) },
+        }],
+      }, events)
+      return { changed, breakLoop: true }
     }
     const hadPendingChoiceBeforeDeaths = Boolean(turnState.pendingKeywordChoice)
-    // RV42: every creature checked in this pass dies at the same time.
-    const releaseDiesReplacements = holdDiesReplacements(turnState,
-      seats.flatMap((seat) => (seat.battlefieldCards ?? []).map((card) => ({ card, seat }))),
-      (card, seat) => dyingCreatureReplacementInfo(seats, turnState, card, seat))
-    // RV43: one check looks at every permanent before any of them leaves (704.3).
+    const releaseDiesReplacements = prePassSnapshot.releaseDies
     const departedCreatureIds = []
     const zeroLoyaltyPlaneswalkers = []
-    const releaseCharacteristics = holdCharacteristics(seats, turnState, seats.flatMap((seat) => seat.battlefieldCards ?? []))
+    const releaseCharacteristics = prePassSnapshot.releaseChars
     for (const seat of seats) {
       if (seat.isEliminated) continue
       const battlefieldLengthBefore = seat.battlefieldCards.length
