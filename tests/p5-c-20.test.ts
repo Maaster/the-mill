@@ -401,7 +401,8 @@ describe("c21b-authored-leftovers", () => {
   // C21B: authored creatures and enchantments from the leftover cards of the C1–C15 pools.
   let cards: Map<string, any>
   const NAMES = ['Gixian Infiltrator', 'Backstreet Bruiser', 'Havoc Festival', 'Freyalise Supplicant', 'Malfegor', 'Banshee',
-    'Grizzly Bears', 'Llanowar Elves', 'Island', 'Forest', 'Sol Ring', 'Goblin Piker', 'Savannah Lions', 'Lightning Helix', 'Mountain', 'Plains', 'Contact Other Plane', "Nissa's Revelation", 'Brace for Impact', 'Kitchen Finks', 'Lightning Bolt']
+    'Grizzly Bears', 'Llanowar Elves', 'Island', 'Forest', 'Sol Ring', 'Goblin Piker', 'Savannah Lions', 'Lightning Helix', 'Mountain', 'Plains', 'Contact Other Plane', "Nissa's Revelation", 'Brace for Impact', 'Kitchen Finks', 'Lightning Bolt',
+    'Bilbo, Birthday Celebrant', 'Tainted Remedy', 'Soul Conduit', 'Sulfuric Vortex']
   beforeAll(async () => { cards = await loadCommanderCardMap(NAMES) })
   afterEach(() => { vi.restoreAllMocks() })
   const table = () => makeTable(cards)
@@ -431,7 +432,7 @@ describe("c21b-authored-leftovers", () => {
     game.seats[0].mainDeck = Array.from({ length: count }, (_, index) => game.put(1, name, `lib-${index}`, 'mainDeck'))
     game.seats[0].mainDeck.forEach((card: any, index: number) => { card.id = `lib-${index}` })
   }
-  const run = (game: any, cardId: string, options: { index?: number, targetCardId?: string, targetSeatId?: number, xValue?: number, costPayments?: any[] } = {}) => {
+  const run = (game: any, cardId: string, options: { index?: number, targetCardId?: string, targetSeatId?: number, targetSeatIds?: number[], xValue?: number, costPayments?: any[] } = {}) => {
     const args: any[] = new Array(31).fill(undefined)
     args[0] = game.seats
     args[1] = game.state
@@ -441,6 +442,7 @@ describe("c21b-authored-leftovers", () => {
     args[5] = options.targetCardId
     args[6] = options.xValue
     args[7] = options.targetSeatId
+    args[20] = options.targetSeatIds
     args[28] = options.costPayments
     return (activateLandAbility as any)(...args) as any
   }
@@ -532,14 +534,56 @@ describe("c21b-authored-leftovers", () => {
       game.resolve()
       expect(game.seats[0].lifeTotal).toBe(10)
     })
-    it('stops life gain', () => {
+    it('stops life gain even without refreshing battlefield replacement effects', () => {
       const game = table()
-      game.view(game.put(1, 'Havoc Festival', 'festival'))
+      game.put(1, 'Havoc Festival', 'festival')
       const helix = game.cast(1, 'Lightning Helix', 'helix', { targetSeatId: 2 })
       expect(helix?.ok, helix?.error).toBe(true)
       game.resolve()
       expect(game.seats[1].lifeTotal).toBe(17)
       expect(game.seats[0].lifeTotal).toBe(20) // gains no life
+    })
+    it('stops life gain with +1 life-gain replacements and Tainted Remedy (CR 119.7)', () => {
+      const game = table()
+      game.put(1, 'Havoc Festival', 'festival')
+      game.put(1, 'Bilbo, Birthday Celebrant', 'bilbo')
+      game.put(2, 'Tainted Remedy', 'remedy')
+      game.view(game.seats[0].battlefieldCards[0])
+      const helix = game.cast(1, 'Lightning Helix', 'helix', { targetSeatId: 2 })
+      expect(helix?.ok, helix?.error).toBe(true)
+      game.resolve()
+      expect(game.state.pendingKeywordChoice).toBeFalsy()
+      expect(game.seats[1].lifeTotal).toBe(17)
+      expect(game.seats[0].lifeTotal).toBe(20) // neither +1 nor life loss happens
+    })
+    it('prevents life-total exchanges where a player would gain life (CR 119.7 / 701.12a)', () => {
+      const game = table()
+      game.put(1, 'Havoc Festival', 'festival')
+      game.put(1, 'Soul Conduit', 'conduit')
+      game.seats[0].lifeTotal = 10
+      game.seats[1].lifeTotal = 30
+      const act = run(game, 'conduit', { targetSeatIds: [1, 2] })
+      expect(act?.ok, act?.error).toBe(true)
+      game.resolve()
+      expect(game.seats[0].lifeTotal).toBe(10)
+      expect(game.seats[1].lifeTotal).toBe(30)
+    })
+    it('Sulfuric Vortex + Bilbo still prevents life gain even when Vortex applies first (CR 614.7)', () => {
+      const game = table()
+      game.put(2, 'Sulfuric Vortex', 'vortex')
+      game.put(1, 'Bilbo, Birthday Celebrant', 'bilbo')
+      game.view(game.seats[0].battlefieldCards[0])
+      const helix = game.cast(1, 'Lightning Helix', 'helix', { targetSeatId: 2 })
+      expect(helix?.ok, helix?.error).toBe(true)
+      game.resolve()
+      expect(game.state.pendingKeywordChoice).toBeTruthy()
+      const choice = game.state.pendingKeywordChoice
+      const opts = choice.decision?.options ?? choice.options ?? []
+      const vortexOpt = opts.find((o: any) => String(o.name ?? o.label ?? '').includes('Sulfuric Vortex'))
+      const bilboOpt = opts.find((o: any) => String(o.name ?? o.label ?? '').includes('Bilbo'))
+      expect(vortexOpt && bilboOpt).toBeTruthy()
+      game.answer(choice.chooserSeatId, { values: [vortexOpt.id, bilboOpt.id] })
+      expect(game.seats[0].lifeTotal).toBe(20)
     })
     it('without Havoc Festival the same spell gains 3 life', () => {
       const game = table()

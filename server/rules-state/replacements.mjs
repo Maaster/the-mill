@@ -375,8 +375,8 @@ export function applyReplacementEffects(seats, turnState, event, options = {}) {
     } else if (operation.type === 'setAmount' && Number.isSafeInteger(operation.amount)) {
       transformed.amount = Math.max(0, operation.amount)
     } else if (operation.type === 'modifyAmount' && Number.isSafeInteger(operation.amount)) {
-      // RV37 (CR 120.8 / 614.7): 0 damage is not damage dealt and cannot be modified by "+N damage" replacements.
-      if (transformed.type === 'damage' && (transformed.amount ?? 0) <= 0) continue
+      // RV37 (CR 120.8 / 614.7): 0 damage is not damage dealt and 0 life is not life gained, so "+N" replacements can't modify it.
+      if ((transformed.type === 'damage' || transformed.type === 'life-gain') && (transformed.amount ?? 0) <= 0) continue
       transformed.amount = Math.max(0, (transformed.amount ?? 0) + operation.amount)
     } else if (operation.type === 'multiplyAmount' && Number.isSafeInteger(operation.amount)) {
       transformed.amount = Math.max(0, (transformed.amount ?? 0) * operation.amount)
@@ -424,7 +424,7 @@ export function applyReplacementEffects(seats, turnState, event, options = {}) {
       delete transformed.targetSeatId
     } else if (operation.type === 'lifeGainToLoss') {
       // B28: "that player loses that much life instead" (the gain is replaced; changeLifeTotalForRules applies the loss).
-      if (transformed.type !== 'life-gain' || transformed.lifeLossInstead !== undefined) continue
+      if (transformed.type !== 'life-gain' || transformed.lifeLossInstead !== undefined || (transformed.amount ?? 0) <= 0) continue
       transformed.lifeLossInstead = Math.min(100000, Math.max(0, transformed.amount ?? 0))
       transformed.amount = 0
       // No longer a life gain: other life-gain replacements don't apply to it.
