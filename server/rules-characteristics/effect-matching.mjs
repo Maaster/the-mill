@@ -161,10 +161,16 @@ export function createEffectApplies(ctx) {
   } = ctx
   const b22Begun = new Set()
   return (effect) => {
+    if (effect.targetCardId && effect.targetCardId !== card.id) return false
+    if (effect.targetSelector === 'sourcePermanent' && effect.sourceCardId !== card.id) return false
+    if (effect.lockedObjects
+      && !effect.lockedObjects.some((object) => object.cardId === card.id && object.exits === (card.battlefieldExits ?? 0))) {
+      return false
+    }
     if (!findEffectSource(seats, effect, turnState)) return false
     // An engine condition ("as long as ...") the effect applies under.
     if (effect.when) {
-      const whenCache = state.probeDepth === 0 ? ctx.activeCache?.byEffectWhen : null
+      const whenCache = ctx.whenCache
       let holds
       if (whenCache?.has(effect)) {
         holds = whenCache.get(effect)

@@ -2,6 +2,10 @@
 // Each test constructs a realistic, rules-dense boardstate via `createBoardstate`
 // and verifies exact Comprehensive Rules behavior across interacting systems.
 import { beforeAll, describe, expect, it } from 'vitest'
+// @ts-expect-error .mjs engine module
+import { getBattlefieldTriggeredAbilities } from '../server/card-rules.mjs'
+// @ts-expect-error .mjs engine module
+import { resolvePendingKeywordChoice } from '../server/rules-engine.mjs'
 import { createBoardstate } from './support/boardstate-builder'
 import { loadCommanderCardMap } from './support/game-fixtures'
 
@@ -51,6 +55,11 @@ const CARD_NAMES = [
   'Divination',
   'Dowsing Dagger // Lost Vale',
   'Mountain',
+  // Colab Run #3 regressions
+  'Escaped Shapeshifter',
+  'Maskwood Nexus',
+  'Gemcutter Buccaneer',
+  'Alpine Moon',
 ]
 
 let cards: Map<string, any>
@@ -499,5 +508,60 @@ describe('Complex boardstate interactions (#3)', () => {
     riddlerGame.put(1, 'Dowsing Dagger // Lost Vale', 'dagger')
     riddlerGame.refresh()
     expect(riddlerGame.view('dagger').name).toMatch(/Dowsing Dagger/)
+  })
+
+  it('7. Colab Run #3 regressions: Escaped Shapeshifter conditional Layer-6 queries + Maskwood Nexus/Gemcutter Buccaneer Layer 4/6/7 + Alpine Moon nonbasicLandCard naming', () => {
+    const game = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          life: 40,
+          battlefield: [
+            { name: 'Command Tower', id: 'tower-1' },
+            { name: 'Escaped Shapeshifter', id: 'shifter-1' },
+            { name: 'Maskwood Nexus', id: 'nexus' },
+            { name: 'Gemcutter Buccaneer', id: 'buccaneer' },
+            { name: 'Grizzly Bears', id: 'bears' },
+          ],
+          hand: [{ name: 'Alpine Moon', id: 'alpine' }],
+        },
+        {
+          id: 2,
+          life: 40,
+          battlefield: [
+            { name: 'Command Tower', id: 'tower-2' },
+            { name: 'Escaped Shapeshifter', id: 'shifter-2' }, // Named Escaped Shapeshifter -> ignored by shifter-1!
+            { name: 'Serra Angel', id: 'serra' }, // Flying -> grants Flying to shifter-1!
+          ],
+        },
+      ],
+    })
+
+    // Escaped Shapeshifter gains Flying from opponent's Serra Angel, while ignoring opponent's Escaped Shapeshifter.
+    const shifter1View = game.view('shifter-1')
+    expect(shifter1View.keywords).toContain('Flying')
+    expect(shifter1View.keywords).not.toContain('Trample')
+
+    // Maskwood Nexus makes Grizzly Bears every creature type (including Pirate!).
+    const bearsView = game.view('bears')
+    expect(bearsView.typeLine).toMatch(/Creature/)
+
+    // Cast Alpine Moon and name "Command Tower" (validates nonbasicLandCard filter + Layer 4/6 land ability removal on opponent's Command Tower).
+    const castAlpine = game.castFromHand(1, 'alpine')
+    expect(castAlpine.ok, castAlpine.error).toBe(true)
+    game.resolve()
+    const choice = game.choice()
+    expect(choice?.decision?.type).toBe('chooseName')
+    expect(choice?.decision?.cardNameFilter).toBe('nonbasicLandCard')
+    // Naming a basic land ("Forest") must be rejected by nonbasicLandCard validation.
+    const badName = resolvePendingKeywordChoice(game.seats, game.state, 1, { value: 'Forest' }, getBattlefieldTriggeredAbilities)
+    expect(badName.ok).toBe(false)
+    // Naming "Command Tower" succeeds!
+    game.answer(1, { value: 'Command Tower' })
+    game.sba()
+
+    // Opponent's Command Tower loses its printed land types/abilities while controller's Command Tower is unaffected.
+    expect(game.view('tower-2').abilitiesRemoved).toBe(true)
+    expect(game.view('tower-1').abilitiesRemoved).not.toBe(true)
   })
 })

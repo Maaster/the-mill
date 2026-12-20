@@ -31,6 +31,8 @@ import {
   hasCreatureSubtype,
   isAbilityRemoval,
   isCreature,
+  readsStaticCda,
+  readsStaticNonCda,
   state,
 } from './shared.mjs'
 
@@ -195,10 +197,72 @@ export function countLandsWithSubtype(seats, subtype, turnState = {}, controller
 
 let activeDerivationCache = null
 
+function createCacheFrame(seats, turnState, continuousEffects, root = null) {
+  const frame = {
+    seats,
+    turnState,
+    continuousEffects,
+    byCard: new Map(),
+    byCardSkipDyn: new Map(),
+    byCardCdaSkip: new Map(),
+    byPlayerStatics: new Map(),
+    byEffectWhen: new Map(),
+    byEffectDepends: new Map(),
+    battlefieldIndex: null,
+    root: null,
+    staticViews: null,
+  }
+  frame.root = root ?? frame
+  return frame
+}
+
+function frameMatches(frame, seats, turnState, continuousEffects) {
+  if (!frame || frame.seats !== seats || frame.turnState !== turnState) return false
+  if (continuousEffects === undefined) return true
+  return continuousEffects === frame.continuousEffects
+    || (continuousEffects.length === 0 && frame.continuousEffects.length === 0)
+}
+
+function resolveCacheFrame(seats, turnState, continuousEffects) {
+  if (!activeDerivationCache || activeDerivationCache.seats !== seats) return null
+  if (frameMatches(activeDerivationCache, seats, turnState, continuousEffects)) return activeDerivationCache
+  const views = activeDerivationCache.staticViews
+  if (!views) return null
+  if (frameMatches(views.nonCda, seats, turnState, continuousEffects)) return views.nonCda
+  if (frameMatches(views.cda, seats, turnState, continuousEffects)) return views.cda
+  return null
+}
+
+state.getStaticTurnState = (seats, turnState, continuousEffects, isCda) => {
+  const current = resolveCacheFrame(seats, turnState, continuousEffects)
+  if (!current) return null
+  const root = current.root
+  root.staticViews ??= { nonCda: null, cda: null }
+  // Algebraic idempotence: nonCda effects are a subset of cda effects, so any static
+  // evaluation nested inside nonCda stays in nonCda; cda -> nonCda transitions to nonCda.
+  const useNonCda = !isCda || current === root.staticViews.nonCda
+  if (useNonCda) {
+    if (!root.staticViews.nonCda) {
+      const filtered = root.continuousEffects.filter(readsStaticNonCda)
+      const subTurnState = { ...root.turnState, continuousEffects: filtered }
+      const subFrame = createCacheFrame(seats, subTurnState, filtered, root)
+      subFrame.battlefieldIndex = root.battlefieldIndex
+      root.staticViews.nonCda = subFrame
+    }
+    return root.staticViews.nonCda.turnState
+  }
+  if (!root.staticViews.cda) {
+    const filtered = root.continuousEffects.filter(readsStaticCda)
+    const subTurnState = { ...root.turnState, continuousEffects: filtered }
+    const subFrame = createCacheFrame(seats, subTurnState, filtered, root)
+    subFrame.battlefieldIndex = root.battlefieldIndex
+    root.staticViews.cda = subFrame
+  }
+  return root.staticViews.cda.turnState
+}
+
 export function getActiveDerivationCache(seats, turnState) {
-  if (!activeDerivationCache) return null
-  if (activeDerivationCache.seats !== seats || activeDerivationCache.turnState !== turnState) return null
-  return activeDerivationCache
+  return resolveCacheFrame(seats, turnState, undefined)
 }
 
 function getBattlefieldIndex(cache) {
@@ -246,23 +310,11 @@ function getBattlefieldIndex(cache) {
 }
 
 export function withDerivationCache(seats, turnState, fn) {
-  if (activeDerivationCache
-    && activeDerivationCache.seats === seats
-    && activeDerivationCache.turnState === turnState) {
+  if (resolveCacheFrame(seats, turnState, turnState?.continuousEffects ?? [])) {
     return fn()
   }
   const previous = activeDerivationCache
-  activeDerivationCache = {
-    seats,
-    turnState,
-    continuousEffects: turnState?.continuousEffects ?? [],
-    byCard: new Map(),
-    byCardSkipDyn: new Map(),
-    byPlayerStatics: new Map(),
-    byEffectWhen: new Map(),
-    byEffectDepends: new Map(),
-    battlefieldIndex: null,
-  }
+  activeDerivationCache = createCacheFrame(seats, turnState, turnState?.continuousEffects ?? [])
   try {
     return fn()
   } finally {
@@ -277,18 +329,40 @@ export function deriveCardCharacteristics(
   turnState = {},
   options = {},
 ) {
-  const canUseCache = activeDerivationCache !== null
-    && card !== null
+  if (
+    activeDerivationCache === null
+    && Array.isArray(seats)
+    && seats.length > 0
+    && turnState !== null
+    && typeof turnState === 'object'
+    && Array.isArray(continuousEffects)
+    && !options?.dependencyProbe
+  ) {
+    activeDerivationCache = createCacheFrame(seats, turnState, continuousEffects)
+    try {
+      return deriveCardCharacteristics(card, continuousEffects, seats, turnState, options)
+    } finally {
+      activeDerivationCache = null
+    }
+  }
+
+  const matchedFrame = (
+    card !== null
     && typeof card === 'object'
-    && seats === activeDerivationCache.seats
-    && turnState === activeDerivationCache.turnState
-    && (continuousEffects === activeDerivationCache.continuousEffects
-      || (continuousEffects.length === 0 && activeDerivationCache.continuousEffects.length === 0))
     && !options?.dependencyProbe
     && options?.skipDependencies !== true
     && state.probeDepth === 0
-  const cacheBucket = canUseCache
-    ? (options?.skipDynamicPowerToughness === true ? activeDerivationCache.byCardSkipDyn : activeDerivationCache.byCard)
+    && !state.evaluatingBasePtQuantity
+    && abilityLossInProgress.size === 0
+  )
+    ? resolveCacheFrame(seats, turnState, continuousEffects)
+    : null
+  const cacheBucket = matchedFrame
+    ? (options?.skipDynamicPowerToughness === true
+      ? matchedFrame.byCardSkipDyn
+      : state.cdaEvaluating.size > 0
+        ? matchedFrame.byCardCdaSkip
+        : matchedFrame.byCard)
     : null
   if (cacheBucket) {
     const cached = cacheBucket.get(card)
@@ -301,16 +375,20 @@ export function deriveCardCharacteristics(
   }
   const capturedAppliedEffects = cacheBucket ? [] : null
 
-  const battlefieldIndex = activeDerivationCache !== null && seats === activeDerivationCache.seats
-    ? getBattlefieldIndex(activeDerivationCache)
-    : null
+  const battlefieldIndex = matchedFrame
+    ? getBattlefieldIndex(matchedFrame.root)
+    : (activeDerivationCache !== null && seats === activeDerivationCache.seats
+      ? getBattlefieldIndex(activeDerivationCache.root)
+      : null)
+  const whenCacheFrame = resolveCacheFrame(seats, turnState, continuousEffects)
   const ctx = {
     card,
     continuousEffects,
     seats,
     turnState,
     options,
-    activeCache: canUseCache ? activeDerivationCache : null,
+    activeCache: matchedFrame,
+    whenCache: whenCacheFrame ? whenCacheFrame.byEffectWhen : null,
     derived: null,
     battlefieldController: null,
     battlefieldIndex,

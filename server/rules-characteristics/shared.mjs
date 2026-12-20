@@ -539,14 +539,21 @@ function isEngineStatic(effect) {
 // creature's defined power), and a defining count sees what other statics make of
 // the objects below layer 7 (a land that is a Swamp). Defined sizes are not read
 // while one is being evaluated (state.cdaEvaluating), so counts can't recurse.
-const isDefiningSize = (effect) => effect.operation?.type === 'setPowerToughnessBy'
+export const isDefiningSize = (effect) => effect.operation?.type === 'setPowerToughnessBy'
 const belowPowerToughness = (effect) => ['copy', 'control', 'text', 'type', 'color', 'ability'].includes(effect.layer)
+export const readsStaticNonCda = (entry) => !isEngineStatic(entry) || isDefiningSize(entry)
+export const readsStaticCda = (entry) => !isEngineStatic(entry) || isDefiningSize(entry) || belowPowerToughness(entry)
 
 export function engineStaticContext(effect, continuousEffects, seats, turnState) {
-  const reads = (entry) => !isEngineStatic(entry) || isDefiningSize(entry) || isDefiningSize(effect) && belowPowerToughness(entry)
+  const cda = isDefiningSize(effect)
+  const cachedTurnState = typeof state.getStaticTurnState === 'function'
+    ? state.getStaticTurnState(seats, turnState, continuousEffects, cda)
+    : null
+  const nextTurnState = cachedTurnState
+    ?? { ...turnState, continuousEffects: continuousEffects.filter(cda ? readsStaticCda : readsStaticNonCda) }
   return {
     seats,
-    turnState: { ...turnState, continuousEffects: continuousEffects.filter(reads) },
+    turnState: nextTurnState,
     stackObject: { controllerSeatId: effect.controllerSeatId, sourceCardId: effect.sourceCardId },
     bindings: {},
     subject: null,

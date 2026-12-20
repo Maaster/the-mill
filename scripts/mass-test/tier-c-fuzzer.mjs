@@ -7,7 +7,8 @@ import assert from 'node:assert/strict'
 import { createRng } from '../../server/ai/rng.mjs'
 import { getBattlefieldTriggeredAbilities, getCardSpellDefinition } from '../../server/card-rules.mjs'
 import { advanceCombatStep, declareAttacker, declareBlocker, passPriority, resolveCombatDamage } from '../../server/combat-rules.mjs'
-import { castSpell, resolvePendingKeywordChoice, resolveWardPayment } from '../../server/rules-engine.mjs'
+import { castSpell, resolveMadness, resolvePendingKeywordChoice, resolveWardPayment } from '../../server/rules-engine.mjs'
+import { resolveCascade, resolveDiscover } from '../../server/rules-library/cascade-discover.mjs'
 import { resolveInspection, resolveLandcycling } from '../../server/table/library-actions.mjs'
 import { assertBoardInvariants, createMassBoardstate } from './harness.mjs'
 
@@ -46,13 +47,124 @@ function getComplexFuzzPools(catalog) {
   return cachedPools
 }
 
+function buildChooseObjectsSelection(decision, options, rng) {
+  const min = Math.max(0, Number(decision.min ?? 0))
+  const max = Math.min(options.length, Number.isFinite(Number(decision.max)) ? Number(decision.max) : options.length)
+  if (min === 0 && (decision.exactOrZero !== undefined || decision.maxTotalPower !== undefined
+    || decision.maxTotalManaValue !== undefined || decision.distinctSeats || decision.sameSeat
+    || decision.differentNames || decision.differentManaValues)) {
+    return []
+  }
+  const targetCount = decision.exactOrZero !== undefined
+    ? (options.length >= decision.exactOrZero ? decision.exactOrZero : 0)
+    : (max >= min ? min + Math.floor(rng.next() * Math.min(2, max - min + 1)) : 0)
+  if (targetCount <= 0) return []
+
+  const picked = []
+  const usedSeats = new Set()
+  const usedNames = new Set()
+  const usedMvs = new Set()
+  let lockedSeat = null
+  let powerSum = 0
+  let mvSum = 0
+
+  for (const opt of options) {
+    if (picked.length >= targetCount) break
+    const id = opt.value ?? opt.id
+    if (typeof id !== 'string') continue
+    if (decision.distinctSeats && usedSeats.has(opt.seatId)) continue
+    if (decision.sameSeat && lockedSeat !== null && opt.seatId !== lockedSeat) continue
+    const nm = String(opt.cardName ?? opt.name ?? '').toLocaleLowerCase('en')
+    if (decision.differentNames && usedNames.has(nm)) continue
+    const mv = Number.isSafeInteger(opt.manaValue) ? opt.manaValue : 0
+    if (decision.differentManaValues && usedMvs.has(mv)) continue
+    const pwr = Math.max(0, opt.power ?? 0)
+    if (decision.maxTotalPower !== undefined && powerSum + pwr > decision.maxTotalPower) continue
+    if (decision.maxTotalManaValue !== undefined && mvSum + mv > decision.maxTotalManaValue) continue
+
+    picked.push(id)
+    usedSeats.add(opt.seatId)
+    usedNames.add(nm)
+    usedMvs.add(mv)
+    if (lockedSeat === null) lockedSeat = opt.seatId
+    powerSum += pwr
+    mvSum += mv
+  }
+
+  if (decision.exactOrZero !== undefined && picked.length !== decision.exactOrZero) return []
+  return picked
+}
+
+function pickValidNameForDecision(decision) {
+  if (decision.nameKind === 'creatureType') {
+    const excluded = new Set((decision.excludeCreatureTypes ?? []).map((t) => String(t).toLocaleLowerCase('en')))
+    for (const candidate of ['Human', 'Goblin', 'Elf', 'Wizard', 'Zombie', 'Dragon', 'Soldier']) {
+      if (!excluded.has(candidate.toLocaleLowerCase('en'))) return candidate
+    }
+    return 'Human'
+  }
+  if (decision.nameKind === 'planeswalkerType') return 'Jace'
+  if (decision.nameKind === 'landName') return 'Command Tower'
+  switch (decision.cardNameFilter) {
+    case 'creature':
+      return 'Grizzly Bears'
+    case 'artifact':
+      return 'Sol Ring'
+    case 'noncreatureNonland':
+    case 'nonartifactNonland':
+    case 'nonBasicLand':
+      return 'Lightning Bolt'
+    case 'nonbasicLandCard':
+      return 'Command Tower'
+    default:
+      if (Array.isArray(decision.suggestions) && decision.suggestions.length > 0) {
+        return decision.suggestions[0]
+      }
+      return decision.excludeLandNames ? 'Lightning Bolt' : 'Command Tower'
+  }
+}
+
+function tryFulfillMustCastOffer(game, ch, decision, rng) {
+  const allBf = game.seats.flatMap((st) => st.battlefieldCards)
+  const oppSeats = game.seats.filter((st) => st.id !== ch.chooserSeatId && !st.isEliminated)
+  const targetAttempts = [
+    {},
+    ...allBf.slice(0, 4).map((c) => ({ targetCardId: c.id })),
+    ...oppSeats.map((s) => ({ targetSeatId: s.id })),
+    { targetSeatId: ch.chooserSeatId },
+  ]
+  for (const opt of decision.options ?? []) {
+    const spellDef = getCardSpellDefinition(opt.spellCard ?? opt)
+    const sourceZone = decision.sourceZone ?? opt.zone ?? 'exile'
+    for (const targets of targetAttempts) {
+      const res = castSpell(
+        game.seats,
+        game.state,
+        ch.chooserSeatId,
+        opt.id,
+        spellDef,
+        targets,
+        getBattlefieldTriggeredAbilities,
+        { sourceZone },
+      )
+      if (res?.ok) {
+        if (res.events?.length) game.trigger(res.events)
+        return true
+      }
+    }
+  }
+  void rng
+  return false
+}
+
 function settlePendingWithRng(game, rng, maxGuard = 60) {
   let guard = 0
   while (
     guard < maxGuard
     && (game.state.pendingKeywordChoice
       || game.state.pendingWardPayment
-      || game.seats.some((s) => s.pendingLandcycling || s.pendingInspection))
+      || game.seats.some((s) =>
+        s.pendingLandcycling || s.pendingInspection || s.pendingDiscover || s.pendingCascade || s.pendingMadness))
   ) {
     guard += 1
     if (game.state.pendingWardPayment) {
@@ -64,6 +176,18 @@ function settlePendingWithRng(game, rng, maxGuard = 60) {
       continue
     }
     for (const s of game.seats) {
+      if (s.pendingDiscover) {
+        const res = resolveDiscover(s, 'hand')
+        assert.equal(res.ok, true, res.error ?? 'Fuzzer resolveDiscover failed')
+      }
+      if (s.pendingCascade) {
+        const res = resolveCascade(s, 'bottom', () => rng.next())
+        assert.equal(res.ok, true, res.error ?? 'Fuzzer resolveCascade failed')
+      }
+      if (s.pendingMadness && !game.state.pendingKeywordChoice) {
+        const res = resolveMadness(game.seats, game.state, s.id, false)
+        if (!res?.ok) s.pendingMadness = null
+      }
       if (s.pendingLandcycling && !game.state.pendingKeywordChoice) {
         const cands = s.pendingLandcycling.candidateCardIds ?? []
         const pick = cands.length > 0 ? rng.pick(cands) : null
@@ -83,22 +207,52 @@ function settlePendingWithRng(game, rng, maxGuard = 60) {
 
     const ch = game.state.pendingKeywordChoice
     if (!ch) continue
+    if (ch.rhysticCavePayment) {
+      const res = resolvePendingKeywordChoice(game.seats, game.state, ch.chooserSeatId, { value: 'decline' }, getBattlefieldTriggeredAbilities)
+      if (!res?.ok) break
+      continue
+    }
     const decision = ch.decision ?? {}
     const options = decision.options ?? ch.options ?? []
 
     let candidates = []
-    if (decision.type === 'castOffer') {
+    if (decision.type === 'look') {
+      candidates = [{ value: 'done' }]
+    } else if (decision.type === 'chooseName') {
+      candidates = [{ value: pickValidNameForDecision(decision) }]
+    } else if (decision.type === 'distribute') {
+      const minEach = Math.max(0, Number(decision.minEach ?? 0))
+      const total = Math.max(0, Number(decision.total ?? 1))
+      const distribution = {}
+      let remaining = total
+      for (let i = 0; i < options.length; i += 1) {
+        const key = options[i].value ?? options[i].id
+        const give = i === options.length - 1 ? Math.max(minEach, remaining) : Math.min(remaining, minEach)
+        distribution[key] = give
+        remaining = Math.max(0, remaining - give)
+      }
+      candidates = [{ distribution }]
+    } else if (decision.type === 'chooseMode') {
+      const min = Math.max(1, Number(decision.min ?? 1))
+      const vals = options.slice(0, min).map((o) => o.value ?? o.id)
+      candidates = [{ values: vals }, ...(vals.length === 1 ? [{ value: vals[0] }] : [])]
+    } else if (decision.type === 'payCost') {
+      const firstWay = decision.ways?.[0]?.value ?? 'pay'
+      candidates = rng.next() < 0.5
+        ? [{ value: 'decline' }, { value: firstWay }]
+        : [{ value: firstWay }, { value: 'decline' }]
+    } else if (decision.type === 'castOffer') {
       candidates = [{ value: 'decline' }]
     } else if (decision.type === 'orderObjects') {
       const vals = options.map((o) => o.value ?? o.id)
       if (rng.next() < 0.5) vals.reverse()
       candidates = [{ values: vals, cardIds: vals }]
     } else if (decision.type === 'chooseObjects') {
-      const min = Math.max(0, Number(decision.min ?? 0))
-      const max = Math.min(options.length, Number.isFinite(Number(decision.max)) ? Number(decision.max) : options.length)
-      const count = max >= min ? min + Math.floor(rng.next() * Math.min(2, max - min + 1)) : 0
-      const picked = options.slice(0, count).map((o) => o.value ?? o.id)
-      candidates = [{ values: picked, cardIds: picked }]
+      const picked = buildChooseObjectsSelection(decision, options, rng)
+      candidates = [
+        { values: picked, cardIds: picked },
+        ...(Number(decision.min ?? 0) === 0 ? [{ values: [], cardIds: [] }, { value: 'decline' }] : []),
+      ]
     } else if (decision.type === 'choosePlayer' || ch.kind === 'player') {
       const pickedOpt = options.length > 0 ? rng.pick(options) : null
       const raw = pickedOpt?.seatId ?? pickedOpt?.value ?? pickedOpt?.id
@@ -108,17 +262,23 @@ function settlePendingWithRng(game, rng, maxGuard = 60) {
       candidates = [
         { seatId: seatPick, value: optVal },
         { seatId: seatPick, value: String(seatPick) },
+        ...(decision.optional ? [{ value: 'decline' }] : []),
       ]
     } else if (decision.type === 'chooseNumber') {
       const min = Number.isFinite(Number(decision.min)) ? Number(decision.min) : 0
       const max = Number.isFinite(Number(decision.max)) ? Math.min(Number(decision.max), min + 3) : min + 1
       const num = min + Math.floor(rng.next() * Math.max(1, max - min + 1))
-      candidates = [{ value: num, number: num }]
+      candidates = [{ value: num, number: num }, { value: min, number: min }]
+    } else if (decision.type === 'yesNo') {
+      candidates = rng.next() < 0.5
+        ? [{ value: 'yes' }, { value: 'no' }]
+        : [{ value: 'no' }, { value: 'yes' }]
     } else {
       const pickedOpt = options.length > 0 ? rng.pick(options) : null
       const val = pickedOpt?.value ?? pickedOpt?.id
       candidates = [
         ...(val !== undefined ? [{ value: val }] : []),
+        ...(options[0]?.value !== undefined ? [{ value: options[0].value }] : []),
         { pay: false, accept: false, value: 'no' },
         { pay: true, accept: true, value: 'yes' },
         { value: 'decline' },
@@ -133,8 +293,11 @@ function settlePendingWithRng(game, rng, maxGuard = 60) {
         break
       }
     }
+    if (!resolvedChoice && decision.type === 'castOffer' && decision.mustCast) {
+      resolvedChoice = tryFulfillMustCastOffer(game, ch, decision, rng)
+    }
     if (!resolvedChoice) {
-      // Unresolvable choice format — break out of choice loop cleanly
+      // If a complex multi-target mustCast offer cannot be auto-targeted by the random probe, stop fuzzing this seed cleanly.
       break
     }
   }
@@ -235,6 +398,10 @@ export function runChaosSeed(catalog, seed, maxActions = 80) {
 
     settlePendingWithRng(game, rng)
     if (game.state.gameOver) break
+    if (game.state.pendingKeywordChoice?.decision?.type === 'castOffer' && game.state.pendingKeywordChoice?.decision?.mustCast) {
+      // Complex multi-target mustCast offer where random probe could not assemble target groups; end seed cleanly
+      break
+    }
 
     // Resolve stack items cleanly
     if (game.state.stack.length > 0) {

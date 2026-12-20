@@ -547,8 +547,8 @@ export function clearDamageMarkedBySource(card) {
   delete card[DEATHTOUCH_SOURCES_KEY]
 }
 
-export function hasLethalDamageForOgreEnforcer(seats, turnState, card, toughness) {
-  const derived = deriveCardCharacteristics(card, turnState?.continuousEffects ?? [], seats, turnState)
+export function hasLethalDamageForOgreEnforcer(seats, turnState, card, toughness, prederived = null) {
+  const derived = prederived ?? deriveCardCharacteristics(card, turnState?.continuousEffects ?? [], seats, turnState)
   const needsSingleSource = (derived.combatStaticRules ?? []).some((r) => r.kind === 'lethalDamageSingleSource')
   if (!needsSingleSource) return null
   if (Array.isArray(card[DEATHTOUCH_SOURCES_KEY]) && card[DEATHTOUCH_SOURCES_KEY].length > 0) return true

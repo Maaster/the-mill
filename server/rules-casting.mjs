@@ -5,6 +5,7 @@ import { calculateSpellCostModifiers, prepareAdditionalCostParts } from './rules
 import { calculateAndPlanSpellPayment } from './rules-casting/cost-payment.mjs'
 import { placeSpellOnStackAndPayCosts } from './rules-casting/stack.mjs'
 import { emitPostCastTriggersAndCopies } from './rules-casting/triggers.mjs'
+import { withDerivationCache } from './rules-characteristics.mjs'
 
 export {
   activateGuardianAngelAction,
@@ -36,29 +37,35 @@ export function castSpell(
     choices,
     castSpell,
   }
-  // Phase 1: source zone, face & cast-permission resolution
-  const phase1 = resolveCastSourceAndPermissions(ctx)
-  if (phase1 !== undefined) return phase1
-  // Phase 2a: pre-target cast options
-  const phase2a = validateCastOptions(ctx)
-  if (phase2a !== undefined) return phase2a
-  // Phase 3a: primary target declaration & validation
-  const phase3a = resolvePrimarySpellTargets(ctx)
-  if (phase3a !== undefined) return phase3a
-  // Phase 2b: post-target timing & static castability restrictions
-  const phase2b = validateCastTimingAndRestrictions(ctx)
-  if (phase2b !== undefined) return phase2b
-  // Phase 4a: additional cost parts & teamwork
-  const phase4a = prepareAdditionalCostParts(ctx)
-  if (phase4a !== undefined) return phase4a
-  // Phase 3b: modal targets
-  const phase3b = resolveModeTargets(ctx)
-  if (phase3b !== undefined) return phase3b
-  // Phase 4b: alternate/additional costs, modifiers, reductions, increases & mana payment
-  const phase4b1 = calculateSpellCostModifiers(ctx)
-  if (phase4b1 !== undefined) return phase4b1
-  const phase4b2 = calculateAndPlanSpellPayment(ctx)
-  if (phase4b2 !== undefined) return phase4b2
+  // Phases 1–4b2 are pure read-only legality, targeting, and cost/payment planning queries:
+  // share one derivation cache across all pre-mutation phases before Phase 5 mutates zones/mana.
+  const preMutationResult = withDerivationCache(seats, turnState, () => {
+    // Phase 1: source zone, face & cast-permission resolution
+    const phase1 = resolveCastSourceAndPermissions(ctx)
+    if (phase1 !== undefined) return phase1
+    // Phase 2a: pre-target cast options
+    const phase2a = validateCastOptions(ctx)
+    if (phase2a !== undefined) return phase2a
+    // Phase 3a: primary target declaration & validation
+    const phase3a = resolvePrimarySpellTargets(ctx)
+    if (phase3a !== undefined) return phase3a
+    // Phase 2b: post-target timing & static castability restrictions
+    const phase2b = validateCastTimingAndRestrictions(ctx)
+    if (phase2b !== undefined) return phase2b
+    // Phase 4a: additional cost parts & teamwork
+    const phase4a = prepareAdditionalCostParts(ctx)
+    if (phase4a !== undefined) return phase4a
+    // Phase 3b: modal targets
+    const phase3b = resolveModeTargets(ctx)
+    if (phase3b !== undefined) return phase3b
+    // Phase 4b: alternate/additional costs, modifiers, reductions, increases & mana payment
+    const phase4b1 = calculateSpellCostModifiers(ctx)
+    if (phase4b1 !== undefined) return phase4b1
+    const phase4b2 = calculateAndPlanSpellPayment(ctx)
+    if (phase4b2 !== undefined) return phase4b2
+    return undefined
+  })
+  if (preMutationResult !== undefined) return preMutationResult
   // Phase 5: stack-object assembly, putObjectOnStack, zone movement & cost execution
   const phase5 = placeSpellOnStackAndPayCosts(ctx)
   if (phase5 !== undefined) return phase5

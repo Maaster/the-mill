@@ -80,7 +80,7 @@ function probeSbaDiesReplacementChoices(seats, turnState) {
       }
       if (!isBattlefieldCreature || awaitsEntryCopyChoice(card) || card.entryProgramPending === true) continue
       const damage = Number.isSafeInteger(card.damageMarked) ? card.damageMarked : 0
-      const ogreOverride = hasLethalDamageForOgreEnforcer(seats, turnState, card, characteristics.toughness)
+      const ogreOverride = hasLethalDamageForOgreEnforcer(seats, turnState, card, characteristics.toughness, characteristics)
       const zilorthaActive = hasZilorthaPowerAsLethal(seats, turnState, seat.id, cardHasRule, hasLostAllAbilities)
       const hasLethalDamage = ogreOverride !== null
         ? ogreOverride
@@ -121,11 +121,13 @@ export function checkPermanentStateBasedActions({
   let changed = false
     // RV42: the world rule (704.5k): of two or more world permanents, only the one that has been a world permanent for the
     // shortest time stays; permanents that became world permanents at the same time are all put into the graveyard.
-    const worldPermanents = seats.flatMap((seat) => (seat.battlefieldCards ?? []).filter((card) => {
-      if (card.isPhasedOut === true) return false
-      const characteristics = deriveCardCharacteristics(card, turnState.continuousEffects ?? [], seats, turnState)
-      return isWorldPermanent(card, characteristics.typeLine)
-    }))
+    const worldPermanents = withDerivationCache(seats, turnState, () =>
+      seats.flatMap((seat) => (seat.battlefieldCards ?? []).filter((card) => {
+        if (card.isPhasedOut === true) return false
+        const characteristics = deriveCardCharacteristics(card, turnState.continuousEffects ?? [], seats, turnState)
+        return isWorldPermanent(card, characteristics.typeLine)
+      })),
+    )
     const worldSince = (card) => (card.worldSince?.exits === (card.battlefieldExits ?? 0) ? card.worldSince.order : undefined)
     if (worldPermanents.some((card) => worldSince(card) === undefined)) {
       const order = Math.max(0, ...worldPermanents.map((card) => worldSince(card) ?? 0)) + 1
