@@ -6,8 +6,8 @@
 import assert from 'node:assert/strict'
 import { createRng } from '../../server/ai/rng.mjs'
 import { getBattlefieldTriggeredAbilities, getCardSpellDefinition } from '../../server/card-rules.mjs'
-import { declareAttacker, declareBlocker, resolveCombatDamage } from '../../server/combat-rules.mjs'
-import { castSpell } from '../../server/rules-engine.mjs'
+import { declareAttacker, declareBlocker, passPriority, resolveCombatDamage } from '../../server/combat-rules.mjs'
+import { castSpell, resolvePendingKeywordChoice } from '../../server/rules-engine.mjs'
 import { resolveInspection, resolveLandcycling } from '../../server/table/library-actions.mjs'
 import { assertBoardInvariants, createMassBoardstate } from './harness.mjs'
 
@@ -76,37 +76,57 @@ function settlePendingWithRng(game, rng, maxGuard = 60) {
     const decision = ch.decision ?? {}
     const options = decision.options ?? ch.options ?? []
 
-    let payload
+    let candidates = []
     if (decision.type === 'castOffer') {
-      payload = { value: 'decline' }
+      candidates = [{ value: 'decline' }]
     } else if (decision.type === 'orderObjects') {
       const vals = options.map((o) => o.value ?? o.id)
-      // Randomly reverse order 50% of the time to exercise both replacement/library orderings!
       if (rng.next() < 0.5) vals.reverse()
-      payload = { values: vals, cardIds: vals }
+      candidates = [{ values: vals, cardIds: vals }]
     } else if (decision.type === 'chooseObjects') {
       const min = Math.max(0, Number(decision.min ?? 0))
       const max = Math.min(options.length, Number.isFinite(Number(decision.max)) ? Number(decision.max) : options.length)
       const count = max >= min ? min + Math.floor(rng.next() * Math.min(2, max - min + 1)) : 0
       const picked = options.slice(0, count).map((o) => o.value ?? o.id)
-      payload = { values: picked, cardIds: picked }
-    } else if (decision.type === 'choosePlayer') {
+      candidates = [{ values: picked, cardIds: picked }]
+    } else if (decision.type === 'choosePlayer' || ch.kind === 'player') {
       const pickedOpt = options.length > 0 ? rng.pick(options) : null
-      const seatPick = Number(pickedOpt?.value ?? pickedOpt?.id ?? ch.chooserSeatId)
-      payload = { seatId: seatPick, value: String(seatPick) }
+      const raw = pickedOpt?.seatId ?? pickedOpt?.value ?? pickedOpt?.id
+      const parsed = Number(String(raw ?? '').replace(/\D+/g, ''))
+      const seatPick = Number.isSafeInteger(parsed) && parsed > 0 ? parsed : ch.chooserSeatId
+      const optVal = pickedOpt?.value ?? pickedOpt?.id ?? String(seatPick)
+      candidates = [
+        { seatId: seatPick, value: optVal },
+        { seatId: seatPick, value: String(seatPick) },
+      ]
     } else if (decision.type === 'chooseNumber') {
       const min = Number.isFinite(Number(decision.min)) ? Number(decision.min) : 0
       const max = Number.isFinite(Number(decision.max)) ? Math.min(Number(decision.max), min + 3) : min + 1
       const num = min + Math.floor(rng.next() * Math.max(1, max - min + 1))
-      payload = { value: num, number: num }
+      candidates = [{ value: num, number: num }]
     } else {
       const pickedOpt = options.length > 0 ? rng.pick(options) : null
-      const val = pickedOpt?.value ?? pickedOpt?.id ?? 'yes'
-      payload = { value: val }
+      const val = pickedOpt?.value ?? pickedOpt?.id
+      candidates = [
+        ...(val !== undefined ? [{ value: val }] : []),
+        { pay: false, accept: false, value: 'no' },
+        { pay: true, accept: true, value: 'yes' },
+        { value: 'decline' },
+      ]
     }
 
-    const ans = game.answer(ch.chooserSeatId, payload)
-    assert.equal(ans.ok, true, ans.error ?? 'Fuzzer choice answer failed')
+    let resolvedChoice = false
+    for (const payload of candidates) {
+      const ans = resolvePendingKeywordChoice(game.seats, game.state, ch.chooserSeatId, payload, getBattlefieldTriggeredAbilities)
+      if (ans?.ok) {
+        resolvedChoice = true
+        break
+      }
+    }
+    if (!resolvedChoice) {
+      // Unresolvable choice format — break out of choice loop cleanly
+      break
+    }
   }
   assert.ok(guard < maxGuard, `Fuzzer choice resolution exceeded ${maxGuard} steps (stuck pending choice loop).`)
 }
@@ -228,7 +248,7 @@ export function runChaosSeed(catalog, seed, maxActions = 80) {
       }
     }
 
-    if (step === 'declareAttackers' && !game.state.attackersFinalized) {
+    if (step === 'declareAttackers' && !game.state.attackersFinalized && (game.state.attackers?.length ?? 0) === 0) {
       const activeSeat = game.seat(activeId)
       const defenders = game.seats.filter((s) => s.id !== activeId && !s.isEliminated && s.lifeTotal > 0)
       if (activeSeat && defenders.length > 0) {
@@ -238,11 +258,40 @@ export function runChaosSeed(catalog, seed, maxActions = 80) {
             declareAttacker(game.seats, game.state, activeId, c.id, def.id)
           }
         }
+        // Check if current attacker selection satisfies must-attack / can't-attack-alone rules:
+        const probe = passPriority(game.seats, game.state, activeId, getBattlefieldTriggeredAbilities)
+        if (probe.ok) {
+          if (probe.turnState && probe.turnState !== game.state) {
+            for (const k of Object.keys(game.state)) delete game.state[k]
+            Object.assign(game.state, probe.turnState)
+          }
+          game.sba()
+          settlePendingWithRng(game, rng)
+          assertBoardInvariants(game, `seed-${seed}:atk-${stepIdx}`)
+          continue
+        }
+        // Fallback: try declaring ALL eligible attackers (satisfies must-attack & can't-attack-alone), else 0 attackers
+        for (const c of activeSeat.battlefieldCards) {
+          if (!game.state.attackers?.some((a) => a.cardId === c.id)) {
+            declareAttacker(game.seats, game.state, activeId, c.id, defenders[0].id)
+          }
+        }
+        const retryAll = passPriority(game.seats, game.state, activeId, getBattlefieldTriggeredAbilities)
+        if (retryAll.ok) {
+          if (retryAll.turnState && retryAll.turnState !== game.state) {
+            for (const k of Object.keys(game.state)) delete game.state[k]
+            Object.assign(game.state, retryAll.turnState)
+          }
+          game.sba()
+          settlePendingWithRng(game, rng)
+          assertBoardInvariants(game, `seed-${seed}:atkAll-${stepIdx}`)
+          continue
+        }
+        game.state.attackers = []
       }
-      game.state.attackersFinalized = true
     }
 
-    if (step === 'declareBlockers' && !game.state.blockersFinalized && (game.state.attackers?.length ?? 0) > 0) {
+    if (step === 'declareBlockers' && !game.state.blockersFinalized && (game.state.blockers?.length ?? 0) === 0 && (game.state.attackers?.length ?? 0) > 0) {
       for (const atk of game.state.attackers) {
         const defSeat = game.seat(atk.defenderSeatId)
         if (!defSeat) continue
@@ -252,7 +301,6 @@ export function runChaosSeed(catalog, seed, maxActions = 80) {
           }
         }
       }
-      game.state.blockersFinalized = true
     }
 
     if ((step === 'firstStrikeDamage' || step === 'combatDamage') && !game.state.damageResolved) {

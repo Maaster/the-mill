@@ -118,7 +118,7 @@ export function resolveCastSourceAndPermissions(ctx) {
     return { ok: false, error: 'Choose whether to exile the spell with Forger’s Foundry.' }
   }
   const borderpostAlternate = choices.borderpostAlternate === true
-  if (borderpostAlternate && (!definition.castOptions.borderpost
+  if (borderpostAlternate && (!definition?.castOptions?.borderpost
     || definition.castOptions.borderpostReturnBasicLand !== true || sourceZone !== 'hand')) {
     return { ok: false, error: 'This card has no supported Borderpost alternate cost.' }
   }
@@ -466,6 +466,9 @@ export function resolveCastSourceAndPermissions(ctx) {
     if (flailRestrictsCasting) {
       return { ok: false, error: 'An opponent’s attached Conqueror’s Flail prevents you from casting spells during its controller’s turn.' }
     }
+  }
+  if (!definition) {
+    return { ok: false, error: 'This card cannot be cast as a spell.' }
   }
   const roomFaces = getRoomDoorFaces(card)
   const adventureFaceIndex = choices.adventureFaceIndex

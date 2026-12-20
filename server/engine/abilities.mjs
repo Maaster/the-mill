@@ -245,7 +245,7 @@ const REPLACEMENT_CONDITION = object({
   // first time this replacement applies each turn, and batch draw minimum ("would draw two or more cards").
   exceptFirstDrawStepDraw: optional(literal(true)),
   firstThisTurn: optional(literal(true)),
-  drawBatchMin: optional(integer({ min: 2, max: 100 })),
+  drawBatchMin: optional(integer({ min: 1, max: 100 })),
 })
 
 // Native replacement ability data. `modification` currently maps to the

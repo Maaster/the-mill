@@ -43,6 +43,14 @@ const CARD_NAMES = [
   'Wurmcoil Engine',
   'Anointed Procession',
   'Elvish Mystic',
+  // Colab Run #1 regressions
+  'The Fire Crystal',
+  'Hammer of Purphoros',
+  'Angel of Invention',
+  'Quantum Riddler',
+  'Divination',
+  'Dowsing Dagger // Lost Vale',
+  'Mountain',
 ]
 
 let cards: Map<string, any>
@@ -404,5 +412,92 @@ describe('Complex boardstate interactions (#3)', () => {
       40 - 2, // 38
       40 - 2 - 9, // 29
     ])
+  })
+
+  it('6. Colab Run #1 regressions: The Fire Crystal, Hammer of Purphoros, Angel of Invention, Quantum Riddler (CR 121.2c), and null-face cast guard', () => {
+    // A) The Fire Crystal: grants Haste to creatures you control, reduces Red spells by {1}, and creates end-step token copy.
+    const crystalGame = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          mana: { red: 1, generic: 0, white: 0, blue: 0, black: 0, green: 0, colorless: 1 },
+          battlefield: [
+            { name: 'The Fire Crystal', id: 'crystal' },
+            { name: 'Grizzly Bears', id: 'bear' },
+          ],
+          hand: [{ name: 'Lightning Bolt', id: 'bolt' }],
+        },
+        { id: 2, life: 20 },
+      ],
+    })
+    expect(crystalGame.view('bear').keywords).toContain('Haste')
+
+    // B) Hammer of Purphoros + Angel of Invention: Haste + +1/+1 to other creatures, plus land-sacrifice 3/3 Golem token.
+    const hammerAngelGame = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          battlefield: [
+            { name: 'Hammer of Purphoros', id: 'hammer' },
+            { name: 'Angel of Invention', id: 'angel' },
+            { name: 'Grizzly Bears', id: 'bear' },
+            { name: 'Mountain', id: 'mtn' },
+          ],
+        },
+        { id: 2 },
+      ],
+    })
+    const buffedBear = hammerAngelGame.view('bear')
+    expect(buffedBear.keywords).toContain('Haste')
+    expect(buffedBear.power).toBe(3)
+    expect(buffedBear.toughness).toBe(3)
+    // Angel of Invention says "Other creatures you control get +1/+1" (does not buff itself).
+    expect(hammerAngelGame.view('angel').power).toBe(2)
+
+    hammerAngelGame.act('hammer', { costPayments: [{ cardIds: ['mtn'] }] })
+    expect(hammerAngelGame.tokens(1, 'Golem')).toHaveLength(1)
+    expect(hammerAngelGame.view(hammerAngelGame.tokens(1, 'Golem')[0]).keywords).toContain('Haste')
+
+    // C) Quantum Riddler: ETB draw 1 + CR 121.2c "if you would draw one or more cards while handSize <= 1, draw that many plus one instead".
+    const riddlerGame = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          library: Array.from({ length: 12 }, () => 'Island'),
+          hand: [
+            { name: 'Quantum Riddler', id: 'riddler' },
+            { name: 'Divination', id: 'div' },
+          ],
+        },
+        { id: 2 },
+      ],
+    })
+    // Cast Quantum Riddler leaving 1 card ('div') in hand (handSize === 1 <= 1) -> ETB draw 1 becomes 1 + 1 = 2 cards drawn (handSize = 1 + 2 = 3)!
+    const castRiddler = riddlerGame.castFromHand(1, 'riddler')
+    expect(castRiddler.ok, castRiddler.error).toBe(true)
+    riddlerGame.drain()
+    expect(riddlerGame.seat(1).handCards).toHaveLength(3)
+
+    // With 3 cards in hand, casting Divination leaves 2 cards in hand (handSize === 2 > 1) -> draws normal 2 cards (handSize = 2 + 2 = 4).
+    const castDiv = riddlerGame.castFromHand(1, 'div')
+    expect(castDiv.ok, castDiv.error).toBe(true)
+    riddlerGame.drain()
+    expect(riddlerGame.seat(1).handCards).toHaveLength(4)
+
+    // Empty hand to 1 card and cast a second Divination -> leaves 0 cards in hand (<= 1), so batch draw 2 becomes 2 + 1 = 3 cards (CR 121.2c, NOT 4)!
+    riddlerGame.seat(1).handCards.length = 0
+    riddlerGame.put(1, 'Divination', 'div-2', 'handCards')
+    const castDiv2 = riddlerGame.castFromHand(1, 'div-2')
+    expect(castDiv2.ok, castDiv2.error).toBe(true)
+    riddlerGame.drain()
+    expect(riddlerGame.seat(1).handCards).toHaveLength(3)
+
+    // D) Null spell definition / transform DFC guard (no TypeError reading 'face' on null).
+    riddlerGame.put(1, 'Mountain', 'hand-land', 'handCards')
+    const landCastAttempt = riddlerGame.castFromHand(1, 'hand-land')
+    expect(landCastAttempt.ok).toBe(false)
+    riddlerGame.put(1, 'Dowsing Dagger // Lost Vale', 'dagger')
+    riddlerGame.refresh()
+    expect(riddlerGame.view('dagger').name).toMatch(/Dowsing Dagger/)
   })
 })

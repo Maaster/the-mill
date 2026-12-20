@@ -225,7 +225,7 @@ export function performDrawEvent(seats, turnState, seatId, count, sourceCardId =
     const remaining = count - index
     const single = drawOneCard(seats, turnState, seatId, sourceCardId, remaining,
       index === 0 && skipDredge, index === 0 && skipRingReplacement,
-      index === 0 ? options : {
+      index === 0 ? { ...options, drawBatchCount: count } : {
         // B15: every card of the draw may stop for a replacement's program; the cards a replacement program draws are all the replaced event.
         ...(options.resumable === true || options.programStop === true ? { programStop: true } : {}),
         ...(options.excludeEffectIds ? { excludeEffectIds: options.excludeEffectIds } : {}),
@@ -320,6 +320,7 @@ function drawOneCard(seats, turnState, seatId, sourceCardId, remaining, skipDred
     sourceCardId,
     targetSeatId: seatId,
     amount: 1,
+    ...(Number.isSafeInteger(options.drawBatchCount) ? { drawBatchCount: options.drawBatchCount } : {}),
     ...(isFirstDrawStepDraw(turnState, seatId, options.drawStepDraw === true) ? { firstDrawStepDraw: true } : {}),
   }, { allowDecision: options.resumable === true, replacementOrder: options.replacementOrder,
     ...(options.excludeEffectIds ? { excludeEffectIds: options.excludeEffectIds } : {}) })

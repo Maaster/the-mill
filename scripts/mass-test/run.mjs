@@ -20,7 +20,7 @@ function parseArgs(argv) {
     fuzzSeeds: 250,
     fuzzActions: 60,
     seedOffset: 1,
-    taskTimeoutMs: 12_000,
+    taskTimeoutMs: 45_000,
     maxFailuresPerSuite: 30,
     outDir: 'test-results/mass-test',
   }

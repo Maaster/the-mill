@@ -848,9 +848,10 @@ function castableFaces(card) {
   const [front, back] = card.card_faces ?? []
   const split = normalizeSpell(getCardSpellDefinition(card, 0))?.face.split === true
   const backSpell = getCardSpellDefinition(card, 1)
+  const normBackSpell = backSpell ? normalizeSpell(backSpell) : null
   const spellKind = spellFaceKind(card, 1)
   const backIsCast = (spellKind !== null && spellKind !== 'vengeance') || isModalPermanentBack(card)
-    || Boolean(backSpell) && normalizeSpell(backSpell).face.aftermath !== true
+    || Boolean(normBackSpell) && normBackSpell.face.aftermath !== true
   return [{ typeLine: front?.type_line ?? String(card.type_line ?? '').split('//', 1)[0], manaValue: split ? manaValueOf(front?.mana_cost) : Number(card.cmc) || 0 },
     ...(backIsCast ? [{ typeLine: back?.type_line ?? '', manaValue: manaValueOf(back?.mana_cost) }] : [])]
 }

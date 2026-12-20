@@ -114,7 +114,7 @@ export default [
   {
     name: "Quantum Riddler",
     oracleText: "Flying\nWhen this creature enters, draw a card.\nAs long as you have one or fewer cards in hand, if you would draw one or more cards, you draw that many cards plus one instead.\nWarp {1}{U}",
-    spellCastOptions: {"warpCost":{"generic":1,"blue":1}},
+    face: {"permanentSpell":{"permanentType":"creature","manaCost":{"generic":3,"blue":2},"warp":{"generic":1,"blue":1}},"abilities":[{"kind":"triggered","trigger":"selfEnters","effect":[{"type":"effectProgram","label":"When this creature enters, draw a card.","program":[{"op":"draw","players":"you","amount":1}]}]},{"kind":"replacement","eventType":"draw","affects":"controller","condition":{"drawBatchMin":1,"while":{"compare":{"handSize":"you"},"is":"lte","to":1}},"modification":{"type":"modifyAmount","amount":1}}]},
   },
   {
     name: "Quarantine Field",
