@@ -750,7 +750,7 @@ export default [
   {
     name: "Havoc Festival",
     oracleText: "Players can't gain life.\nAt the beginning of each player's upkeep, that player loses half their life, rounded up.",
-    face: {"permanentSpell":{"permanentType":"enchantment","manaCost":{"generic":4,"black":1,"red":1}},"abilities":[{"kind":"replacement","eventType":"life-gain","modification":{"type":"prevent"}},{"kind":"triggered","trigger":"eachUpkeep","effect":[{"type":"effectProgram","bindings":{"triggeredPlayer":"eventPlayer"},"label":"At the beginning of each player's upkeep, that player loses half their life, rounded up.","program":[{"do":"forEach","players":{"binding":"triggeredPlayer"},"bind":"upkeepPlayer","body":[{"op":"loseLife","players":{"binding":"upkeepPlayer"},"amount":{"half":{"lifeTotal":{"binding":"upkeepPlayer"}},"round":"up"}}]}]}]}]},
+    face: {"permanentSpell":{"permanentType":"enchantment","manaCost":{"generic":4,"black":1,"red":1}},"abilities":[{"kind":"static","affectedPlayers":"all","playerEffect":{"cantGainLife":true}},{"kind":"triggered","trigger":"eachUpkeep","effect":[{"type":"effectProgram","bindings":{"triggeredPlayer":"eventPlayer"},"label":"At the beginning of each player's upkeep, that player loses half their life, rounded up.","program":[{"do":"forEach","players":{"binding":"triggeredPlayer"},"bind":"upkeepPlayer","body":[{"op":"loseLife","players":{"binding":"upkeepPlayer"},"amount":{"half":{"lifeTotal":{"binding":"upkeepPlayer"}},"round":"up"}}]}]}]}]},
   },
   {
     name: "Havoc Jester",
