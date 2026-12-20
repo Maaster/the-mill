@@ -131,16 +131,19 @@ export function dyingTriggerDisabled(seats, turnState, event, definition) {
 // The ability must be one of a permanent the static's controller controls.
 // `cause`: the event is that kind of object entering, dying or attacking;
 // `source`: the ability's permanent is that kind.
-export function additionalTriggerApplies(seats, turnState, permanent, doublerSeatId, entry, definition, event) {
+export function additionalTriggerApplies(seats, turnState, permanent, doublerSeatId, entry, definition, event, leftTogetherCardIds = null) {
   if (definition.sourceKind === 'emblem' || typeof definition.sourceCardId !== 'string') return false
   if (entry.another === true && definition.sourceCardId === permanent.id) return false
   const onBattlefield = findBattlefieldCard(seats, definition.sourceCardId)
   const onStackSpell = entry.includeStackSpells === true
     ? (turnState.stack ?? []).find((s) => s.kind === 'spell' && s.sourceCardId === definition.sourceCardId)
     : null
-  // A permanent's own leaves-the-battlefield ability looks back (603.10).
+  // A permanent's leaves-the-battlefield ability looks back in time (603.10a),
+  // including when the ability's source left the battlefield simultaneously with the event.
   const sourceSeatId = onBattlefield?.seat.id ?? onStackSpell?.controllerSeatId
-    ?? (event.cardId === definition.sourceCardId ? event.seatId : undefined)
+    ?? (event.cardId === definition.sourceCardId
+      ? event.seatId
+      : (leftTogetherCardIds?.has(definition.sourceCardId) ? definition.controllerSeatId : undefined))
   if (sourceSeatId !== doublerSeatId || definition.controllerSeatId !== doublerSeatId) return false
   const ctx = { seats, turnState, stackObject: { controllerSeatId: doublerSeatId, sourceCardId: permanent.id }, bindings: {} }
   // W1D: "as long as you have an enduring story, ...": a condition of the static's own permanent.

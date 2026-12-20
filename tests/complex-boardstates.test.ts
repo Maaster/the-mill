@@ -1,0 +1,408 @@
+// Complex multi-card MTG boardstate interaction tests (issue #3).
+// Each test constructs a realistic, rules-dense boardstate via `createBoardstate`
+// and verifies exact Comprehensive Rules behavior across interacting systems.
+import { beforeAll, describe, expect, it } from 'vitest'
+import { createBoardstate } from './support/boardstate-builder'
+import { loadCommanderCardMap } from './support/game-fixtures'
+
+const CARD_NAMES = [
+  // Shared library filler
+  'Island',
+  // Boardstate 1: Layers & Continuous Effects (CR 613)
+  'Humility',
+  'Glorious Anthem',
+  'Serra Angel',
+  'Giant Growth',
+  'Blood Moon',
+  'Urborg, Tomb of Yawgmoth',
+  'Command Tower',
+  'Plains',
+  // Boardstate 2: Replacement Effect Ordering (CR 616.1)
+  'Torbran, Thane of Red Fell',
+  'Furnace of Rath',
+  'Lightning Bolt',
+  // Boardstate 3: Complex Combat Keywords (First/Double Strike + Deathtouch + Trample + Lifelink vs Indestructible)
+  'Colossal Dreadmaw',
+  'Basilisk Collar',
+  'Embercleave',
+  'Darksteel Myr',
+  'Hill Giant',
+  // Boardstate 4: Persist + Undying + Death-Trigger Doubler + Counter Annihilation (CR 702.79, 702.93, 704.5q)
+  'Kitchen Finks',
+  'Mikaeus, the Unhallowed',
+  'Teysa Karlov',
+  'Blood Artist',
+  'Viscera Seer',
+  'Grizzly Bears',
+  // Boardstate 5: 4-Player Commander Boardwipe Cascade (CR 601.2f, 603.3b, 603.10a)
+  'Blasphemous Act',
+  'Zulaport Cutthroat',
+  'Solemn Simulacrum',
+  'Syr Konrad, the Grim',
+  'Llanowar Elves',
+  'Wurmcoil Engine',
+  'Anointed Procession',
+  'Elvish Mystic',
+]
+
+let cards: Map<string, any>
+
+beforeAll(async () => {
+  cards = await loadCommanderCardMap(CARD_NAMES)
+})
+
+describe('Complex boardstate interactions (#3)', () => {
+  it('1. Layers & continuous effects: Humility + Glorious Anthem + +1/+1 counters + Giant Growth + Blood Moon + Urborg', () => {
+    const game = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          battlefield: [
+            { name: 'Serra Angel', id: 'angel', plusOneCounters: 2 },
+            { name: 'Glorious Anthem', id: 'anthem' },
+            { name: 'Command Tower', id: 'tower' },
+            { name: 'Plains', id: 'plains' },
+          ],
+          hand: [
+            { name: 'Giant Growth', id: 'growth' },
+          ],
+        },
+        {
+          id: 2,
+          battlefield: [
+            { name: 'Humility', id: 'humility' },
+            { name: 'Blood Moon', id: 'blood-moon' },
+            { name: 'Urborg, Tomb of Yawgmoth', id: 'urborg' },
+          ],
+        },
+      ],
+    })
+
+    // Before Giant Growth:
+    // Layer 6: Humility removes Flying & Vigilance from Serra Angel.
+    // Layer 7b: Humility sets base P/T to 1/1.
+    // Layer 7c: Glorious Anthem (+1/+1) + two +1/+1 counters (+2/+2) -> 4/4.
+    const angelBefore = game.view('angel')
+    expect(angelBefore.keywords).not.toContain('Flying')
+    expect(angelBefore.keywords).not.toContain('Vigilance')
+    expect(angelBefore.power).toBe(4)
+    expect(angelBefore.toughness).toBe(4)
+
+    // Cast Giant Growth (+3/+3 until end of turn, Layer 7c) on Serra Angel -> 7/7.
+    const castRes = game.castFromHand(1, 'growth', { targetCardId: 'angel' })
+    expect(castRes.ok, castRes.error).toBe(true)
+    game.drain()
+
+    const angelAfter = game.view('angel')
+    expect(angelAfter.power).toBe(7)
+    expect(angelAfter.toughness).toBe(7)
+    expect(angelAfter.keywords).not.toContain('Flying')
+    expect(angelAfter.keywords).not.toContain('Vigilance')
+
+    // Layer 4 dependency (CR 613.8): Blood Moon turns nonbasic lands (Command Tower & Urborg)
+    // into Mountains, removing Urborg's Swamp-granting static ability before Urborg can apply.
+    const tower = game.view('tower')
+    const urborg = game.view('urborg')
+    const plains = game.view('plains')
+    expect(tower.typeLine).toMatch(/Mountain/)
+    expect(tower.typeLine).not.toMatch(/Swamp/)
+    expect(urborg.typeLine).toMatch(/Mountain/)
+    expect(urborg.typeLine).not.toMatch(/Swamp/)
+    expect(plains.typeLine).toMatch(/Plains/)
+    expect(plains.typeLine).not.toMatch(/Swamp/)
+  })
+
+  it('2. Replacement effect ordering (CR 616.1): Torbran + Furnace of Rath with affected player choosing order', () => {
+    // Sub-scenario A: Affected player (seat 2) chooses Furnace of Rath first, then Torbran -> 3 * 2 + 2 = 8 damage.
+    const gameA = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          life: 20,
+          battlefield: [
+            { name: 'Torbran, Thane of Red Fell', id: 'torbran' },
+            { name: 'Furnace of Rath', id: 'furnace' },
+          ],
+          hand: [{ name: 'Lightning Bolt', id: 'bolt' }],
+        },
+        { id: 2, life: 20 },
+      ],
+    })
+
+    const castA = gameA.castFromHand(1, 'bolt', { targetSeatId: 2 })
+    expect(castA.ok, castA.error).toBe(true)
+    gameA.resolve()
+
+    // Affected player (seat 2) is prompted to order the two damage replacement effects.
+    const choiceA = gameA.choice()
+    expect(choiceA).toBeTruthy()
+    expect(choiceA.chooserSeatId).toBe(2)
+    const optionsA: Array<{ value?: string; id?: string; label?: string; name?: string }> =
+      choiceA.decision?.options ?? choiceA.options ?? []
+    const furnaceOptionA = optionsA.find((o) => /furnace/i.test(String(o.name ?? o.label ?? o.value ?? '')))
+    const torbranOptionA = optionsA.find((o) => /torbran/i.test(String(o.name ?? o.label ?? o.value ?? '')))
+    expect(furnaceOptionA, `Expected Furnace option in ${JSON.stringify(optionsA)}`).toBeTruthy()
+    expect(torbranOptionA, `Expected Torbran option in ${JSON.stringify(optionsA)}`).toBeTruthy()
+
+    const furnaceValA = furnaceOptionA!.value ?? furnaceOptionA!.id
+    const torbranValA = torbranOptionA!.value ?? torbranOptionA!.id
+    gameA.drain([[furnaceValA!, torbranValA!]])
+    expect(gameA.lifeOf(2)).toBe(12) // 20 - (3 * 2 + 2) = 12
+
+    // Sub-scenario B: Affected player (seat 2) chooses Torbran first, then Furnace of Rath -> (3 + 2) * 2 = 10 damage.
+    const gameB = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          life: 20,
+          battlefield: [
+            { name: 'Torbran, Thane of Red Fell', id: 'torbran' },
+            { name: 'Furnace of Rath', id: 'furnace' },
+          ],
+          hand: [{ name: 'Lightning Bolt', id: 'bolt' }],
+        },
+        { id: 2, life: 20 },
+      ],
+    })
+
+    const castB = gameB.castFromHand(1, 'bolt', { targetSeatId: 2 })
+    expect(castB.ok, castB.error).toBe(true)
+    gameB.resolve()
+
+    const choiceB = gameB.choice()
+    expect(choiceB?.chooserSeatId).toBe(2)
+    const optionsB: Array<{ value?: string; id?: string; label?: string; name?: string }> =
+      choiceB.decision?.options ?? choiceB.options ?? []
+    const furnaceOptionB = optionsB.find((o) => /furnace/i.test(String(o.name ?? o.label ?? o.value ?? '')))
+    const torbranOptionB = optionsB.find((o) => /torbran/i.test(String(o.name ?? o.label ?? o.value ?? '')))
+    const furnaceValB = furnaceOptionB!.value ?? furnaceOptionB!.id
+    const torbranValB = torbranOptionB!.value ?? torbranOptionB!.id
+    gameB.drain([[torbranValB!, furnaceValB!]])
+    expect(gameB.lifeOf(2)).toBe(10) // 20 - ((3 + 2) * 2) = 10
+  })
+
+  it('3. Combat keyword collision: Double Strike + Deathtouch + Trample + Lifelink vs Indestructible + multi-block', () => {
+    const game = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          life: 20,
+          battlefield: [
+            { name: 'Colossal Dreadmaw', id: 'dreadmaw' },
+            { name: 'Basilisk Collar', id: 'collar', attachedTo: 'dreadmaw' },
+            { name: 'Embercleave', id: 'cleave', attachedTo: 'dreadmaw' },
+          ],
+        },
+        {
+          id: 2,
+          life: 20,
+          battlefield: [
+            { name: 'Darksteel Myr', id: 'myr' },
+            { name: 'Hill Giant', id: 'giant' },
+          ],
+        },
+      ],
+    })
+
+    // Colossal Dreadmaw (6/6 Trample) + Embercleave (+1/+1, Double strike, Trample) + Basilisk Collar (Deathtouch, Lifelink)
+    const attackerView = game.view('dreadmaw')
+    expect(attackerView.power).toBe(7)
+    expect(attackerView.toughness).toBe(7)
+    expect(attackerView.keywords).toEqual(
+      expect.arrayContaining(['Trample', 'Double strike', 'Deathtouch', 'Lifelink']),
+    )
+
+    game.attack('dreadmaw')
+    game.toBlockers()
+    game.block('myr', 'dreadmaw', 2)
+    game.block('giant', 'dreadmaw', 2)
+    game.settleBlocks()
+
+    // First-strike damage step:
+    // 1 deathtouch damage to Darksteel Myr (lethal even though Indestructible, CR 702.19b),
+    // 1 deathtouch damage to Hill Giant (lethal),
+    // remaining 5 tramples to Seat 2! Seat 1 gains 7 life from Lifelink.
+    game.dealCombatDamage('firstStrikeDamage')
+    game.drain()
+
+    expect(game.find('giant')).toBeUndefined() // Hill Giant died to 1 deathtouch damage
+    expect(game.find('myr')).toBeDefined() // Darksteel Myr survives (Indestructible)
+    expect(game.lifeOf(2)).toBe(15) // 20 - 5 trample damage
+    expect(game.lifeOf(1)).toBe(27) // 20 + 7 lifelink
+
+    // Regular combat damage step:
+    // Darksteel Myr (0/1 Indestructible) already has 1 lethal damage marked from first strike,
+    // so Dreadmaw (7/7) tramples all 7 (or 6 if 1 more assigned) to Seat 2 and gains 7 more life!
+    // Under CR 702.19b + 510.1c, lethal damage is already marked on Myr, so 0 is required on Myr and 7 tramples over.
+    game.dealCombatDamage('combatDamage')
+    game.drain()
+
+    expect(game.find('myr')).toBeDefined() // Darksteel Myr still indestructible
+    expect(game.find('dreadmaw')).toBeDefined() // Myr has 0 power, Dreadmaw took 0 damage
+    expect(game.lifeOf(2)).toBe(8) // 15 - 7 trample damage
+    expect(game.lifeOf(1)).toBe(34) // 27 + 7 lifelink
+  })
+
+  it('4. Persist + Undying + Teysa Karlov death-trigger doubling + +1/+1/-1/-1 counter annihilation (CR 704.5q)', () => {
+    const game = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          life: 20,
+          battlefield: [
+            { name: 'Kitchen Finks', id: 'finks' },
+            { name: 'Mikaeus, the Unhallowed', id: 'mikaeus' },
+            { name: 'Teysa Karlov', id: 'teysa' },
+            { name: 'Blood Artist', id: 'artist' },
+            { name: 'Viscera Seer', id: 'seer' },
+            { name: 'Grizzly Bears', id: 'bears', plusOneCounters: 2, minusOneCounters: 1 },
+          ],
+        },
+        { id: 2, life: 20 },
+      ],
+    })
+
+    // First verify CR 704.5q counter annihilation on Grizzly Bears (2 +1/+1 and 1 -1/-1 -> 1 +1/+1, 0 -1/-1).
+    game.sba()
+    const bears = game.find('bears')
+    expect(bears.plusOneCounters ?? 0).toBe(1)
+    expect(bears.minusOneCounters ?? 0).toBe(0)
+
+    // Kitchen Finks (Ouphe, non-Human) gets +1/+1 and Undying from Mikaeus, and natively has Persist.
+    const finksView = game.view('finks')
+    expect(finksView.keywords).toEqual(expect.arrayContaining(['Persist', 'Undying']))
+    expect(finksView.power).toBe(4) // 3 + 1 from Mikaeus
+    expect(finksView.toughness).toBe(3) // 2 + 1 from Mikaeus
+
+    // Sacrifice Kitchen Finks to Viscera Seer:
+    // - Blood Artist triggers TWICE (Teysa Karlov doubles creature-death triggers) -> Seat 2 loses 2, Seat 1 gains 2.
+    // - Both Persist and Undying trigger (Finks had neither +1/+1 nor -1/-1 counters).
+    // - Whichever returns Finks first puts it back on the battlefield with its counter; the other trigger does nothing.
+    // - Returning Finks triggers its ETB gain 2 life!
+    const actRes = game.activate('seer', { additionalPermanentCostCardIds: ['finks'] })
+    expect(actRes.ok, actRes.error).toBe(true)
+    if (actRes.events) game.trigger(actRes.events)
+
+    // Drain stack, targeting seat 2 for any Blood Artist target choices.
+    for (let guard = 0; guard < 60 && (game.state.stack.length || game.state.pendingKeywordChoice || game.seats.some((s: any) => s.pendingInspection)); guard += 1) {
+      if (game.seats.some((s: any) => s.pendingInspection)) {
+        game.drain()
+        continue
+      }
+      const ch = game.choice()
+      if (ch) {
+        const opts: any[] = ch.decision?.options ?? ch.options ?? []
+        const seat2Opt = opts.find((o) => String(o.value ?? o.id) === '2' || /seat 2|player 2/i.test(String(o.label ?? '')))
+        const pick = seat2Opt ? (seat2Opt.value ?? seat2Opt.id) : (opts[0]?.value ?? opts[0]?.id ?? 'yes')
+        game.answer(ch.chooserSeatId, { value: pick })
+      } else {
+        game.resolve()
+      }
+    }
+
+    // Kitchen Finks returned to the battlefield with exactly ONE counter type (either +1/+1 from Undying or -1/-1 from Persist).
+    const returnedFinks = game.find('finks')
+    expect(returnedFinks).toBeDefined()
+    const plus = returnedFinks.plusOneCounters ?? 0
+    const minus = returnedFinks.minusOneCounters ?? 0
+    expect(plus + minus).toBe(1)
+
+    // Seat 2 lost 2 life (Blood Artist triggered twice due to Teysa Karlov).
+    expect(game.lifeOf(2)).toBe(18)
+    // Seat 1 gained 2 life from Blood Artist (x2) + 2 life from Kitchen Finks ETB = 24 life.
+    expect(game.lifeOf(1)).toBe(24)
+  })
+
+  it('5. 4-player Commander boardwipe cascade: Blasphemous Act cost reduction, Indestructible survivor, simultaneous death triggers & token doubling', () => {
+    // 11 creatures across 4 seats -> Blasphemous Act ({8}{R}) costs only {R}!
+    const game = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          life: 40,
+          mana: { red: 1 }, // Exactly {R} — proves cost reduction by 11 creatures works!
+          battlefield: [
+            { name: 'Teysa Karlov', id: 'teysa' },
+            { name: 'Blood Artist', id: 'artist' },
+            { name: 'Grizzly Bears', id: 'bears' },
+          ],
+          hand: [{ name: 'Blasphemous Act', id: 'blasphemous' }],
+        },
+        {
+          id: 2,
+          life: 40,
+          battlefield: [
+            { name: 'Zulaport Cutthroat', id: 'zulaport' },
+            { name: 'Solemn Simulacrum', id: 'solemn' },
+            { name: 'Darksteel Myr', id: 'myr' }, // Indestructible — survives 13 damage!
+          ],
+        },
+        {
+          id: 3,
+          life: 40,
+          battlefield: [
+            { name: 'Syr Konrad, the Grim', id: 'konrad' },
+            { name: 'Hill Giant', id: 'giant' },
+            { name: 'Llanowar Elves', id: 'llanowar' },
+          ],
+        },
+        {
+          id: 4,
+          life: 40,
+          battlefield: [
+            { name: 'Wurmcoil Engine', id: 'wurmcoil' },
+            { name: 'Anointed Procession', id: 'procession' },
+            { name: 'Elvish Mystic', id: 'mystic' },
+          ],
+        },
+      ],
+    })
+
+    const seat2HandBefore = game.seat(2).handCards.length
+
+    // Seat 1 casts Blasphemous Act paying only {R} thanks to 11 creatures on the battlefield.
+    const castRes = game.castFromHand(1, 'blasphemous')
+    expect(castRes.ok, castRes.error).toBe(true)
+    expect(game.seat(1).manaCounters.red).toBe(0)
+
+    // Resolve Blasphemous Act and all cascading death triggers across all 4 seats.
+    // For Blood Artist triggers (20 total: 10 creatures died * 2 from Teysa Karlov), always target seat 2.
+    for (let guard = 0; guard < 120 && (game.state.stack.length || game.state.pendingKeywordChoice); guard += 1) {
+      const ch = game.choice()
+      if (ch) {
+        const opts: any[] = ch.decision?.options ?? ch.options ?? []
+        const seat2Opt = opts.find((o) => String(o.value ?? o.id) === '2' || /seat 2|player 2/i.test(String(o.label ?? '')))
+        const pick = seat2Opt ? (seat2Opt.value ?? seat2Opt.id) : (opts[0]?.value ?? opts[0]?.id ?? 'yes')
+        game.answer(ch.chooserSeatId, { value: pick })
+      } else {
+        game.resolve()
+      }
+    }
+
+    // Indestructible Darksteel Myr survives; Anointed Procession (enchantment) survives; all 10 other creatures died!
+    expect(game.find('myr')).toBeDefined()
+    expect(game.find('procession')).toBeDefined()
+    for (const deadId of ['teysa', 'artist', 'bears', 'zulaport', 'solemn', 'konrad', 'giant', 'llanowar', 'wurmcoil', 'mystic']) {
+      expect(game.find(deadId), `Expected ${deadId} to die to Blasphemous Act`).toBeUndefined()
+    }
+
+    // Solemn Simulacrum died -> Seat 2 drew 1 card.
+    expect(game.seat(2).handCards.length).toBe(seat2HandBefore + 1)
+
+    // Wurmcoil Engine died with Anointed Procession on board -> Seat 4 gets 4 Wurm tokens (2 Deathtouch, 2 Lifelink)!
+    const seat4Wurms = game.seat(4).battlefieldCards.filter((c: any) => c.isToken && /Wurm/i.test(c.name))
+    expect(seat4Wurms).toHaveLength(4)
+
+    // Exact life-total audit across all 4 seats:
+    // 10 creatures died simultaneously:
+    // - Blood Artist (seat 1) + Teysa Karlov (x2): 10 * 2 = 20 triggers targeting seat 2 -> Seat 1 +20, Seat 2 -20
+    // - Zulaport Cutthroat (seat 2): 2 of seat 2's creatures died (Zulaport + Solemn) -> Seat 2 +2, Seats 1/3/4 -2 each
+    // - Syr Konrad (seat 3): 9 OTHER creatures died -> Seats 1/2/4 take 9 damage each
+    expect([game.lifeOf(1), game.lifeOf(2), game.lifeOf(3), game.lifeOf(4)]).toEqual([
+      40 + 20 - 2 - 9, // 49
+      40 - 20 + 2 - 9, // 13
+      40 - 2, // 38
+      40 - 2 - 9, // 29
+    ])
+  })
+})

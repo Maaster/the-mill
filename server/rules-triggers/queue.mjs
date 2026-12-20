@@ -138,10 +138,23 @@ export function queueTriggeredAbilities(seats, turnState, rawEvents, definitions
   const batchEventsByKey = new Map()
   const batchDoublers = createBatchDoublers()
   const batchQueued = []
-  // The permanents that left the battlefield in this batch (LB1).
+  // The permanents that left the battlefield in this batch (LB1 / CR 603.10a).
   const leftTogetherCardIds = new Set(events.filter((event) => LOOK_BACK_EVENT_TYPES.has(event.type)
     || event.leftBattlefield === true)
     .map((event) => event.cardId).filter((cardId) => typeof cardId === 'string'))
+  const leftTogetherEntries = []
+  const seenLeftIds = new Set()
+  for (const ev of events) {
+    if (!LOOK_BACK_EVENT_TYPES.has(ev.type) && ev.leftBattlefield !== true) continue
+    if (typeof ev.cardId !== 'string' || seenLeftIds.has(ev.cardId)) continue
+    if (findBattlefieldCard(seats, ev.cardId)) continue
+    const known = (turnState?.lastKnownInformation ?? []).findLast((entry) => entry?.cardId === ev.cardId && entry.card)
+    const seat = known ? seats.find((item) => item.id === (known.controllerSeatId ?? ev.seatId)) : null
+    if (known && seat) {
+      seenLeftIds.add(ev.cardId)
+      leftTogetherEntries.push({ card: known.card, seat, characteristics: known.characteristics })
+    }
+  }
   // EK2: state triggers (603.8) are checked with each batch of triggers; one
   // whose ability is still on the stack doesn't trigger again.
   // RV42: not while a permanent is still entering (its as-enters choice is open).
@@ -584,7 +597,14 @@ export function queueTriggeredAbilities(seats, turnState, rawEvents, definitions
         ...Array.from({ length: sanctumOfAllBonus }, (_, i) => `p65d-sanctum:${i}`),
         ...seats.flatMap((seat) => (seat.battlefieldCards ?? []).flatMap((permanent) =>
           activeRuleList(seats, turnState, permanent, 'additionalTriggers').flatMap((entry, index) =>
-            additionalTriggerApplies(seats, turnState, permanent, seat.id, entry, definition, event) ? [`${permanent.id}:${index}`] : []))),
+            additionalTriggerApplies(seats, turnState, permanent, seat.id, entry, definition, event, leftTogetherCardIds) ? [`${permanent.id}:${index}`] : []))),
+        ...((LOOK_BACK_EVENT_TYPES.has(event.type) || event.leftBattlefield === true)
+          ? leftTogetherEntries.flatMap(({ card: permanent, seat, characteristics }) =>
+            characteristics?.abilitiesRemoved === true
+              ? []
+              : activeRuleList(seats, turnState, permanent, 'additionalTriggers').flatMap((entry, index) =>
+                additionalTriggerApplies(seats, turnState, permanent, seat.id, entry, definition, event, leftTogetherCardIds) ? [`${permanent.id}:${index}`] : []))
+          : []),
         ...(turnState.continuousEffects ?? []).flatMap((effect, index) => {
           if (effect?.operation?.type !== 'additionalTriggers' || effect.targetCardId !== definition.sourceCardId) return []
           if (effect.duration === 'whileSourceTapped' && effectSourceEntry(seats, effect)?.card.rotation !== 90) return []
