@@ -1,6 +1,6 @@
 # Test coverage and scaling strategy
 
-This project expects the card catalog and rules implementation to grow toward tens of thousands of implemented cards. Keep coverage complete while controlling the cost of repeated setup and full game simulations.
+This project expects the card catalog and rules implementation to grow toward tens of thousands of implemented cards. Keep coverage complete while controlling the cost of repeated setup and full game simulations. For cloud-executed multi-card boardstate matrices, catalog-wide live `A → B → C` sweeps, and in-process 4-player chaos fuzzing on Google Colab (Issue #3), see [`docs/mass-boardstate-testing-plan.md`](mass-boardstate-testing-plan.md).
 
 ## Coverage layers
 
