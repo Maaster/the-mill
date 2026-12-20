@@ -14,11 +14,15 @@ import { assertBoardInvariants, createMassBoardstate } from './harness.mjs'
 
 function isSafeMidgameBattlefieldSeed(card) {
   const tl = String(card.type_line ?? '').split('//')[0]
-  if (!/\b(Creature|Enchantment|Artifact)\b/i.test(tl)) return false
+  if (!/\b(Creature|Enchantment|Artifact|Planeswalker)\b/i.test(tl)) return false
   if (/\b(Aura|Room|Battle|Saga|Class|Case|Contraption|Attraction|Plane|Phenomenon|Scheme|Conspiracy|Vanguard)\b/i.test(tl)) return false
   if (/\bCreature\b/i.test(tl)) {
     const t = Number(card.toughness)
     if (!Number.isFinite(t) || t <= 0) return false
+  }
+  if (/\bPlaneswalker\b/i.test(tl)) {
+    const l = Number(card.loyalty ?? card.card_faces?.[0]?.loyalty)
+    if (!Number.isFinite(l) || l <= 0) return false
   }
   const oracle = String(card.oracle_text ?? '')
   // Avoid cards requiring pre-existing "as ~ enters, choose..." state when dropped raw onto battlefield without entering
@@ -157,7 +161,7 @@ function tryFulfillMustCastOffer(game, ch, decision, rng) {
   return false
 }
 
-function settlePendingWithRng(game, rng, maxGuard = 60) {
+export function settlePendingWithRng(game, rng, maxGuard = 60) {
   let guard = 0
   while (
     guard < maxGuard
@@ -339,6 +343,98 @@ function tryRandomCast(game, seatId, rng) {
   return false
 }
 
+function tryRandomBattlefieldActivation(game, seatId, rng) {
+  const s = game.seat(seatId)
+  if (!s) return false
+  const candidates = s.battlefieldCards.filter((c) => !/\bLand\b/i.test(c.type_line ?? ''))
+  if (candidates.length === 0) return false
+  const perm = rng.pick(candidates)
+
+  game.refresh()
+  game.state.prioritySeatId = seatId
+
+  // 1. Equipment Equip keyword activation onto a controlled creature
+  if (/\bEquipment\b/i.test(perm.type_line ?? '')) {
+    const creatures = s.battlefieldCards.filter((c) => c.id !== perm.id && /\bCreature\b/i.test(c.type_line ?? ''))
+    if (creatures.length > 0) {
+      const host = rng.pick(creatures)
+      const eqRes = game.activateKeyword(seatId, perm.id, 'equip', { targetCardId: host.id })
+      if (eqRes?.ok) {
+        if (eqRes.events?.length) game.trigger(eqRes.events)
+        return true
+      }
+    }
+  }
+
+  // 2. Activated or Planeswalker loyalty ability (index 0 or 1)
+  const allBf = game.seats.flatMap((st) => st.battlefieldCards)
+  const oppSeats = game.seats.filter((st) => st.id !== seatId && !st.isEliminated)
+  const targetCardId = allBf.length > 0 ? rng.pick(allBf).id : undefined
+  const targetSeatId = oppSeats.length > 0 ? rng.pick(oppSeats).id : seatId
+  const idxOrder = rng.next() < 0.7 ? [0, 1] : [1, 0]
+
+  for (const index of idxOrder) {
+    for (const extra of [{}, { targetCardId }, { targetSeatId }]) {
+      game.state.prioritySeatId = seatId
+      const res = game.activate(perm.id, { seatId, index, ...extra })
+      if (res?.ok) {
+        if (res.events?.length) game.trigger(res.events)
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function tryRandomGraveyardAction(game, seatId, rng) {
+  const s = game.seat(seatId)
+  if (!s || s.graveyardCards.length === 0) return false
+  const card = rng.pick(s.graveyardCards)
+
+  game.refresh()
+  game.state.prioritySeatId = seatId
+
+  // 1. Try graveyard keyword activations (Unearth, Embalm, Eternalize, Encore)
+  for (const kw of ['unearth', 'embalm', 'eternalize', 'encore']) {
+    if ((card.keywords ?? []).some((k) => String(k).toLowerCase() === kw)) {
+      const kwRes = game.activateKeyword(seatId, card.id, kw)
+      if (kwRes?.ok) {
+        if (kwRes.events?.length) game.trigger(kwRes.events)
+        return true
+      }
+    }
+  }
+
+  // 2. Try graveyard spell cast (Flashback, Escape, Disturb, Mayhem, or static graveyard permission)
+  const allBf = game.seats.flatMap((st) => st.battlefieldCards)
+  const oppSeats = game.seats.filter((st) => st.id !== seatId && !st.isEliminated)
+  const targetAttempts = [
+    {},
+    ...(allBf.length > 0 ? [{ targetCardId: rng.pick(allBf).id }] : []),
+    ...(oppSeats.length > 0 ? [{ targetSeatId: rng.pick(oppSeats).id }] : []),
+  ]
+  const spellDef = getCardSpellDefinition(card)
+  if (!spellDef) return false
+  for (const targets of targetAttempts) {
+    game.state.prioritySeatId = seatId
+    const res = castSpell(
+      game.seats,
+      game.state,
+      seatId,
+      card.id,
+      spellDef,
+      targets,
+      getBattlefieldTriggeredAbilities,
+      { sourceZone: 'graveyard' },
+    )
+    if (res?.ok) {
+      if (res.events?.length) game.trigger(res.events)
+      return true
+    }
+  }
+  return false
+}
+
 export function generateChaosSpec(catalog, seed) {
   const rng = createRng(seed)
   const { permanents, handPool } = getComplexFuzzPools(catalog)
@@ -415,13 +511,32 @@ export function runChaosSeed(catalog, seed, maxActions = 80) {
     const activeId = game.state.activeSeatId ?? 1
     const step = game.state.step
 
-    if ((step === 'precombatMain' || step === 'postcombatMain') && rng.next() < 0.7) {
-      game.refillMana()
-      if (tryRandomCast(game, activeId, rng)) {
-        game.sba()
-        settlePendingWithRng(game, rng)
-        assertBoardInvariants(game, `seed-${seed}:cast-${stepIdx}`)
-        continue
+    if (step === 'precombatMain' || step === 'postcombatMain') {
+      const roll = rng.next()
+      if (roll < 0.55) {
+        game.refillMana()
+        if (tryRandomCast(game, activeId, rng)) {
+          game.sba()
+          settlePendingWithRng(game, rng)
+          assertBoardInvariants(game, `seed-${seed}:cast-${stepIdx}`)
+          continue
+        }
+      } else if (roll < 0.78) {
+        game.refillMana()
+        if (tryRandomBattlefieldActivation(game, activeId, rng)) {
+          game.sba()
+          settlePendingWithRng(game, rng)
+          assertBoardInvariants(game, `seed-${seed}:activate-${stepIdx}`)
+          continue
+        }
+      } else if (roll < 0.88) {
+        game.refillMana()
+        if (tryRandomGraveyardAction(game, activeId, rng)) {
+          game.sba()
+          settlePendingWithRng(game, rng)
+          assertBoardInvariants(game, `seed-${seed}:gy-${stepIdx}`)
+          continue
+        }
       }
     }
 

@@ -1,7 +1,7 @@
 {
   "name": "the-mill",
   "private": true,
-  "version": "0.32.6",
+  "version": "0.33.0",
   "type": "module",
   "scripts": {
     "dev": "concurrently -k -s first \"node --watch server.mjs\" \"vite --host 0.0.0.0\"",
