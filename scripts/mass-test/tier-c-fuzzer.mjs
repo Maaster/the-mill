@@ -114,40 +114,33 @@ function settlePendingWithRng(game, rng, maxGuard = 60) {
 function tryRandomCast(game, seatId, rng) {
   const s = game.seat(seatId)
   if (!s || s.handCards.length === 0) return false
-  const candidates = [...s.handCards]
-  // Shuffle up to 3 candidates
-  for (let attempt = 0; attempt < Math.min(3, candidates.length); attempt += 1) {
-    const idx = Math.floor(rng.next() * candidates.length)
-    const [card] = candidates.splice(idx, 1)
-    const allBf = game.seats.flatMap((st) => st.battlefieldCards)
-    const oppSeats = game.seats.filter((st) => st.id !== seatId && !st.isEliminated)
-    const oppBf = oppSeats.flatMap((st) => st.battlefieldCards)
-    const targetPool = oppBf.length > 0 && rng.next() < 0.7 ? oppBf : allBf
-    const targetSeat = oppSeats.length > 0 ? rng.pick(oppSeats).id : seatId
+  const card = rng.pick(s.handCards)
+  const allBf = game.seats.flatMap((st) => st.battlefieldCards)
+  const oppSeats = game.seats.filter((st) => st.id !== seatId && !st.isEliminated)
+  const oppBf = oppSeats.flatMap((st) => st.battlefieldCards)
+  const targetPool = oppBf.length > 0 && rng.next() < 0.7 ? oppBf : allBf
+  const targetSeat = oppSeats.length > 0 ? rng.pick(oppSeats).id : seatId
 
-    // Try untargeted first, then creature/permanent target, then player target
-    const targetAttempts = [
-      {},
-      ...(targetPool.length > 0 ? [{ targetCardId: rng.pick(targetPool).id }] : []),
-      { targetSeatId: targetSeat },
-    ]
+  const targetAttempts = [
+    {},
+    ...(targetPool.length > 0 ? [{ targetCardId: rng.pick(targetPool).id }] : [{ targetSeatId: targetSeat }]),
+  ]
 
-    for (const targets of targetAttempts) {
-      game.refresh()
-      game.state.prioritySeatId = seatId
-      const res = castSpell(
-        game.seats,
-        game.state,
-        seatId,
-        card.id,
-        getCardSpellDefinition(card),
-        targets,
-        getBattlefieldTriggeredAbilities,
-      )
-      if (res?.ok) {
-        if (res.events?.length) game.trigger(res.events)
-        return true
-      }
+  game.refresh()
+  for (const targets of targetAttempts) {
+    game.state.prioritySeatId = seatId
+    const res = castSpell(
+      game.seats,
+      game.state,
+      seatId,
+      card.id,
+      getCardSpellDefinition(card),
+      targets,
+      getBattlefieldTriggeredAbilities,
+    )
+    if (res?.ok) {
+      if (res.events?.length) game.trigger(res.events)
+      return true
     }
   }
   return false

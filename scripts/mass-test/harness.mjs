@@ -17,7 +17,7 @@ import {
   passPriority,
   resolveCombatDamage,
 } from '../../server/combat-rules.mjs'
-import { findBattlefieldCard } from '../../server/rules-characteristics.mjs'
+import { findBattlefieldCard, withDerivationCache } from '../../server/rules-characteristics.mjs'
 import {
   activateKeywordAbility,
   activateLandAbility,
@@ -430,8 +430,8 @@ export function createMassBoardstate(cardMap, spec) {
   }
 
   const sba = () => {
-    const events = []
-    performStateBasedActions(seats, state, events)
+    const res = performStateBasedActions(seats, state)
+    const events = res?.events ?? []
     if (events.length) trigger(events)
     refresh()
     return events
@@ -578,22 +578,24 @@ export function assertBoardInvariants(game, label = 'invariant-check') {
       }
     }
 
-    for (const c of s.battlefieldCards ?? []) {
-      if (c.plusOneCounters !== undefined) {
-        assert.ok(Number.isFinite(c.plusOneCounters) && c.plusOneCounters >= 0, `[${label}] Invalid +1/+1 counters on ${c.name}`)
+    withDerivationCache(game.seats, game.state, () => {
+      for (const c of s.battlefieldCards ?? []) {
+        if (c.plusOneCounters !== undefined) {
+          assert.ok(Number.isFinite(c.plusOneCounters) && c.plusOneCounters >= 0, `[${label}] Invalid +1/+1 counters on ${c.name}`)
+        }
+        if (c.minusOneCounters !== undefined) {
+          assert.ok(Number.isFinite(c.minusOneCounters) && c.minusOneCounters >= 0, `[${label}] Invalid -1/-1 counters on ${c.name}`)
+        }
+        if (c.damageMarked !== undefined) {
+          assert.ok(Number.isFinite(c.damageMarked) && c.damageMarked >= 0, `[${label}] Invalid damageMarked on ${c.name}`)
+        }
+        const derived = deriveCardCharacteristics(c, game.state.continuousEffects, game.seats, game.state)
+        if (/\bCreature\b/i.test(derived.typeLine ?? '')) {
+          assert.ok(Number.isFinite(derived.power), `[${label}] Non-finite derived power on creature ${c.name}: ${derived.power}`)
+          assert.ok(Number.isFinite(derived.toughness), `[${label}] Non-finite derived toughness on creature ${c.name}: ${derived.toughness}`)
+        }
       }
-      if (c.minusOneCounters !== undefined) {
-        assert.ok(Number.isFinite(c.minusOneCounters) && c.minusOneCounters >= 0, `[${label}] Invalid -1/-1 counters on ${c.name}`)
-      }
-      if (c.damageMarked !== undefined) {
-        assert.ok(Number.isFinite(c.damageMarked) && c.damageMarked >= 0, `[${label}] Invalid damageMarked on ${c.name}`)
-      }
-      const derived = deriveCardCharacteristics(c, game.state.continuousEffects, game.seats, game.state)
-      if (/\bCreature\b/i.test(derived.typeLine ?? '')) {
-        assert.ok(Number.isFinite(derived.power), `[${label}] Non-finite derived power on creature ${c.name}: ${derived.power}`)
-        assert.ok(Number.isFinite(derived.toughness), `[${label}] Non-finite derived toughness on creature ${c.name}: ${derived.toughness}`)
-      }
-    }
+    })
   }
 
   if (game.state.pendingKeywordChoice) {

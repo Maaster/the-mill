@@ -1,6 +1,6 @@
 // Multi-core mass boardstate & interaction runner designed for Google Colab High-RAM runtimes.
-// Usage:
-//   node scripts/mass-test/run.mjs [--workers auto|N] [--tiers A,B,C] [--fuzz-seeds 250] [--fuzz-actions 60] [--seed-offset 1] [--out test-results/mass-test]
+// Reserves 1 vCPU for the coordinator event loop (`cpus().length - 1`), streams per-task results live,
+// enforces a 10s per-task watchdog, and automatically respawns a worker past any infinite-loop task!
 
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { cpus, totalmem } from 'node:os'
@@ -12,14 +12,16 @@ const workerPath = fileURLToPath(new URL('./worker.mjs', import.meta.url))
 
 function parseArgs(argv) {
   const detectedCpus = Math.max(1, cpus().length)
+  // Leave 1 vCPU free on 4+ core machines so the coordinator's watchdog & progress timer are never starved!
+  const defaultWorkers = detectedCpus >= 4 ? detectedCpus - 1 : detectedCpus
   const opts = {
-    workers: detectedCpus,
+    workers: defaultWorkers,
     tiers: ['A', 'B', 'C'],
     fuzzSeeds: 250,
     fuzzActions: 60,
     seedOffset: 1,
-    watchdogMs: 30_000,
-    maxFailuresPerSuite: 25,
+    taskTimeoutMs: 12_000,
+    maxFailuresPerSuite: 30,
     outDir: 'test-results/mass-test',
   }
 
@@ -28,7 +30,7 @@ function parseArgs(argv) {
     const next = () => argv[++i]
     if (arg === '--workers' || arg === '-w') {
       const v = next()
-      opts.workers = v === 'auto' ? detectedCpus : Math.max(1, Number(v) || detectedCpus)
+      opts.workers = v === 'auto' ? defaultWorkers : Math.max(1, Number(v) || defaultWorkers)
     } else if (arg === '--tiers' || arg === '-t') {
       opts.tiers = String(next() ?? 'A,B,C')
         .split(',')
@@ -40,8 +42,8 @@ function parseArgs(argv) {
       opts.fuzzActions = Math.max(10, Number(next()) || 60)
     } else if (arg === '--seed-offset') {
       opts.seedOffset = Math.max(1, Number(next()) || 1)
-    } else if (arg === '--watchdog-ms') {
-      opts.watchdogMs = Math.max(5_000, Number(next()) || 30_000)
+    } else if (arg === '--task-timeout-ms') {
+      opts.taskTimeoutMs = Math.max(3_000, Number(next()) || 12_000)
     } else if (arg === '--out' || arg === '-o') {
       opts.outDir = next()
     }
@@ -67,8 +69,19 @@ function collectCardNamesFromSpec(spec) {
   return names
 }
 
+function summarizeSpecCards(spec) {
+  if (!spec?.seats) return ''
+  return spec.seats
+    .map((s) => {
+      const bf = (s.battlefield ?? []).map((c) => (typeof c === 'string' ? c : c.name)).join(', ')
+      const hand = (s.hand ?? []).map((c) => (typeof c === 'string' ? c : c.name)).join(', ')
+      return `Seat ${s.id} [BF: ${bf}]${hand ? ` [Hand: ${hand}]` : ''}`
+    })
+    .join(' | ')
+}
+
 function generateVitestReproFile(failures) {
-  const withSpecs = failures.filter((f) => f.reproSpec).slice(0, 40)
+  const withSpecs = failures.filter((f) => f.reproSpec).slice(0, 50)
   const allNames = new Set(['Island'])
   for (const f of withSpecs) {
     for (const n of collectCardNamesFromSpec(f.reproSpec)) allNames.add(n)
@@ -109,7 +122,7 @@ function buildMarkdownReport(summary) {
   const lines = [
     '# The Mill — Mass Boardstate & Interaction Report',
     '',
-    `- **Total Boardstates / Cases Tested:** ${summary.totalCases.toLocaleString('en-US')}`,
+    `- **Total Boardstates / Cases Tested:** ${summary.totalCases.toLocaleString('en-US')} / ${summary.totalPlanned.toLocaleString('en-US')}`,
     `- **Passed:** ${summary.passed.toLocaleString('en-US')} | **Failed:** ${summary.failed.toLocaleString('en-US')}`,
     `- **Wall Time:** ${(summary.wallTimeMs / 1000).toFixed(2)}s (${summary.casesPerSecond.toFixed(1)} cases/sec across ${summary.workers} worker threads)`,
     `- **Tiers Run:** ${summary.tiers.join(', ')}`,
@@ -125,10 +138,13 @@ function buildMarkdownReport(summary) {
   }
 
   if (summary.failures.length > 0) {
-    lines.push('', '## Failures Captured', '')
-    for (const f of summary.failures.slice(0, 60)) {
+    lines.push('', `## Failures Captured (${summary.failures.length} shown)`, '')
+    for (const f of summary.failures.slice(0, 80)) {
       lines.push(`- **[${f.suite}] ${f.title}**`)
       lines.push(`  - Error: \`${f.error.replace(/\r?\n/g, ' ')}\``)
+      if (f.reproSpec) {
+        lines.push(`  - Board: ${summarizeSpecCards(f.reproSpec)}`)
+      }
     }
   } else {
     lines.push('', '## Result: 100% Green (0 Failures)')
@@ -142,164 +158,162 @@ async function main() {
   const opts = parseArgs(process.argv.slice(2))
   const ramGb = (totalmem() / 1024 ** 3).toFixed(1)
   console.log(
-    `[mass-test] Starting ${opts.workers} parallel Node worker(s) | System: ${cpus().length} vCPUs, ${ramGb} GB RAM | Tiers: ${opts.tiers.join(',')}`,
+    `[mass-test] Spawning ${opts.workers} worker threads (1 vCPU reserved for coordinator) | System: ${cpus().length} vCPUs, ${ramGb} GB RAM | Tiers: ${opts.tiers.join(',')}`,
   )
 
   const wallStart = performance.now()
-  const workerProgress = new Array(opts.workers).fill(0)
-  const workerLastSeen = new Array(opts.workers).fill(performance.now())
-  const workerCurrentTask = new Array(opts.workers).fill(null)
-  const workerPartialCounts = Array.from({ length: opts.workers }, () => ({ passed: 0, failed: 0 }))
-
   let totalPlanned = 0
-  let readyWorkers = 0
-  let lastPrintTime = 0
+  let passed = 0
+  let failed = 0
+  const suiteMap = new Map()
+  const suiteFailureCounts = new Map()
+  const failures = []
 
-  const results = await Promise.all(
-    Array.from({ length: opts.workers }, (_, workerIndex) => {
-      return new Promise((resolveWorker) => {
+  const recordResult = (tier, suite, ok, failureObj = null) => {
+    const cur = suiteMap.get(suite) ?? { tier, suite, passed: 0, failed: 0 }
+    if (ok) {
+      passed += 1
+      cur.passed += 1
+    } else {
+      failed += 1
+      cur.failed += 1
+      if (failureObj) {
+        const cnt = (suiteFailureCounts.get(suite) ?? 0) + 1
+        suiteFailureCounts.set(suite, cnt)
+        if (cnt <= opts.maxFailuresPerSuite) {
+          failures.push(failureObj)
+        }
+      }
+    }
+    suiteMap.set(suite, cur)
+  }
+
+  // Periodic live progress printer every 2.5 seconds
+  const progressTimer = setInterval(() => {
+    const done = passed + failed
+    if (totalPlanned === 0) return
+    const elapsedSec = (performance.now() - wallStart) / 1000
+    const rate = elapsedSec > 0 ? (done / elapsedSec).toFixed(1) : '0.0'
+    console.log(
+      `[mass-test] ${elapsedSec.toFixed(1)}s | ${done}/${totalPlanned} (${rate} cases/sec) | Passed: ${passed} | Failed: ${failed}`,
+    )
+  }, 2500)
+
+  const runShardWithRespawn = async (workerIndex) => {
+    let nextShardIndex = 0
+    let shardTotal = Infinity
+    let respawns = 0
+
+    while (nextShardIndex < shardTotal && respawns <= 15) {
+      const outcome = await new Promise((resolveAttempt) => {
         let settled = false
+        let isReady = false
+        let taskStartedAt = performance.now()
+        let activeTask = null
+
         const worker = new Worker(workerPath, {
           workerData: {
             workerIndex,
             totalWorkers: opts.workers,
+            startAtShardIndex: nextShardIndex,
             tiers: opts.tiers,
             fuzzSeeds: opts.fuzzSeeds,
             fuzzActions: opts.fuzzActions,
             seedOffset: opts.seedOffset,
-            maxFailuresPerSuite: opts.maxFailuresPerSuite,
           },
         })
 
-        // Watchdog timer: if a single task stalls a worker for > watchdogMs (after catalog load),
-        // record the exact stalling card/seed as a failure and terminate the stuck worker cleanly!
-        let isReady = false
         const watchdog = setInterval(() => {
-          if (settled || !isReady) return
-          const idleMs = performance.now() - workerLastSeen[workerIndex]
-          if (idleMs > opts.watchdogMs) {
+          if (settled || !isReady || !activeTask) return
+          const taskElapsed = performance.now() - taskStartedAt
+          if (taskElapsed > opts.taskTimeoutMs) {
             settled = true
             clearInterval(watchdog)
-            const cur = workerCurrentTask[workerIndex]
-            const partial = workerPartialCounts[workerIndex]
-            console.error(
-              `[mass-test] WATCHDOG: Worker ${workerIndex} stalled for ${(idleMs / 1000).toFixed(1)}s on "${cur?.title ?? 'unknown'}". Terminating worker.`,
-            )
             worker.terminate().catch(() => {})
-            const suiteName = cur?.suite ?? 'Watchdog-Timeout'
-            resolveWorker({
-              workerIndex,
-              passed: partial.passed,
-              failed: partial.failed + 1,
-              suiteStats: {
-                [suiteName]: {
-                  tier: cur?.tier ?? 'C',
-                  suite: suiteName,
-                  passed: partial.passed,
-                  failed: partial.failed + 1,
-                },
-              },
-              failures: [
-                {
-                  id: cur?.id ?? `watchdog-w${workerIndex}`,
-                  tier: cur?.tier ?? 'C',
-                  suite: suiteName,
-                  title: cur?.title ?? `Worker ${workerIndex} stall`,
-                  error: `Worker stalled > ${(opts.watchdogMs / 1000).toFixed(0)}s (likely infinite engine loop on this boardstate)`,
-                  reproSpec: null,
-                },
-              ],
-            })
+            resolveAttempt({ type: 'stalled', stalledTask: activeTask, taskElapsed })
           }
-        }, 2000)
+        }, 1000)
 
-        const finish = (payload) => {
+        const finishAttempt = (res) => {
           if (settled) return
           settled = true
           clearInterval(watchdog)
           worker.terminate().catch(() => {})
-          resolveWorker(payload)
+          resolveAttempt(res)
         }
 
         worker.on('message', (msg) => {
-          workerLastSeen[workerIndex] = performance.now()
           if (msg.type === 'ready') {
             isReady = true
-            readyWorkers += 1
             totalPlanned = msg.totalTasks
-            console.log(
-              `[mass-test] Worker ${workerIndex + 1}/${opts.workers} ready (${msg.loadMs}ms, ${msg.shardTasks} tasks)`,
-            )
-            if (readyWorkers === opts.workers) {
+            shardTotal = msg.shardTasks
+            taskStartedAt = performance.now()
+            if (respawns === 0) {
               console.log(
-                `[mass-test] All ${opts.workers} workers loaded! Executing ${totalPlanned.toLocaleString('en-US')} complex boardstates...`,
+                `[mass-test] Worker ${workerIndex + 1}/${opts.workers} ready (${msg.loadMs}ms, ${msg.shardTasks} tasks)`,
               )
             }
-          } else if (msg.type === 'heartbeat') {
-            workerProgress[workerIndex] = msg.completed
-            workerPartialCounts[workerIndex] = { passed: msg.passed, failed: msg.failed }
-            workerCurrentTask[workerIndex] = {
-              id: msg.currentTaskId,
-              title: msg.currentTitle,
-              suite: msg.currentSuite,
-              tier: msg.currentTier,
-            }
-          } else if (msg.type === 'progress') {
-            workerProgress[workerIndex] = msg.completed
-            workerPartialCounts[workerIndex] = { passed: msg.passed, failed: msg.failed }
-            const now = performance.now()
-            if (now - lastPrintTime >= 2000) {
-              lastPrintTime = now
-              const done = workerProgress.reduce((a, b) => a + b, 0)
-              const elapsedSec = (now - wallStart) / 1000
-              const rate = elapsedSec > 0 ? (done / elapsedSec).toFixed(0) : '0'
-              const failSum = workerPartialCounts.reduce((a, b) => a + b.failed, 0)
-              console.log(`[mass-test] Progress: ${done}/${totalPlanned} (${rate} cases/sec | failures so far: ${failSum})`)
-            }
+          } else if (msg.type === 'task-start') {
+            taskStartedAt = performance.now()
+            activeTask = msg
+            nextShardIndex = msg.shardIndex
+          } else if (msg.type === 'task-done') {
+            activeTask = null
+            nextShardIndex = msg.shardIndex + 1
+            recordResult(msg.tier, msg.suite, msg.ok, msg.failure)
           } else if (msg.type === 'done') {
-            finish(msg)
+            nextShardIndex = shardTotal
+            finishAttempt({ type: 'completed' })
           } else if (msg.type === 'fatal') {
-            finish({
-              workerIndex,
-              passed: workerPartialCounts[workerIndex].passed,
-              failed: workerPartialCounts[workerIndex].failed + 1,
-              suiteStats: {},
-              failures: [{ id: `fatal-w${workerIndex}`, tier: '?', suite: 'Worker-Fatal', title: `Worker ${workerIndex}`, error: msg.error }],
-            })
+            finishAttempt({ type: 'fatal', error: msg.error, activeTask })
           }
         })
 
         worker.on('error', (err) => {
-          finish({
-            workerIndex,
-            passed: workerPartialCounts[workerIndex].passed,
-            failed: workerPartialCounts[workerIndex].failed + 1,
-            suiteStats: {},
-            failures: [{ id: `err-w${workerIndex}`, tier: '?', suite: 'Worker-Error', title: `Worker ${workerIndex}`, error: err.message }],
-          })
+          finishAttempt({ type: 'fatal', error: err.message, activeTask })
         })
       })
-    }),
-  )
 
-  const wallTimeMs = Math.round(performance.now() - wallStart)
-  let passed = 0
-  let failed = 0
-  const suiteMap = new Map()
-  const failures = []
+      if (outcome.type === 'completed') {
+        break
+      }
 
-  for (const r of results) {
-    passed += r.passed
-    failed += r.failed
-    failures.push(...r.failures)
-    for (const st of Object.values(r.suiteStats)) {
-      const cur = suiteMap.get(st.suite) ?? { tier: st.tier, suite: st.suite, passed: 0, failed: 0 }
-      cur.passed += st.passed
-      cur.failed += st.failed
-      suiteMap.set(st.suite, cur)
+      if (outcome.type === 'stalled') {
+        const t = outcome.stalledTask
+        respawns += 1
+        console.warn(
+          `[mass-test] TIMEOUT (${(outcome.taskElapsed / 1000).toFixed(1)}s) on Worker ${workerIndex + 1}: [${t.suite}] ${t.title} — recording repro & respawning worker at next task (${t.shardIndex + 1}/${shardTotal})`,
+        )
+        recordResult(t.tier, t.suite, false, {
+          id: t.id,
+          tier: t.tier,
+          suite: t.suite,
+          title: t.title,
+          reproSeed: t.reproSeed ?? null,
+          error: `Task timed out after ${(outcome.taskElapsed / 1000).toFixed(1)}s (infinite loop or pathological complexity)`,
+          reproSpec: t.reproSpec ?? null,
+        })
+        nextShardIndex = t.shardIndex + 1
+      } else if (outcome.type === 'fatal') {
+        respawns += 1
+        const t = outcome.activeTask
+        recordResult(t?.tier ?? '?', t?.suite ?? 'Worker-Fatal', false, {
+          id: t?.id ?? `fatal-w${workerIndex}`,
+          tier: t?.tier ?? '?',
+          suite: t?.suite ?? 'Worker-Fatal',
+          title: t?.title ?? `Worker ${workerIndex + 1} fatal crash`,
+          error: outcome.error,
+          reproSpec: t?.reproSpec ?? null,
+        })
+        nextShardIndex += 1
+      }
     }
   }
 
+  await Promise.all(Array.from({ length: opts.workers }, (_, idx) => runShardWithRespawn(idx)))
+  clearInterval(progressTimer)
+
+  const wallTimeMs = Math.round(performance.now() - wallStart)
   const suites = [...suiteMap.values()].sort((a, b) => a.tier.localeCompare(b.tier) || a.suite.localeCompare(b.suite))
   const totalCases = passed + failed
   const casesPerSecond = wallTimeMs > 0 ? totalCases / (wallTimeMs / 1000) : 0
@@ -311,6 +325,7 @@ async function main() {
     fuzzSeeds: opts.fuzzSeeds,
     fuzzActions: opts.fuzzActions,
     seedOffset: opts.seedOffset,
+    totalPlanned,
     totalCases,
     passed,
     failed,
@@ -329,7 +344,7 @@ async function main() {
   }
 
   console.log('\n====================================================================')
-  console.log(`  MASS TEST COMPLETE: ${totalCases.toLocaleString('en-US')} boardstates in ${(wallTimeMs / 1000).toFixed(2)}s (${casesPerSecond.toFixed(0)} cases/sec)`)
+  console.log(`  MASS TEST COMPLETE: ${totalCases.toLocaleString('en-US')}/${totalPlanned.toLocaleString('en-US')} boardstates in ${(wallTimeMs / 1000).toFixed(2)}s (${casesPerSecond.toFixed(1)} cases/sec)`)
   console.log(`  PASSED: ${passed.toLocaleString('en-US')} | FAILED: ${failed.toLocaleString('en-US')}`)
   console.log('====================================================================')
   for (const s of suites) {
