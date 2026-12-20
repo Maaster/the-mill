@@ -199,12 +199,24 @@ export function settlePendingWithRng(game, rng, maxGuard = 60) {
         assert.equal(res.ok, true, res.error ?? 'Fuzzer resolveLandcycling failed')
       }
       if (s.pendingInspection) {
+        const mode = s.pendingInspection
         const count = s.pendingInspectionCount ?? 1
-        const altDest = s.pendingInspection === 'surveil' ? 'graveyard' : 'bottom'
-        const placements = Array.from({ length: count }, () => (rng.next() < 0.5 ? 'top' : altDest))
+        let placements
+        if (mode === 'reorder') {
+          placements = Array.from({ length: count }, () => 'top')
+        } else if (mode === 'chooseToHand') {
+          placements = Array.from({ length: count }, (_, idx) => (idx === 0 ? 'hand' : 'bottom'))
+        } else if (mode === 'aladdinsLamp') {
+          placements = Array.from({ length: count }, (_, idx) => (idx === 0 ? 'top' : 'bottom'))
+        } else if (mode === 'fertileThicket' || mode === 'planarAtlas') {
+          placements = Array.from({ length: count }, () => 'bottom')
+        } else {
+          const altDest = mode === 'surveil' ? 'graveyard' : 'bottom'
+          placements = Array.from({ length: count }, () => (rng.next() < 0.5 ? 'top' : altDest))
+        }
         const order = Array.from({ length: count }, (_, idx) => idx)
         const res = resolveInspection(s, placements, order)
-        assert.equal(res.ok, true, res.error ?? 'Fuzzer resolveInspection failed')
+        assert.equal(res.ok, true, res.error ?? `Fuzzer resolveInspection(${mode}) failed`)
         delete game.state.pendingInspectionSeatId
       }
     }
@@ -553,16 +565,35 @@ export function runChaosSeed(catalog, seed, maxActions = 80) {
         // Validate against must-attack / can't-attack-alone restrictions via advanceCombatStep probe!
         const probe1 = advanceCombatStep(game.seats, structuredClone(game.state), getBattlefieldTriggeredAbilities)
         if (!probe1.ok) {
-          // Try declaring ALL eligible attackers (satisfies must-attack & can't-attack-alone)
+          // Try declaring ALL eligible attackers across every living defender (satisfies must-attack & can't-attack-alone)
           for (const c of activeSeat.battlefieldCards) {
             if (!game.state.attackers?.some((a) => a.cardId === c.id)) {
-              declareAttacker(game.seats, game.state, activeId, c.id, defenders[0].id)
+              for (const def of defenders) {
+                if (declareAttacker(game.seats, game.state, activeId, c.id, def.id)?.ok) break
+              }
             }
           }
           const probe2 = advanceCombatStep(game.seats, structuredClone(game.state), getBattlefieldTriggeredAbilities)
           if (!probe2.ok) {
-            // If a lone creature has can't-attack-alone and no second attacker exists, clear attackers
+            // Reset and greedily add only creatures required by "must attack" errors across any legal defender
             game.state.attackers = []
+            for (let attempt = 0; attempt < activeSeat.battlefieldCards.length; attempt += 1) {
+              const p = advanceCombatStep(game.seats, structuredClone(game.state), getBattlefieldTriggeredAbilities)
+              if (p.ok) break
+              const errText = String(p.error ?? '')
+              const mustCard = activeSeat.battlefieldCards.find(
+                (c) => !game.state.attackers?.some((a) => a.cardId === c.id) && errText.includes(c.name),
+              ) ?? activeSeat.battlefieldCards.find((c) => !game.state.attackers?.some((a) => a.cardId === c.id))
+              if (!mustCard) break
+              let added = false
+              for (const def of defenders) {
+                if (declareAttacker(game.seats, game.state, activeId, mustCard.id, def.id)?.ok) {
+                  added = true
+                  break
+                }
+              }
+              if (!added) break
+            }
           }
         }
       }

@@ -63,7 +63,7 @@ export default [
   {
     name: "Germinating Wurm",
     oracleText: "When this creature enters, you gain 2 life.\nWarp {1}{G} (You may cast this card from your hand for its warp cost. Exile this creature at the beginning of the next end step, then you may cast it from exile on a later turn.)",
-    spellCastOptions: {"warpCost":{"generic":1,"green":1}},
+    face: {"permanentSpell":{"permanentType":"creature","manaCost":{"generic":4,"green":1},"warp":{"generic":1,"green":1}},"abilities":[{"kind":"triggered","trigger":"selfEnters","effect":[{"type":"effectProgram","label":"When this creature enters, you gain 2 life.","program":[{"op":"gainLife","players":"you","amount":2}]}]}]},
   },
   {
     name: "Germination Practicum",

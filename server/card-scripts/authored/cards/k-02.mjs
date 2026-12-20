@@ -802,7 +802,7 @@ export default [
   {
     name: "Knight Luminary",
     oracleText: "When this creature enters, create a 1/1 white Human Soldier creature token.\nWarp {1}{W} (You may cast this card from your hand for its warp cost. Exile this creature at the beginning of the next end step, then you may cast it from exile on a later turn.)",
-    spellCastOptions: {"warpCost":{"generic":1,"white":1}},
+    face: {"permanentSpell":{"permanentType":"creature","manaCost":{"generic":3,"white":1},"warp":{"generic":1,"white":1}},"abilities":[{"kind":"triggered","trigger":"selfEnters","effect":[{"type":"effectProgram","label":"When this creature enters, create a 1/1 white Human Soldier creature token.","program":[{"op":"createTokens","amount":1,"token":{"name":"Human Soldier","typeLine":"Creature — Human Soldier","colors":["W"],"power":1,"toughness":1,"keywords":[]}}]}]}]},
   },
   {
     name: "Knight of Cliffhaven",

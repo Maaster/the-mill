@@ -60,6 +60,12 @@ const CARD_NAMES = [
   'Maskwood Nexus',
   'Gemcutter Buccaneer',
   'Alpine Moon',
+  // Colab Wave 2 (Run #5) regressions
+  'Alacrian Armory',
+  "Smuggler's Copter",
+  'Germinating Wurm',
+  'Knight Luminary',
+  'Drix Fatemaker',
 ]
 
 let cards: Map<string, any>
@@ -563,5 +569,68 @@ describe('Complex boardstate interactions (#3)', () => {
     // Opponent's Command Tower loses its printed land types/abilities while controller's Command Tower is unaffected.
     expect(game.view('tower-2').abilitiesRemoved).toBe(true)
     expect(game.view('tower-1').abilitiesRemoved).not.toBe(true)
+  })
+
+  it('8. Colab Wave 2 regressions: Alacrian Armory unchosen optional target slot substitution & restored EOE Warp creature abilities', () => {
+    // A) Alacrian Armory beginning-of-combat trigger with 0 Mounts/Vehicles (unchosen optionalTarget must not fail schema validation).
+    const armoryGame = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          battlefield: [
+            { name: 'Alacrian Armory', id: 'armory' },
+            { name: 'Grizzly Bears', id: 'bears' },
+          ],
+        },
+        { id: 2 },
+      ],
+    })
+    // Static buff: +0/+1 and Vigilance on controlled creatures
+    expect(armoryGame.view('bears').toughness).toBe(3)
+    expect(armoryGame.view('bears').keywords).toContain('Vigilance')
+
+    // Advance into beginningOfCombat with ZERO Mounts or Vehicles on board -> trigger resolves cleanly with unchosen target!
+    armoryGame.advance('precombatMain', 1)
+    expect(armoryGame.state.step).toBe('beginningOfCombat')
+    armoryGame.drain()
+
+    // Now put Smuggler's Copter (3/3 Vehicle) on board and trigger beginningOfCombat on next turn -> animates into 3/4 Vigilance artifact creature!
+    armoryGame.put(1, "Smuggler's Copter", 'copter')
+    armoryGame.state.turnNumber = 3
+    armoryGame.advance('precombatMain', 1)
+    armoryGame.drain([['copter']])
+    const copterView = armoryGame.view('copter')
+    expect(copterView.typeLine).toMatch(/Creature/)
+    expect(copterView.power).toBe(3)
+    expect(copterView.toughness).toBe(4) // 3 base + 1 from Alacrian Armory
+    expect(copterView.keywords).toContain('Vigilance')
+
+    // B) Restored EOE Warp creatures (Germinating Wurm ETB +2 life, Knight Luminary ETB 1/1 token, Drix Fatemaker ETB +1/+1 counter & Trample grant).
+    const warpGame = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          life: 20,
+          hand: [
+            { name: 'Germinating Wurm', id: 'wurm' },
+            { name: 'Knight Luminary', id: 'luminary' },
+            { name: 'Drix Fatemaker', id: 'fatemaker' },
+          ],
+        },
+        { id: 2, life: 20 },
+      ],
+    })
+    expect(warpGame.castFromHand(1, 'wurm', {}, { warp: true }).ok).toBe(true)
+    warpGame.drain()
+    expect(warpGame.lifeOf(1)).toBe(22)
+
+    expect(warpGame.castFromHand(1, 'luminary').ok).toBe(true)
+    warpGame.drain()
+    expect(warpGame.tokens(1, 'Human Soldier')).toHaveLength(1)
+
+    expect(warpGame.castFromHand(1, 'fatemaker', {}, { warp: true }).ok).toBe(true)
+    warpGame.drain(['wurm'])
+    expect(warpGame.find('wurm').plusOneCounters).toBe(1)
+    expect(warpGame.view('wurm').keywords).toContain('Trample')
   })
 })

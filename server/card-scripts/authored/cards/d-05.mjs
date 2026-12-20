@@ -688,7 +688,7 @@ export default [
   {
     name: "Drix Fatemaker",
     oracleText: "When this creature enters, put a +1/+1 counter on target creature.\nEach creature you control with a +1/+1 counter on it has trample.\nWarp {1}{G} (You may cast this card from your hand for its warp cost. Exile this creature at the beginning of the next end step, then you may cast it from exile on a later turn.)",
-    spellCastOptions: {"warpCost":{"generic":1,"green":1}},
+    face: {"permanentSpell":{"permanentType":"creature","manaCost":{"generic":3,"green":1},"warp":{"generic":1,"green":1}},"abilities":[{"kind":"triggered","trigger":"selfEnters","targets":[{"cardId":"targetCard","requireCreature":true}],"effect":[{"type":"effectProgram","label":"When this creature enters, put a +1/+1 counter on target creature.","targets":[{"cardId":"targetCard","requireCreature":true}],"targetCardId":"targetCard","program":[{"op":"addCounters","objects":{"card":{"slot":"targetCardId"}},"counterType":"+1/+1","amount":1}]}]},{"kind":"static","affected":{"types":["Creature"],"controller":"you","counters":{"type":"+1/+1","count":{"gte":1}}},"keywords":["Trample"]}]},
   },
   {
     name: "Drizzt Do'Urden",

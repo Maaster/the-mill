@@ -154,11 +154,11 @@ function substituteSlots(value, instruction, keepTargetSlots = false, keepDelaye
       : value.op === 'mark' && value.data && (Array.isArray(value.data.addActivated) || Array.isArray(value.data.addTriggers)) ? ['data']
       : value.op === 'modify' && value.effect?.operation?.type === 'grantAbilities' ? ['effect']
       : value.do === 'reflexiveTrigger' && Array.isArray(value.modes) ? ['modes'] : []
-    const only = Object.keys(value).length === 1
+    const isPlayerOrController = Object.hasOwn(value, 'card') && Object.hasOwn(value, 'seat')
     return Object.fromEntries(Object.entries(value)
       .map(([key, entry]) => [key, ownSlots.includes(key) ? entry
         : substituteSlots(entry, instruction, keepTargetSlots || (ownTargets && key === 'program'), keepDelayedEventSlots || (isDelayed && key === 'program'))
-          ?? (only && isSlotReference(entry) && entry.else === undefined ? unchosenTarget(key, entry.slot) : undefined)])
+          ?? (!isPlayerOrController && isSlotReference(entry) && entry.else === undefined ? unchosenTarget(key, entry.slot) : undefined)])
       .filter(([, entry]) => entry !== undefined))
   }
   return value
