@@ -1,7 +1,52 @@
 import { attackedKey } from '../../shared/attacked-key.ts'
 import { TURN_STEPS } from '../combat-rules.mjs'
 import { sanitizeSpellsCastThisTurn } from '../engine/cast-history.mjs'
+import { TURN_HISTORY_EVENTS, TURN_HISTORY_LIMIT } from '../engine/turn-history.mjs'
 import { sanitizeRulesRuntimeState } from '../rules-engine.mjs'
+
+function sanitizeSavedTurnHistory(raw, seats) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
+  if (!Number.isSafeInteger(raw.turnNumber) || raw.turnNumber < 0 || raw.turnNumber > 100000) return null
+  if (!Array.isArray(raw.entries)) return null
+  const seatIdSet = new Set((seats ?? []).map((s) => s.id))
+  const entries = raw.entries
+    .filter((e) => e && typeof e === 'object' && !Array.isArray(e)
+      && TURN_HISTORY_EVENTS.includes(e.event)
+      && Number.isSafeInteger(e.seatId)
+      && (e.seatId === 0 || seatIdSet.has(e.seatId)))
+    .slice(0, TURN_HISTORY_LIMIT)
+    .map((e) => {
+      const entry = {
+        event: e.event,
+        seatId: e.seatId,
+        ...(typeof e.cardId === 'string' ? { cardId: e.cardId.slice(0, 64) } : {}),
+        ...(typeof e.name === 'string' ? { name: e.name.slice(0, 200) } : {}),
+        ...(typeof e.typeLine === 'string' ? { typeLine: e.typeLine.slice(0, 300) } : {}),
+        ...(Array.isArray(e.colors)
+          ? { colors: e.colors.map((c) => String(c).toUpperCase()).filter((c) => /^[WUBRG]$/.test(c)) }
+          : {}),
+        ...(typeof e.isToken === 'boolean' ? { isToken: e.isToken } : {}),
+        ...(e.faceDown === true ? { faceDown: true } : {}),
+        ...(Number.isSafeInteger(e.ownerSeatId) ? { ownerSeatId: e.ownerSeatId } : {}),
+        ...(Number.isSafeInteger(e.manaValue) ? { manaValue: e.manaValue } : {}),
+        ...(Number.isSafeInteger(e.power) ? { power: e.power } : {}),
+        ...(e.modified === true ? { modified: true } : {}),
+        ...(e.fromSpellCopy === true ? { fromSpellCopy: true } : {}),
+        ...(Number.isSafeInteger(e.amount) && e.amount > 0 ? { amount: Math.min(10000, e.amount) } : {}),
+        ...(typeof e.counterType === 'string' ? { counterType: e.counterType.slice(0, 40) } : {}),
+        ...(Number.isSafeInteger(e.putBySeatId) ? { putBySeatId: e.putBySeatId } : {}),
+      }
+      if (Array.isArray(e.keywords) && e.keywords.length > 0) {
+        const kw = e.keywords.filter((k) => typeof k === 'string').map((k) => k.slice(0, 80)).slice(0, 40)
+        if (kw.length > 0) Object.defineProperty(entry, 'keywords', { value: kw, enumerable: false, configurable: true })
+      }
+      if (typeof e.from === 'string' && e.from.length <= 40) {
+        Object.defineProperty(entry, 'from', { value: e.from, enumerable: false, configurable: true })
+      }
+      return entry
+    })
+  return { turnNumber: raw.turnNumber, entries }
+}
 
 export function buildNormalizedTurnState(overrides = {}) {
   return {
@@ -267,6 +312,136 @@ export function hydrateSavedTurnState(savedTurnState, seats) {
     : 0
   const nonlandPermanentLeftBattlefieldThisTurn = savedTurnState?.nonlandPermanentLeftBattlefieldThisTurn === true
   const spellWarpedThisTurn = savedTurnState?.spellWarpedThisTurn === true
+  const isExtraTurn = savedTurnState?.isExtraTurn === true
+  const additionalMainPhasesPending = Number.isSafeInteger(savedTurnState?.additionalMainPhasesPending)
+    && savedTurnState.additionalMainPhasesPending > 0
+    ? Math.min(20, savedTurnState.additionalMainPhasesPending)
+    : 0
+  const additionalCombatAfterPostcombat = savedTurnState?.additionalCombatAfterPostcombat === true
+  const additionalCombatReturnToMain = savedTurnState?.additionalCombatReturnToMain === true
+  const turnHistory = sanitizeSavedTurnHistory(savedTurnState?.turnHistory, seats)
+  const sanitizeStringCardIdList = (value, maxLen = 1000) => Array.isArray(value)
+    ? [...new Set(value.filter((id) => typeof id === 'string' && id.length > 0 && id.length <= 64))].slice(-maxLen)
+    : []
+  const sanitizeSeatCardIdLists = (value) => value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).flatMap(([seatId, list]) =>
+      Number.isSafeInteger(Number(seatId))
+        && seats.some((seat) => seat.id === Number(seatId))
+        && Array.isArray(list)
+        ? [[String(Number(seatId)), sanitizeStringCardIdList(list, 1000)]]
+        : []))
+    : {}
+  const sanitizeSeatSignedDeltas = (value) => value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).flatMap(([seatId, delta]) => {
+      if (!Number.isSafeInteger(Number(seatId)) || !seats.some((seat) => seat.id === Number(seatId))) return []
+      if (typeof delta === 'boolean') return [[Number(seatId), delta]]
+      if (Number.isSafeInteger(delta) && Math.abs(delta) <= 1000000) return [[Number(seatId), delta]]
+      return []
+    }))
+    : {}
+  const lifeGainedBySeatThisTurn = sanitizeSeatSpellCounts(savedTurnState?.lifeGainedBySeatThisTurn)
+  const lifeLostBySeatThisTurn = sanitizeSeatSpellCounts(savedTurnState?.lifeLostBySeatThisTurn)
+  const lifeLostLastTurnBySeatId = sanitizeSeatSpellCounts(savedTurnState?.lifeLostLastTurnBySeatId)
+  const lifeChangedBySeatThisTurn = sanitizeSeatSignedDeltas(savedTurnState?.lifeChangedBySeatThisTurn)
+  const tokensCreatedThisTurnBySeatId = sanitizeSeatTurnNumbers(savedTurnState?.tokensCreatedThisTurnBySeatId)
+  const permanentsSacrificedThisTurnBySeatId =
+    sanitizeSeatTurnNumbers(savedTurnState?.permanentsSacrificedThisTurnBySeatId)
+  const artifactsSacrificedThisTurnBySeatId =
+    sanitizeSeatTurnNumbers(savedTurnState?.artifactsSacrificedThisTurnBySeatId)
+  const surveilTurnNumberBySeatId = sanitizeSeatTurnNumbers(savedTurnState?.surveilTurnNumberBySeatId)
+  const turnsTakenBySeatId = sanitizeSeatSpellCounts(savedTurnState?.turnsTakenBySeatId)
+  const diceRolledThisTurnBySeatId = sanitizeSeatSpellCounts(savedTurnState?.diceRolledThisTurnBySeatId)
+  const energyPaidOrLostBySeatIdThisTurn = sanitizeSeatSpellCounts(savedTurnState?.energyPaidOrLostBySeatIdThisTurn)
+  const noncombatDamagedSeatsThisTurn = sanitizeSeatIds(savedTurnState?.noncombatDamagedSeatsThisTurn)
+  const controlContinuityTurnNumber = Number.isSafeInteger(savedTurnState?.controlContinuityTurnNumber)
+    && savedTurnState.controlContinuityTurnNumber >= 0
+    ? savedTurnState.controlContinuityTurnNumber
+    : null
+  const cardsEnteredOrChangedControlThisTurn =
+    sanitizeStringCardIdList(savedTurnState?.cardsEnteredOrChangedControlThisTurn, 1000)
+  const cardsEnteredOrChangedControlSinceOwnTurnStartBySeatId =
+    sanitizeSeatCardIdLists(savedTurnState?.cardsEnteredOrChangedControlSinceOwnTurnStartBySeatId)
+  const attackCountsThisTurn = Number.isSafeInteger(savedTurnState?.attackCountsThisTurn?.turnNumber)
+    && savedTurnState.attackCountsThisTurn.turnNumber >= 0
+    && savedTurnState.attackCountsThisTurn.byCardId
+    && typeof savedTurnState.attackCountsThisTurn.byCardId === 'object'
+    && !Array.isArray(savedTurnState.attackCountsThisTurn.byCardId)
+    ? {
+      turnNumber: savedTurnState.attackCountsThisTurn.turnNumber,
+      byCardId: Object.fromEntries(
+        Object.entries(savedTurnState.attackCountsThisTurn.byCardId)
+          .filter(([cardId, count]) => typeof cardId === 'string' && cardId.length <= 64
+            && Number.isSafeInteger(count) && count > 0)
+          .slice(0, 1000)
+          .map(([cardId, count]) => [cardId, Math.min(1000, count)]),
+      ),
+    }
+    : null
+  const drawStepFirstDrawTurnNumber = Number.isSafeInteger(savedTurnState?.drawStepFirstDrawTurnNumber)
+    && savedTurnState.drawStepFirstDrawTurnNumber >= 0
+    ? savedTurnState.drawStepFirstDrawTurnNumber
+    : null
+  const lastCardDrawnThisTurnBySeatId = savedTurnState?.lastCardDrawnThisTurnBySeatId
+    && typeof savedTurnState.lastCardDrawnThisTurnBySeatId === 'object'
+    && !Array.isArray(savedTurnState.lastCardDrawnThisTurnBySeatId)
+    ? Object.fromEntries(Object.entries(savedTurnState.lastCardDrawnThisTurnBySeatId).flatMap(([seatId, rec]) =>
+      Number.isSafeInteger(Number(seatId))
+        && seats.some((seat) => seat.id === Number(seatId))
+        && typeof rec?.cardId === 'string' && rec.cardId.length <= 64
+        && Number.isSafeInteger(rec?.turnNumber) && rec.turnNumber >= 0
+        ? [[Number(seatId), { cardId: rec.cardId, turnNumber: rec.turnNumber }]]
+        : []))
+    : {}
+  const damageTrackingTurnNumber = Number.isSafeInteger(savedTurnState?.damageTrackingTurnNumber)
+    && savedTurnState.damageTrackingTurnNumber >= 0
+    ? savedTurnState.damageTrackingTurnNumber
+    : null
+  const damageSourceCardIdsBySeatThisTurn =
+    sanitizeSeatCardIdLists(savedTurnState?.damageSourceCardIdsBySeatThisTurn)
+  const damageSourceCardIdsByCardThisTurn = savedTurnState?.damageSourceCardIdsByCardThisTurn
+    && typeof savedTurnState.damageSourceCardIdsByCardThisTurn === 'object'
+    && !Array.isArray(savedTurnState.damageSourceCardIdsByCardThisTurn)
+    ? Object.fromEntries(Object.entries(savedTurnState.damageSourceCardIdsByCardThisTurn)
+      .filter(([targetId, list]) => typeof targetId === 'string' && targetId.length <= 64 && Array.isArray(list))
+      .slice(0, 1000)
+      .map(([targetId, list]) => [targetId, sanitizeStringCardIdList(list, 100)]))
+    : {}
+  const sourceDamageTrackingTurnNumber = Number.isSafeInteger(savedTurnState?.sourceDamageTrackingTurnNumber)
+    && savedTurnState.sourceDamageTrackingTurnNumber >= 0
+    ? savedTurnState.sourceDamageTrackingTurnNumber
+    : null
+  const damageDealtBySourceThisTurn = savedTurnState?.damageDealtBySourceThisTurn
+    && typeof savedTurnState.damageDealtBySourceThisTurn === 'object'
+    && !Array.isArray(savedTurnState.damageDealtBySourceThisTurn)
+    ? Object.fromEntries(Object.entries(savedTurnState.damageDealtBySourceThisTurn)
+      .filter(([cardId, amt]) => typeof cardId === 'string' && cardId.length <= 64
+        && Number.isSafeInteger(amt) && amt > 0)
+      .slice(0, 1000)
+      .map(([cardId, amt]) => [cardId, Math.min(1000000, amt)]))
+    : {}
+  const damageDealtBySourceToSeatThisTurn = savedTurnState?.damageDealtBySourceToSeatThisTurn
+    && typeof savedTurnState.damageDealtBySourceToSeatThisTurn === 'object'
+    && !Array.isArray(savedTurnState.damageDealtBySourceToSeatThisTurn)
+    ? Object.fromEntries(Object.entries(savedTurnState.damageDealtBySourceToSeatThisTurn)
+      .filter(([cardId, perSeat]) => typeof cardId === 'string' && cardId.length <= 64
+        && perSeat && typeof perSeat === 'object' && !Array.isArray(perSeat))
+      .slice(0, 1000)
+      .map(([cardId, perSeat]) => [cardId, sanitizeSeatSpellCounts(perSeat)]))
+    : {}
+  const graveyardAnyTrackingTurnNumber = Number.isSafeInteger(savedTurnState?.graveyardAnyTrackingTurnNumber)
+    && savedTurnState.graveyardAnyTrackingTurnNumber >= 0
+    ? savedTurnState.graveyardAnyTrackingTurnNumber
+    : null
+  const cardsPutIntoGraveyardThisTurn =
+    sanitizeStringCardIdList(savedTurnState?.cardsPutIntoGraveyardThisTurn, 1000)
+  const playedFromExileThisTurn = Number.isSafeInteger(savedTurnState?.playedFromExileThisTurn?.turnNumber)
+    && savedTurnState.playedFromExileThisTurn.turnNumber >= 0
+    && Array.isArray(savedTurnState.playedFromExileThisTurn.seatIds)
+    ? {
+      turnNumber: savedTurnState.playedFromExileThisTurn.turnNumber,
+      seatIds: sanitizeSeatIds(savedTurnState.playedFromExileThisTurn.seatIds),
+    }
+    : null
   const rulesEnabled = savedTurnState?.rulesEnabled === true
   const camouflageActiveThisTurn = savedTurnState?.camouflageActiveThisTurn === true
   const camouflageSubmittedDefenderSeatIds = camouflageActiveThisTurn
@@ -274,6 +449,7 @@ export function hydrateSavedTurnState(savedTurnState, seats) {
     : []
   const planechaseAndSubgameState = sanitizePlanechaseAndSubgameTurnState(savedTurnState, seats)
   const optionalEntryCounts = {
+    ...(turnHistory ? { turnHistory } : {}),
     ...(spellsCastThisTurn.length > 0 ? { spellsCastThisTurn } : {}),
     ...(Object.keys(noncreatureSpellCastCountsBySeatThisTurn).length > 0
       ? { noncreatureSpellCastCountsBySeatThisTurn }
@@ -289,9 +465,42 @@ export function hydrateSavedTurnState(savedTurnState, seats) {
     ...(Object.keys(cardLeftOwnGraveyardThisTurnBySeatId).length > 0 ? { cardLeftOwnGraveyardThisTurnBySeatId } : {}),
     ...(Object.keys(creatureCardIntoGraveyardTurnBySeatId).length > 0 ? { creatureCardIntoGraveyardTurnBySeatId } : {}),
     ...(Object.keys(descendedTurnBySeatId).length > 0 ? { descendedTurnBySeatId } : {}),
+    ...(Object.keys(lifeGainedBySeatThisTurn).length > 0 ? { lifeGainedBySeatThisTurn } : {}),
+    ...(Object.keys(lifeLostBySeatThisTurn).length > 0 ? { lifeLostBySeatThisTurn } : {}),
+    ...(Object.keys(lifeLostLastTurnBySeatId).length > 0 ? { lifeLostLastTurnBySeatId } : {}),
+    ...(Object.keys(lifeChangedBySeatThisTurn).length > 0 ? { lifeChangedBySeatThisTurn } : {}),
+    ...(Object.keys(tokensCreatedThisTurnBySeatId).length > 0 ? { tokensCreatedThisTurnBySeatId } : {}),
+    ...(Object.keys(permanentsSacrificedThisTurnBySeatId).length > 0 ? { permanentsSacrificedThisTurnBySeatId } : {}),
+    ...(Object.keys(artifactsSacrificedThisTurnBySeatId).length > 0 ? { artifactsSacrificedThisTurnBySeatId } : {}),
+    ...(Object.keys(surveilTurnNumberBySeatId).length > 0 ? { surveilTurnNumberBySeatId } : {}),
+    ...(Object.keys(turnsTakenBySeatId).length > 0 ? { turnsTakenBySeatId } : {}),
+    ...(Object.keys(diceRolledThisTurnBySeatId).length > 0 ? { diceRolledThisTurnBySeatId } : {}),
+    ...(Object.keys(energyPaidOrLostBySeatIdThisTurn).length > 0 ? { energyPaidOrLostBySeatIdThisTurn } : {}),
+    ...(noncombatDamagedSeatsThisTurn.length > 0 ? { noncombatDamagedSeatsThisTurn } : {}),
+    ...(controlContinuityTurnNumber !== null ? { controlContinuityTurnNumber } : {}),
+    ...(cardsEnteredOrChangedControlThisTurn.length > 0 ? { cardsEnteredOrChangedControlThisTurn } : {}),
+    ...(Object.keys(cardsEnteredOrChangedControlSinceOwnTurnStartBySeatId).length > 0
+      ? { cardsEnteredOrChangedControlSinceOwnTurnStartBySeatId }
+      : {}),
+    ...(attackCountsThisTurn ? { attackCountsThisTurn } : {}),
+    ...(drawStepFirstDrawTurnNumber !== null ? { drawStepFirstDrawTurnNumber } : {}),
+    ...(Object.keys(lastCardDrawnThisTurnBySeatId).length > 0 ? { lastCardDrawnThisTurnBySeatId } : {}),
+    ...(damageTrackingTurnNumber !== null ? { damageTrackingTurnNumber } : {}),
+    ...(Object.keys(damageSourceCardIdsBySeatThisTurn).length > 0 ? { damageSourceCardIdsBySeatThisTurn } : {}),
+    ...(Object.keys(damageSourceCardIdsByCardThisTurn).length > 0 ? { damageSourceCardIdsByCardThisTurn } : {}),
+    ...(sourceDamageTrackingTurnNumber !== null ? { sourceDamageTrackingTurnNumber } : {}),
+    ...(Object.keys(damageDealtBySourceThisTurn).length > 0 ? { damageDealtBySourceThisTurn } : {}),
+    ...(Object.keys(damageDealtBySourceToSeatThisTurn).length > 0 ? { damageDealtBySourceToSeatThisTurn } : {}),
+    ...(graveyardAnyTrackingTurnNumber !== null ? { graveyardAnyTrackingTurnNumber } : {}),
+    ...(cardsPutIntoGraveyardThisTurn.length > 0 ? { cardsPutIntoGraveyardThisTurn } : {}),
+    ...(playedFromExileThisTurn ? { playedFromExileThisTurn } : {}),
     ...(blockedCardIdsThisTurn.length > 0 ? { blockedCardIdsThisTurn } : {}),
     ...(combatPhaseNumber > 0 ? { combatPhaseNumber } : {}),
     ...(additionalCombatPhasesPending > 0 ? { additionalCombatPhasesPending } : {}),
+    ...(additionalMainPhasesPending > 0 ? { additionalMainPhasesPending } : {}),
+    ...(additionalCombatAfterPostcombat ? { additionalCombatAfterPostcombat: true } : {}),
+    ...(additionalCombatReturnToMain ? { additionalCombatReturnToMain: true } : {}),
+    ...(isExtraTurn ? { isExtraTurn: true } : {}),
     ...(nonlandPermanentLeftBattlefieldThisTurn ? { nonlandPermanentLeftBattlefieldThisTurn: true } : {}),
     ...(spellWarpedThisTurn ? { spellWarpedThisTurn: true } : {}),
   }

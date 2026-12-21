@@ -140,8 +140,11 @@ const CARD_NAMES = [
   'Sword Coast Serpent // Capsizing Wave',
   'Hellraiser Goblin',
   "Shinen of Life's Roar",
-  // Wave 8 monarchSeatId + indirect-attachment Phasing persistence round-trip
+  // Wave 8 monarchSeatId + indirect-attachment Phasing + turnHistory (Bontu) & Plague of Vermin 4P bidding regressions
   'Bonesplitter',
+  'Bontu the Glorified',
+  'Murder',
+  'Plague of Vermin',
 ]
 
 let cards: Map<string, any>
@@ -1723,5 +1726,115 @@ describe('Complex boardstate interactions (#3)', () => {
     expect(game.find('phased-bear')).toBeDefined()
     expect(game.find('phased-axe')?.attachedToCardId).toBe('phased-bear')
     expect(game.view('phased-bear').power).toBe(6)
+  })
+
+  it('22. Wave 8 Colab Run #1 regressions: turnHistory & CR 302.6 control-continuity persistence (Bontu the Glorified E1:seed-8757) and Plague of Vermin 4P multi-round bidding convergence (seed=8824)', () => {
+    // (a) Bontu the Glorified ("can't attack or block unless a creature died under your control this turn")
+    // evaluates `{ thisTurn: { event: 'putIntoGraveyardFromBattlefield', players: 'you', where: { types: ['Creature'] } } }`
+    // from `turnState.turnHistory`, which must survive mid-turn table save/load (`hydrateSavedTurnState`).
+    const bontuGame = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          battlefield: [
+            { name: 'Bontu the Glorified', id: 'bontu' },
+            { name: 'Grizzly Bears', id: 'fodder-bear' },
+            { name: 'Swamp', id: 'sw1' },
+            { name: 'Swamp', id: 'sw2' },
+            { name: 'Swamp', id: 'sw3' },
+          ],
+          hand: [{ name: 'Murder', id: 'murder-1' }],
+        },
+        {
+          id: 2,
+          battlefield: [{ name: 'Swamp', id: 'sw-opp' }],
+        },
+      ],
+      turnState: {
+        turnNumber: 3,
+        step: 'precombatMain',
+        activeSeatId: 1,
+        prioritySeatId: 1,
+        attackers: [],
+        blockers: [],
+      },
+    })
+
+    // Before a creature dies under Seat 1's control this turn, Bontu has "Can't block":
+    expect(bontuGame.view('bontu').keywords).toContain("Can't block")
+
+    // Destroy Seat 1's own Grizzly Bears with Murder -> records putIntoGraveyardFromBattlefield in turnHistory:
+    expect(bontuGame.castFromHand(1, 'murder-1', { targetCardId: 'fodder-bear' }).ok).toBe(true)
+    bontuGame.resolve()
+    bontuGame.sba()
+    expect(bontuGame.view('bontu').keywords).not.toContain("Can't block")
+
+    // Also record a freshly entered creature in `cardsEnteredOrChangedControlThisTurn` to verify CR 302.6 survives save/load:
+    bontuGame.state.controlContinuityTurnNumber = 3
+    bontuGame.state.cardsEnteredOrChangedControlThisTurn = ['fresh-summoned-id']
+
+    const savedPayload = JSON.parse(JSON.stringify({
+      seats: serializeSeatsForSave(bontuGame.seats),
+      turnState: bontuGame.state,
+    }))
+    const loadedSeats = hydrateSavedSeats(savedPayload.seats, [createDefaultSeat(1), createDefaultSeat(2)])
+    const loadedTurnState = hydrateSavedTurnState(savedPayload.turnState, loadedSeats)
+    refreshBattlefieldRuleEffects(loadedSeats, loadedTurnState)
+
+    expect(loadedTurnState.turnHistory?.turnNumber).toBe(3)
+    expect(loadedTurnState.cardsEnteredOrChangedControlThisTurn).toEqual(['fresh-summoned-id'])
+    const loadedBontu = loadedSeats[0].battlefieldCards.find((c: any) => c.id === 'bontu')
+    const loadedChars = deriveCardCharacteristics(loadedBontu, loadedTurnState.continuousEffects ?? [], loadedSeats, loadedTurnState)
+    expect(loadedChars.keywords).not.toContain("Can't block")
+
+    // And Bontu can declare as an attacker in combat on the hydrated turnState:
+    loadedTurnState.step = 'declareAttackers'
+    loadedTurnState.attackers = []
+    loadedTurnState.blockers = []
+    expect(declareAttacker(loadedSeats, loadedTurnState, 1, 'bontu', 2).ok).toBe(true)
+
+    // (b) Plague of Vermin 4P multi-round life-bidding loop (seed=8824):
+    const povGame = createBoardstate(cards, {
+      seats: [
+        { id: 1, life: 40, hand: [{ name: 'Plague of Vermin', id: 'pov' }] },
+        { id: 2, life: 40 },
+        { id: 3, life: 40 },
+        { id: 4, life: 40 },
+      ],
+      turnState: {
+        turnNumber: 5,
+        step: 'precombatMain',
+        activeSeatId: 1,
+        prioritySeatId: 1,
+      },
+    })
+    expect(povGame.castFromHand(1, 'pov').ok).toBe(true)
+    povGame.resolve()
+
+    // Round 1: Seat 1 pays 3, Seat 2 pays 2, Seat 3 pays 0, Seat 4 pays 1
+    // Round 2: Seat 1 pays 1, Seat 2 pays 0, Seat 3 pays 2, Seat 4 pays 0
+    // Round 3: All 4 seats pay 0 -> loop terminates and creates 4, 2, 2, 1 Rat tokens!
+    const bids = [3, 2, 0, 1, 1, 0, 2, 0, 0, 0, 0, 0]
+    for (const bid of bids) {
+      const ch = povGame.state.pendingKeywordChoice
+      expect(ch).toBeTruthy()
+      const ans = resolvePendingKeywordChoice(
+        povGame.seats,
+        povGame.state,
+        ch.chooserSeatId,
+        { value: bid, number: bid },
+        getBattlefieldTriggeredAbilities,
+      )
+      expect(ans.ok).toBe(true)
+    }
+    expect(povGame.state.pendingKeywordChoice).toBeNull()
+    expect(povGame.seat(1).lifeTotal).toBe(36)
+    expect(povGame.seat(2).lifeTotal).toBe(38)
+    expect(povGame.seat(3).lifeTotal).toBe(38)
+    expect(povGame.seat(4).lifeTotal).toBe(39)
+    expect(povGame.seat(1).battlefieldCards.filter((c: any) => c.name === 'Rat')).toHaveLength(4)
+    expect(povGame.seat(2).battlefieldCards.filter((c: any) => c.name === 'Rat')).toHaveLength(2)
+    expect(povGame.seat(3).battlefieldCards.filter((c: any) => c.name === 'Rat')).toHaveLength(2)
+    expect(povGame.seat(4).battlefieldCards.filter((c: any) => c.name === 'Rat')).toHaveLength(1)
   })
 })

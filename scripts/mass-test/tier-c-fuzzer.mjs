@@ -249,7 +249,7 @@ function tryFulfillMustCastOffer(game, ch, decision, rng) {
   return false
 }
 
-export function settlePendingWithRng(game, rng, maxGuard = 60) {
+export function settlePendingWithRng(game, rng, maxGuard = 240) {
   let guard = 0
   while (
     guard < maxGuard
@@ -259,6 +259,7 @@ export function settlePendingWithRng(game, rng, maxGuard = 60) {
         s.pendingLandcycling || s.pendingInspection || s.pendingDiscover || s.pendingCascade || s.pendingMadness))
   ) {
     guard += 1
+    const converging = guard > 16
     if (game.state.pendingWardPayment) {
       const payerId = game.state.pendingWardPayment.payerSeatId ?? 1
       const payRes = resolveWardPayment(game.seats, game.state, payerId, rng.next() < 0.5)
@@ -342,7 +343,7 @@ export function settlePendingWithRng(game, rng, maxGuard = 60) {
       candidates = [{ values: vals }, ...(vals.length === 1 ? [{ value: vals[0] }] : [])]
     } else if (decision.type === 'payCost') {
       const firstWay = decision.ways?.[0]?.value ?? 'pay'
-      candidates = rng.next() < 0.5
+      candidates = converging || rng.next() < 0.5
         ? [{ value: 'decline' }, { value: firstWay }]
         : [{ value: firstWay }, { value: 'decline' }]
     } else if (decision.type === 'castOffer') {
@@ -353,40 +354,46 @@ export function settlePendingWithRng(game, rng, maxGuard = 60) {
       candidates = [{ values: vals, cardIds: vals }]
     } else if (decision.type === 'chooseObjects') {
       const picked = buildChooseObjectsSelection(decision, options, rng)
-      candidates = [
-        { values: picked, cardIds: picked },
-        ...(Number(decision.min ?? 0) === 0 ? [{ values: [], cardIds: [] }, { value: 'decline' }] : []),
-      ]
+      const emptyOpts = Number(decision.min ?? 0) === 0 ? [{ values: [], cardIds: [] }, { value: 'decline' }] : []
+      candidates = converging && emptyOpts.length > 0
+        ? [...emptyOpts, { values: picked, cardIds: picked }]
+        : [{ values: picked, cardIds: picked }, ...emptyOpts]
     } else if (decision.type === 'choosePlayer' || ch.kind === 'player') {
       const pickedOpt = options.length > 0 ? rng.pick(options) : null
       const raw = pickedOpt?.seatId ?? pickedOpt?.value ?? pickedOpt?.id
       const parsed = Number(String(raw ?? '').replace(/\D+/g, ''))
       const seatPick = Number.isSafeInteger(parsed) && parsed > 0 ? parsed : ch.chooserSeatId
       const optVal = pickedOpt?.value ?? pickedOpt?.id ?? String(seatPick)
-      candidates = [
-        { seatId: seatPick, value: optVal },
-        { seatId: seatPick, value: String(seatPick) },
-        ...(decision.optional ? [{ value: 'decline' }] : []),
-      ]
+      const declineOpts = decision.optional ? [{ value: 'decline' }] : []
+      candidates = converging && declineOpts.length > 0
+        ? [...declineOpts, { seatId: seatPick, value: optVal }, { seatId: seatPick, value: String(seatPick) }]
+        : [{ seatId: seatPick, value: optVal }, { seatId: seatPick, value: String(seatPick) }, ...declineOpts]
     } else if (decision.type === 'chooseNumber') {
       const min = Number.isFinite(Number(decision.min)) ? Number(decision.min) : 0
       const max = Number.isFinite(Number(decision.max)) ? Math.min(Number(decision.max), min + 3) : min + 1
-      const num = min + Math.floor(rng.next() * Math.max(1, max - min + 1))
+      const num = converging ? min : min + Math.floor(rng.next() * Math.max(1, max - min + 1))
       candidates = [{ value: num, number: num }, { value: min, number: min }]
     } else if (decision.type === 'yesNo') {
-      candidates = rng.next() < 0.5
-        ? [{ value: 'yes' }, { value: 'no' }]
-        : [{ value: 'no' }, { value: 'yes' }]
+      candidates = converging || rng.next() >= 0.5
+        ? [{ value: 'no' }, { value: 'yes' }]
+        : [{ value: 'yes' }, { value: 'no' }]
     } else {
       const pickedOpt = options.length > 0 ? rng.pick(options) : null
       const val = pickedOpt?.value ?? pickedOpt?.id
-      candidates = [
-        ...(val !== undefined ? [{ value: val }] : []),
-        ...(options[0]?.value !== undefined ? [{ value: options[0].value }] : []),
-        { pay: false, accept: false, value: 'no' },
-        { pay: true, accept: true, value: 'yes' },
-        { value: 'decline' },
-      ]
+      const declineFirst = [{ pay: false, accept: false, value: 'no' }, { value: 'decline' }]
+      candidates = converging
+        ? [
+          ...declineFirst,
+          ...(val !== undefined ? [{ value: val }] : []),
+          ...(options[0]?.value !== undefined ? [{ value: options[0].value }] : []),
+          { pay: true, accept: true, value: 'yes' },
+        ]
+        : [
+          ...(val !== undefined ? [{ value: val }] : []),
+          ...(options[0]?.value !== undefined ? [{ value: options[0].value }] : []),
+          ...declineFirst,
+          { pay: true, accept: true, value: 'yes' },
+        ]
     }
 
     let resolvedChoice = false
