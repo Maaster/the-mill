@@ -660,8 +660,10 @@ export const PROCEDURE_CLONE_AND_CAST_MARKS = {
   // controller) becomes crewed by data.crewCardIds.
   vehicleCrewed: (ctx, step) => {
     const vehicle = findBattlefieldCard(ctx.seats, step.card)
-    if (vehicle?.seat.id !== ctx.stackObject.controllerSeatId || !/\bArtifact\b/i.test(vehicle.card.type_line ?? '')
-      || !/\bVehicle\b/i.test(vehicle.card.type_line ?? '')) return undefined
+    if (!vehicle || vehicle.seat.id !== ctx.stackObject.controllerSeatId) return undefined
+    const vChars = deriveCardCharacteristics(vehicle.card, ctx.turnState.continuousEffects ?? [], ctx.seats, ctx.turnState)
+    const vTypeLine = vChars?.typeLine ?? vehicle.card.type_line ?? ''
+    if (!/\bArtifact\b/i.test(vTypeLine) || !/\bVehicle\b/i.test(vTypeLine)) return undefined
     const crewCardIds = Array.isArray(step.data?.crewCardIds) ? step.data.crewCardIds : []
     const firstCrewThisTurn = vehicle.card.isCrewedThisTurn !== true
     vehicle.card.isCrewedThisTurn = true

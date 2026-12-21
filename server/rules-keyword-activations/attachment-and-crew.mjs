@@ -514,9 +514,15 @@ function activateFortify(ctx) {
 
 function activateCrewOrSaddle(ctx) {
   const { seats, turnState, actorSeatId, card, source, keywordAbilities, abilityName, crewCardIds, costCardIds } = ctx
+  const sourceChars = card ? deriveCardCharacteristics(card, turnState.continuousEffects ?? [], seats, turnState) : null
   let ability = keywordAbilities?.[abilityName]
   if (abilityName === 'crew' && source) {
-    const grantedCrews = getGrantedCrewValues(seats, turnState, actorSeatId, card, getCardRuleDefinition)
+    const grantedCrews = [
+      ...getGrantedCrewValues(seats, turnState, actorSeatId, card, getCardRuleDefinition),
+      ...(Number.isSafeInteger(sourceChars?.grantedKeywordValues?.Crew) && sourceChars.grantedKeywordValues.Crew >= 1
+        ? [sourceChars.grantedKeywordValues.Crew]
+        : []),
+    ]
     if (grantedCrews.length > 0) {
       const bestGranted = Math.min(...grantedCrews)
       if (!ability || bestGranted < ability.amount) {
@@ -525,7 +531,12 @@ function activateCrewOrSaddle(ctx) {
     }
   }
   if (abilityName === 'saddle' && source) {
-    const grantedSaddles = getGrantedSaddleValues(seats, turnState, actorSeatId, card, getCardRuleDefinition)
+    const grantedSaddles = [
+      ...getGrantedSaddleValues(seats, turnState, actorSeatId, card, getCardRuleDefinition),
+      ...(Number.isSafeInteger(sourceChars?.grantedKeywordValues?.Saddle) && sourceChars.grantedKeywordValues.Saddle >= 1
+        ? [sourceChars.grantedKeywordValues.Saddle]
+        : []),
+    ]
     if (grantedSaddles.length > 0) {
       const bestGranted = Math.min(...grantedSaddles)
       if (!ability || bestGranted < ability.amount) {
@@ -546,7 +557,8 @@ function activateCrewOrSaddle(ctx) {
   }
   const extraErr = rejectUnexpectedTargetAndX(ctx, ability)
   if (extraErr) return extraErr
-  if (abilityName === 'crew' && (!/\bArtifact\b/i.test(card.type_line ?? '') || !/\bVehicle\b/i.test(card.type_line ?? ''))) {
+  const effectiveTypeLine = sourceChars?.typeLine ?? card.type_line ?? ''
+  if (abilityName === 'crew' && (!/\bArtifact\b/i.test(effectiveTypeLine) || !/\bVehicle\b/i.test(effectiveTypeLine))) {
     return { ok: false, error: 'Crew can only be activated by a Vehicle.' }
   }
   if (abilityName === 'crew' && ability.loyaltyAlternative !== true && Array.isArray(costCardIds) && costCardIds.length > 0) {

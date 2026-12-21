@@ -140,11 +140,13 @@ const CARD_NAMES = [
   'Sword Coast Serpent // Capsizing Wave',
   'Hellraiser Goblin',
   "Shinen of Life's Roar",
-  // Wave 8 monarchSeatId + indirect-attachment Phasing + turnHistory (Bontu) & Plague of Vermin 4P bidding regressions
+  // Wave 8 monarchSeatId + indirect-attachment Phasing + turnHistory (Bontu), Plague of Vermin 4P bidding, Unidentified Hovership & New New York / Synthesizer Labship regressions
   'Bonesplitter',
   'Bontu the Glorified',
   'Murder',
   'Plague of Vermin',
+  'Unidentified Hovership',
+  'Synthesizer Labship',
 ]
 
 let cards: Map<string, any>
@@ -1836,5 +1838,152 @@ describe('Complex boardstate interactions (#3)', () => {
     expect(povGame.seat(2).battlefieldCards.filter((c: any) => c.name === 'Rat')).toHaveLength(2)
     expect(povGame.seat(3).battlefieldCards.filter((c: any) => c.name === 'Rat')).toHaveLength(2)
     expect(povGame.seat(4).battlefieldCards.filter((c: any) => c.name === 'Rat')).toHaveLength(1)
+  })
+
+  it('23. Wave 8 Colab Run #2 regressions: Unidentified Hovership empty-exile LTB (C:seed-10263) and Planechase New New York / Synthesizer Labship nonland combat animation & Layer-4/6 Crew (D3:seed-8777)', () => {
+    // (a) Unidentified Hovership leaving the battlefield when no card was exiled with it must resolve cleanly as a no-op (CR 607.2a),
+    // and when a creature WAS exiled with it, that card's owner manifests dread.
+    const hoverGame = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          battlefield: [{ name: 'Unidentified Hovership', id: 'hover-empty' }],
+          hand: [
+            { name: 'Naturalize', id: 'nat-1' },
+            { name: 'Unidentified Hovership', id: 'hover-2' },
+            { name: 'Naturalize', id: 'nat-2' },
+          ],
+        },
+        {
+          id: 2,
+          battlefield: [{ name: 'Grizzly Bears', id: 'opp-bear' }],
+        },
+      ],
+      turnState: {
+        turnNumber: 3,
+        step: 'precombatMain',
+        activeSeatId: 1,
+        prioritySeatId: 1,
+      },
+    })
+    expect(hoverGame.castFromHand(1, 'nat-1', { targetCardId: 'hover-empty' }).ok).toBe(true)
+    hoverGame.resolve() // destroys hover-empty -> queues LTB trigger
+    hoverGame.sba()
+    expect(hoverGame.state.stack.length).toBe(1)
+    hoverGame.resolve() // LTB trigger with no linkedExile resolves cleanly without error!
+    expect(hoverGame.state.stack.length).toBe(0)
+
+    // Now cast hover-2, exile opp-bear on ETB, then destroy hover-2 -> Seat 2 manifests dread!
+    const seat2DeckBefore = hoverGame.seat(2).mainDeck.length
+    expect(hoverGame.castFromHand(1, 'hover-2').ok).toBe(true)
+    hoverGame.resolve() // hover-2 enters -> ETB optional target prompt
+    if (hoverGame.state.pendingKeywordChoice) {
+      const ch = hoverGame.state.pendingKeywordChoice
+      expect(
+        resolvePendingKeywordChoice(
+          hoverGame.seats,
+          hoverGame.state,
+          ch.chooserSeatId,
+          { value: 'opp-bear', values: ['opp-bear'], cardIds: ['opp-bear'] },
+          getBattlefieldTriggeredAbilities,
+        ).ok,
+      ).toBe(true)
+    }
+    while (hoverGame.state.stack.length > 0) hoverGame.resolve()
+    expect(hoverGame.seat(2).exileCards.some((c: any) => c.id === 'opp-bear')).toBe(true)
+
+    expect(hoverGame.castFromHand(1, 'nat-2', { targetCardId: 'hover-2' }).ok).toBe(true)
+    hoverGame.resolve() // destroys hover-2 -> queues LTB trigger
+    hoverGame.resolve() // opens Seat 2 manifest dread choice across top 2 cards
+    const dreadChoice = hoverGame.state.pendingKeywordChoice
+    expect(dreadChoice?.chooserSeatId).toBe(2)
+    const pickedId = dreadChoice.decision.options[0].value ?? dreadChoice.decision.options[0].id
+    expect(
+      resolvePendingKeywordChoice(
+        hoverGame.seats,
+        hoverGame.state,
+        2,
+        { values: [pickedId], cardIds: [pickedId] },
+        getBattlefieldTriggeredAbilities,
+      ).ok,
+    ).toBe(true)
+    expect(hoverGame.seat(2).mainDeck.length).toBe(seat2DeckBefore - 2)
+    expect(hoverGame.seat(2).graveyardCards.length).toBe(1)
+    expect(hoverGame.seat(2).battlefieldCards.some((c: any) => c.isManifestedFaceDown || c.faceDown)).toBe(true)
+
+    // (b) Planechase New New York + Synthesizer Labship (2+ charge counters) at beginningOfCombat (D3:seed-8777):
+    const nnyGame = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          battlefield: [
+            { name: 'Bonesplitter', id: 'axe-nny' },
+            { name: 'Grizzly Bears', id: 'pilot-bear' },
+            { name: 'Synthesizer Labship', id: 'labship', counters: { charge: 2 } },
+          ],
+        },
+        { id: 2 },
+      ],
+      turnState: {
+        turnNumber: 4,
+        step: 'precombatMain',
+        activeSeatId: 1,
+        prioritySeatId: 1,
+        planechaseEnabled: true,
+        planarControllerSeatId: 1,
+        activePlanes: [
+          {
+            id: 'plane-nny',
+            name: 'New New York',
+            type_line: 'Plane — Earth',
+            oracle_text:
+              'At the beginning of combat on your turn, until end of turn, noncreature artifacts you control become 3/3 Vehicles in addition to their other types and gain flying, haste, and crew 1.\nWhenever chaos ensues, create a Treasure token and a 2/2 white Alien creature token.',
+          },
+        ],
+      },
+    })
+    // Advance precombatMain -> beginningOfCombat: queues New New York + Synthesizer Labship triggers
+    nnyGame.advance('precombatMain', 1)
+    expect(nnyGame.state.step).toBe('beginningOfCombat')
+    while (nnyGame.state.pendingKeywordChoice || nnyGame.state.stack.length > 0) {
+      if (nnyGame.state.pendingKeywordChoice) {
+        const ch = nnyGame.state.pendingKeywordChoice
+        expect(
+          resolvePendingKeywordChoice(
+            nnyGame.seats,
+            nnyGame.state,
+            ch.chooserSeatId,
+            { value: 'axe-nny', values: ['axe-nny'], cardIds: ['axe-nny'] },
+            getBattlefieldTriggeredAbilities,
+          ).ok,
+        ).toBe(true)
+        continue
+      }
+      const p1 = nnyGame.pass(1)
+      expect(p1.ok).not.toBe(false)
+      if (nnyGame.state.stack.length > 0 && !nnyGame.state.pendingKeywordChoice) {
+        const p2 = nnyGame.pass(2)
+        expect(p2.ok).not.toBe(false)
+      }
+    }
+    // Labship itself (not targeted by Labship) became a 3/3 Artifact — Spacecraft Vehicle with Flying, Haste & Crew 1 via New New York,
+    // and can now activate Crew 1 using pilot-bear!
+    const labCharsBeforeCrew = nnyGame.view('labship')
+    expect(labCharsBeforeCrew.typeLine).toContain('Vehicle')
+    expect(labCharsBeforeCrew.power).toBe(3)
+    expect(labCharsBeforeCrew.toughness).toBe(3)
+    const crewRes = activateKeywordAbility(
+      nnyGame.seats,
+      nnyGame.state,
+      1,
+      'labship',
+      'crew',
+      undefined,
+      getBattlefieldTriggeredAbilities,
+      ['pilot-bear'],
+    )
+    expect(crewRes.ok).toBe(true)
+    nnyGame.resolve()
+    expect(nnyGame.view('labship').typeLine).toContain('Creature')
   })
 })
