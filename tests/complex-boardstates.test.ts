@@ -134,9 +134,11 @@ const CARD_NAMES = [
   'Encroaching Mycosynth',
   'Deadly Wanderings',
   'Goblin Skycutter',
-  // Wave 7 Colab Run #1 regressions (Chaos Dragon CR 508.1d Symbol combat probe; Sword Coast Serpent spellsCastThisTurn mid-turn persistence)
+  // Wave 7 Colab Run #1 & #2 regressions (Chaos Dragon CR 508.1d Symbol combat probe; Sword Coast Serpent spellsCastThisTurn mid-turn persistence; Shinen of Life's Roar Lure + Hellraiser Goblin cached probe)
   'Chaos Dragon',
   'Sword Coast Serpent // Capsizing Wave',
+  'Hellraiser Goblin',
+  "Shinen of Life's Roar",
 ]
 
 let cards: Map<string, any>
@@ -1611,5 +1613,56 @@ describe('Complex boardstate interactions (#3)', () => {
       loadedTurnState,
     )
     expect(restoredDerived.keywords).toContain("Can't be blocked")
+
+    // (c) Hellraiser Goblin + Shinen of Life's Roar ("All creatures able to block Shinen of Life's Roar do so", CR 509.1c):
+    // If a defending creature blocks Hellraiser Goblin instead of Shinen of Life's Roar, passPriority rejects finalizing
+    // blockers with blockerCorrectionRequired; once reassigned to Shinen of Life's Roar, blockers finalize cleanly and fast.
+    const lureGame = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          battlefield: [
+            { name: 'Hellraiser Goblin', id: 'hellraiser' },
+            { name: "Shinen of Life's Roar", id: 'shinen' },
+          ],
+        },
+        {
+          id: 2,
+          battlefield: [
+            { name: 'Grizzly Bears', id: 'bear-1' },
+            { name: 'Hill Giant', id: 'giant-2' },
+          ],
+        },
+      ],
+      turnState: {
+        turnNumber: 5,
+        step: 'declareAttackers',
+        activeSeatId: 1,
+        prioritySeatId: 1,
+        attackers: [],
+        blockers: [],
+      },
+    })
+    expect(declareAttacker(lureGame.seats, lureGame.state, 1, 'hellraiser', 2).ok).toBe(true)
+    expect(declareAttacker(lureGame.seats, lureGame.state, 1, 'shinen', 2).ok).toBe(true)
+    lureGame.advance('declareAttackers', 1)
+    expect(lureGame.state.step).toBe('declareBlockers')
+
+    // Assigning bear-1 to Hellraiser Goblin while leaving Shinen unblocked violates CR 509.1c:
+    expect(declareBlocker(lureGame.seats, lureGame.state, 2, 'bear-1', 'hellraiser').ok).toBe(true)
+    lureGame.pass(1)
+    const pass2Invalid = lureGame.pass(2)
+    expect(pass2Invalid.blockerCorrectionRequired).toBe(true)
+    expect(pass2Invalid.warning).toMatch(/Shinen of Life's Roar/)
+    expect(lureGame.state.step).toBe('declareBlockers')
+    expect(lureGame.state.blockerCorrectionRequired).toBe(true)
+
+    // Reassigning both eligible Seat 2 creatures to Shinen of Life's Roar satisfies CR 509.1c and advances to combatDamage:
+    lureGame.state.blockers = []
+    lureGame.state.blockerCorrectionRequired = false
+    expect(declareBlocker(lureGame.seats, lureGame.state, 2, 'bear-1', 'shinen').ok).toBe(true)
+    expect(declareBlocker(lureGame.seats, lureGame.state, 2, 'giant-2', 'shinen').ok).toBe(true)
+    lureGame.advance('declareBlockers', 2)
+    expect(lureGame.state.step).toBe('combatDamage')
   })
 })

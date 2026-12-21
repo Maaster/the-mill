@@ -757,6 +757,8 @@ export function runChaosSeed(catalog, seed, maxActions = 80, options = {}) {
   settlePendingWithRng(game, rng)
   assertBoardInvariants(game, `seed-${seed}:init`)
 
+  const blockerSolveAttemptsByCombat = new Map()
+
   for (let stepIdx = 0; stepIdx < maxActions; stepIdx += 1) {
     if (options.onStep) options.onStep(stepIdx, game)
     if (game.state.gameOver) break
@@ -885,6 +887,12 @@ export function runChaosSeed(catalog, seed, maxActions = 80, options = {}) {
       && ((game.state.blockers?.length ?? 0) === 0 || game.state.blockerCorrectionRequired)
       && (game.state.attackers?.length ?? 0) > 0
     ) {
+      const combatKey = `${game.state.turnNumber}:${game.state.combatPhaseNumber ?? 0}`
+      const solveAttempts = (blockerSolveAttemptsByCombat.get(combatKey) ?? 0) + 1
+      blockerSolveAttemptsByCombat.set(combatKey, solveAttempts)
+      if (solveAttempts > 2) {
+        break
+      }
       if (game.state.blockerCorrectionRequired) {
         game.state.blockers = []
         game.state.blockerCorrectionRequired = false
@@ -908,51 +916,65 @@ export function runChaosSeed(catalog, seed, maxActions = 80, options = {}) {
       // 3. Probe advanceCombatStep to satisfy Lure / "must block if able" / Menace restrictions!
       const blkProbe1 = advanceCombatStep(game.seats, cloneTurnStatePreservingSymbols(game.state), getBattlefieldTriggeredAbilities)
       if (!blkProbe1.ok) {
-        // Try assigning every eligible defender creature to block incoming attackers
-        for (const atk of game.state.attackers) {
-          const defSeat = game.seat(atk.defenderSeatId)
-          if (!defSeat) continue
-          for (const blk of defSeat.battlefieldCards) {
-            declareBlocker(game.seats, game.state, defSeat.id, blk.id, atk.cardId)
+        // Reset and greedily satisfy exact blocker-to-attacker requirements first (Lure / "must block <attacker>" / "must be blocked")
+        game.state.blockers = []
+        for (const req of game.state.provokeBlockRequirements ?? []) {
+          if (req?.defendingSeatId && req?.blockerCardId && req?.attackerCardId) {
+            declareBlocker(game.seats, game.state, req.defendingSeatId, req.blockerCardId, req.attackerCardId)
           }
         }
-        const blkProbe2 = advanceCombatStep(game.seats, cloneTurnStatePreservingSymbols(game.state), getBattlefieldTriggeredAbilities)
-        if (!blkProbe2.ok) {
-          // Reset and greedily add only blockers required by "must block" errors (leaves Menace unblocked unless 2+ must block)
-          game.state.blockers = []
-          for (const req of game.state.provokeBlockRequirements ?? []) {
-            if (req?.defendingSeatId && req?.blockerCardId && req?.attackerCardId) {
-              declareBlocker(game.seats, game.state, req.defendingSeatId, req.blockerCardId, req.attackerCardId)
-            }
+        const allBfById = new Map(game.seats.flatMap((st) => st.battlefieldCards.map((c) => [c.id, c])))
+        for (let attempt = 0; attempt < 28; attempt += 1) {
+          const p = advanceCombatStep(game.seats, cloneTurnStatePreservingSymbols(game.state), getBattlefieldTriggeredAbilities)
+          if (p.ok) break
+          const errText = String(p.error ?? '')
+          if (/menace|can't block alone|cannot be blocked unless/i.test(errText)) {
+            // If Menace is underblocked ("must be blocked by two or more" vs illegal single block), try adding a second blocker first; otherwise clear non-provoked singletons
+            const provokedPairs = new Set(
+              (game.state.provokeBlockRequirements ?? []).map((r) => `${r.blockerCardId}:${r.attackerCardId}`),
+            )
+            game.state.blockers = (game.state.blockers ?? []).filter((b) => provokedPairs.has(`${b.cardId}:${b.attackerId}`))
+            break
           }
-          for (let attempt = 0; attempt < 24; attempt += 1) {
-            const p = advanceCombatStep(game.seats, cloneTurnStatePreservingSymbols(game.state), getBattlefieldTriggeredAbilities)
-            if (p.ok) break
-            const errText = String(p.error ?? '')
-            if (/menace|two or more|cannot be blocked unless/i.test(errText)) {
-              // Remove underblocked non-provoked assignments
-              const provokedPairs = new Set(
-                (game.state.provokeBlockRequirements ?? []).map((r) => `${r.blockerCardId}:${r.attackerCardId}`),
-              )
-              game.state.blockers = (game.state.blockers ?? []).filter((b) => provokedPairs.has(`${b.cardId}:${b.attackerId}`))
-              break
-            }
-            let matched = false
-            for (const atk of game.state.attackers) {
-              const defSeat = game.seat(atk.defenderSeatId)
-              if (!defSeat) continue
-              const mustBlk = defSeat.battlefieldCards.find(
-                (c) =>
-                  !game.state.blockers?.some((b) => b.cardId === c.id && b.attackerId === atk.cardId)
-                  && errText.includes(c.name),
-              )
-              if (mustBlk && declareBlocker(game.seats, game.state, defSeat.id, mustBlk.id, atk.cardId)?.ok) {
+          const namedAttacks = (game.state.attackers ?? []).filter((atk) => {
+            const atkCard = allBfById.get(atk.cardId)
+            return atkCard && errText.includes(atkCard.name)
+          })
+          const candidateAttacks = namedAttacks.length > 0 ? namedAttacks : (game.state.attackers ?? [])
+          let matched = false
+          for (const atk of candidateAttacks) {
+            const defSeat = game.seat(atk.defenderSeatId)
+            if (!defSeat) continue
+            const unassignedOnDefender = defSeat.battlefieldCards.filter(
+              (c) => !game.state.blockers?.some((b) => b.cardId === c.id && b.attackerId === atk.cardId),
+            )
+            const namedBlockers = unassignedOnDefender.filter((c) => errText.includes(c.name))
+            const candidateBlockers = namedBlockers.length > 0
+              ? namedBlockers
+              : (namedAttacks.length > 0 ? unassignedOnDefender : [])
+            for (const blk of candidateBlockers) {
+              if (declareBlocker(game.seats, game.state, defSeat.id, blk.id, atk.cardId)?.ok) {
                 matched = true
                 break
               }
             }
-            if (!matched) break
+            if (matched) break
           }
+          if (!matched) {
+            // Fallback: try assigning every eligible defender creature across attackers
+            for (const atk of candidateAttacks) {
+              const defSeat = game.seat(atk.defenderSeatId)
+              if (!defSeat) continue
+              for (const blk of defSeat.battlefieldCards) {
+                if (declareBlocker(game.seats, game.state, defSeat.id, blk.id, atk.cardId)?.ok) {
+                  matched = true
+                  break
+                }
+              }
+              if (matched) break
+            }
+          }
+          if (!matched) break
         }
       }
     }
