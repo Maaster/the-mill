@@ -50,6 +50,16 @@ Deterministic cross-products over notorious Comprehensive Rules judge corner cas
   - `A15-ExtraTurns-And-EndTheTurn` (`5`): 4-player LIFO extra-turn ordering (`Time Warp`) and `"End the turn"` (`Time Stop`, `Discontinuity`) exiling uncounterable spells (`Supreme Verdict`, `Abrupt Decay`) from the stack (CR 500.7, CR 721).
   - `A16-Planechase-Full-Sweep` (`257`): Live 4-player `performPlaneswalk`, static continuous-effect derivation, and `triggerChaosEnsues` across all `161` official Planechase Planes & Phenomena + 4-player `Monarch` & `Initiative` elimination heir transfers.
 
+- **Implemented in Wave 6 (`1,698` cases across 20 matrices `A1`–`A19`, 100% green):**
+  - `A17-XSpell-Cost-And-Copy-LKI` (`146`): `{X}` spells across `X=1..4` with cost reducers/increasers (`Goblin Electromancer`, `Sphere of Resistance`), `Omniscience` free-cast `X=0` enforcement (CR 107.3b), and `Twincast` / `Reverberate` stack-copy `X` preservation (CR 707.10).
+  - `A18-AsEnters-StackCast-Interactions` (`13`): Stack-cast `"As ~ enters, choose..."` permanents (`Clone`, `Pithing Needle`, `Roaming Throne`) × `Panharmonicon`, `Torpor Orb`, `Humility`, and `Dress Down` (CR 614.12).
+  - `A19-MultiZone-Adventure-Plot-Ring-Speed` (`8`): Full `Adventure -> onAdventure exile -> creature cast`, `Plot` next-turn sorcery-speed free-cast gating (CR 702.170d), and `The Ring tempts you` levels 1–4.
+
+- **Planned in Wave 7 (`A20`–`A22` Adversarial Replacement, Fizzle & Commander Arenas):**
+  - `A20-Replacement-Shields-Regen-Totem-Indestructible`: Regeneration shields (CR 701.15a: tap, remove from combat, clear damage) × Umbra/Totem armor (`Hyena Umbra`, `Spider Umbra`, CR 702.89a) × `"can't be regenerated"` (`Wrath of God`) × `-X/-X` 0-toughness SBA (CR 704.5f) × `Rest in Peace` / `Teysa Karlov`.
+  - `A21-Spell-Fizzle-Partial-Legality-And-Ward`: Multi-target spells where 1 of 2 targets becomes illegal in response (CR 608.2b partial resolution) vs all targets illegal (complete fizzle suppressing non-targeted riders like `"Draw a card"`) vs `"can't be countered"` & Ward.
+  - `A22-Commander-Zone-Replacement-Tax-And-Partner`: Commander death/exile/bounce zone-change return to Command Zone vs staying in destination zone, cumulative `{2}` Commander Tax across repeated casts & per-Partner tracking (CR 903.8), and `Omniscience` free-cast still paying additional Commander Tax (CR 118.9d).
+
 ---
 
 ### Layer 2 — Tier B: Exhaustive `A → B → C` Live Catalog Sweeps (`scripts/mass-test/tier-b-cohorts.mjs`)
@@ -83,8 +93,10 @@ In-process deterministic fuzzer that ranks catalog cards by AST complexity, drop
   - **Coverage-weighted card sampling & rotating `SEED_OFFSET` (`1251+`):** Persists visited card names across runs (`test-results/mass-test/coverage-ledger.json`), pairs unvisited catalog cards with high-AST-complexity (`>= 6`) multi-system cards in 2P & 4P games, and supports `--set <codes>` to focus Chaos fuzzing on newly imported sets.
 - **Implemented in Wave 5 (`2,500` seeds `1251..3750` × `50` actions, `2,500 / 2,500` 100% green, `30,838 / 32,681 = 94.4%` cumulative Tier C catalog participation):**
   - Added Provoke & must-block/must-attack `advanceCombatStep` probing, CR 508.1d/509.1c post-finalization progression, CR 701.44a empty-library `Explore`, `damage-dealt` `eventCard` source fallback, and cached `grantAbilities` trigger scans (`20×` speedup).
-- **Planned in Wave 6 (`SEED_OFFSET = 3751+` -> `100%` Tier C participation + skipped-mechanic unlock):**
-  - Unlocks `{X}` / `{X}{X}` spell casting & stack-copy `X` preservation (CR 707.10), `"As ~ enters, choose..."` stack casts (`Clone`, `Pithing Needle`, `Cavern of Souls`, `Roaming Throne`), and multi-zone / multi-step cast mechanics (`Adventure -> onAdventure exile cast`, `Plot`, `Foretell`, `Spree`, `Bargain`, `Gift`, `Offspring`, `Warp`, `Saddle`, `Exhaust`, `The Ring tempts you`, `Max Speed`).
+- **Implemented in Wave 6 (`2,500` seeds `3751..6250` × `50` actions, `2,500 / 2,500` 100% green, `24,994` cards in a single run / `30,879 / 32,681 = 94.5%` cumulative Tier C catalog participation):**
+  - Unlocked `{X}` / `{X}{X}` spell casting (`xValue` `1..4`), multi-zone `Adventure` / `Plot` / `Foretell` / `landImpulse` exile actions, and `abilityLossCycleCounter` + `byRemovalApplies` / `byCardSkipDeps` derivation caching (`Celestial Dawn` / `Blood Moon` / `Humility` 20-permanent boards).
+- **Planned in Wave 7 (`SEED_OFFSET = 6251..8750` + Nonbasic Land Seeding & Landfall/Land-Play Actions):**
+  - Seeds unvisited/catalog nonbasic lands directly onto Tier C battlefields and hands (plus live `playLand` actions) to sweep all ~1,150+ nonbasic lands through chaotic multi-turn layer/replacement/landfall interactions toward `~99.8%` cumulative Tier C participation.
 
 ---
 
@@ -93,19 +105,25 @@ In-process deterministic fuzzer that ranks catalog cards by AST complexity, drop
 - Exercises the entire production stack end-to-end: Socket.IO event validation (`server/app/sockets/*.mjs`), per-seat hidden-information redaction (`server/table-view.mjs`), `server/client-cast.mjs` & mana auto-tapping, mulligans, commander tax, and `server/ai/bot-core.mjs` mandatory choice/priority invariants.
 - **Implemented in Wave 5 (`70` 2P/4P games × `14` turns / `450` actions, `70 / 70` 100% green, `31,198 / 32,681 = 95.5%` cumulative Tier D catalog participation):**
   - Uncovered and fixed split-brain Socket.IO state delivery (atomic `table-sync` `stateSeq` consumption), `controlledPlayerTurn` (`Mindslaver`) direct-choice routing, 0-power forced attackers (`Fumiko`), and unoccupied table-chair exclusion in 2-player games.
-- **Planned in Wave 6 (`100%` Tier D participation + Special-Mode Full-Stack Games):**
-  - Completes the remaining ~4.5% unvisited maindeck cards and adds **4P Planechase Socket.IO games** (planar die rolls & Chaos abilities), **15-card Wish / Lesson sideboards**, and **Pregame / Companion** flows (`Leyline`s, `Chancellor`s, `Gemstone Caverns`, `Serum Powder`).
+- **Implemented in Wave 6 (`75` games across `D1` 2P, `D2` 4P, and `D3` Planechase + 15-card Wish/Lesson sideboards, `75 / 75` 100% green, `32,603 / 32,681 = 99.8%` cumulative Tier D participation — `100.0%` of maindeck-legal `full` cards):**
+  - Added color-identity-legal nonbasic land pools, 15-card Wish/Lesson sideboards (`NUMERIC_KEYWORDS` `'Crew'` `import-deck` validation fix across all `32,681` cards), and live Socket.IO Planechase games (`toggle-planechase` + `roll-planar-die` AI actions).
+- **Planned in Wave 7 (`D4-SocketIO-Attractions-Contraptions-ExtraDecks` -> `100%` feasible non-subgame participation):**
+  - Hydrates & shuffles real Attraction and Contraption extra-deck piles over Socket.IO (`attraction: true, contraption: true`) alongside Attraction-opening and Contraption-assembling decks.
 
 ---
 
-### Layer 5 — Tier E: Mid-Game Persistence, Save/Load & Reconnect Round-Trip Fuzzing (`scripts/mass-test/tier-e-persistence.mjs`)
-- **Planned in Wave 6:** Pauses complex mid-turn, mid-combat, mid-stack, and mid-choice games, serializes the live table via `saveTableState` / `loadTableState` (`server/table/seat-persistence.mjs` + `server/table/turn-state-persistence.mjs`), restores into a fresh runtime, verifies bit-for-bit parity across derived P/T, continuous effects, counters, LKI links, tokens, and pending choices, and finishes resolving the turn without error.
+### Layer 5 — Tier E: Mid-Game Persistence, Save/Load & Boardstate Snapshot Round-Trip Fuzzing (`scripts/mass-test/tier-e-persistence.mjs`)
+- **Implemented in Wave 6 (`150` cases across `E1`–`E3`, `150 / 150` 100% green, `2,654` cards round-tripped):**
+  - Serializes chaotic mid-turn (`E1`), mid-combat (`E2`), and mid-stack/mid-inspection (`E3`) boardstates via `serializeSeatsForSave` + JSON round-trip into `hydrateSavedSeats` / `hydrateSavedTurnState`, verifies derived-characteristic parity, and finishes playing out the turn.
+  - Uncovered and fixed `'explore'` / `'fertileThicket'` / `'planarAtlas'` + `pendingInspectionTargetCardId` dropping in `seat-persistence.mjs` and `'W','U','B','R','G','C'` `setColors` / 13 runtime `modify` operations dropping in `effect-schemas.mjs`.
+- **Planned in Wave 7 (`E4-Boardstate-Export-Import-RoundTrips`, scaling Tier E to `240` cases across `E1`–`E4`):**
+  - Adds full JSON boardstate export/import round-trip fuzzing (`exportBoardstateFromContext` -> `importBoardstateIntoContext` in `server/table/boardstate-export.mjs`) across mid-game tokens, attachments, counters, emblems, commander tax, and linked exile.
 
 ---
 
 ### Layer 6 — Permanent Local Vitest Ratchet (`tests/complex-boardstates.test.ts`)
 - Every Colab failure emits a self-contained reproduction spec (`test-results/mass-test/repros.test.ts`) and Markdown report.
-- Each uncovered engine bug or card-script defect is fixed at the root (`server/engine/` or `server/card-scripts/authored/cards/`) and distilled into a fast, permanent regression test in [`tests/complex-boardstates.test.ts`](../tests/complex-boardstates.test.ts) using [`tests/support/boardstate-builder.ts`](../tests/support/boardstate-builder.ts) (`17` multi-system regression suites across Waves 1–5).
+- Each uncovered engine bug or card-script defect is fixed at the root (`server/engine/` or `server/card-scripts/authored/cards/`) and distilled into a fast, permanent regression test in [`tests/complex-boardstates.test.ts`](../tests/complex-boardstates.test.ts) using [`tests/support/boardstate-builder.ts`](../tests/support/boardstate-builder.ts) (`19` multi-system regression suites across Waves 1–6).
 - Local `npm run validate` stays fast while monotonically ratcheting rules accuracy upward.
 
 ---
@@ -119,4 +137,5 @@ In-process deterministic fuzzer that ranks catalog cards by AST complexity, drop
 | **Wave 3** | 100% live-execution Tier B (`B1`–`B43`, `32,681 / 32,681` `full` cards = `100.0%`) + coverage-guided Tier C sweep (`751..1250`, `coverage-ledger.json`) + 12 permanent Vitest regressions | 34,573 | 5m 54s | **Complete (`v0.34.2`)** |
 | **Wave 4** | Standing new-set & engine-change gate (`--set <codes>`, integrated with [`docs/new-set-workflow.md`](new-set-workflow.md) & [`The Mill Automatic Testing.ipynb`](../The%20Mill%20Automatic%20Testing.ipynb)) + ongoing `SEED_OFFSET = 1251+` Chaos campaigns | Ongoing | ~1–6m / run | **Complete (`v0.34.2`)** |
 | **Wave 5** | 17 Tier A matrices (`A1`–`A16`, `1,531` cases incl. Mutate, Rooms, 4P CR 800.4c, all `161` Planechase cards) + `2,500`-seed × `50`-action Tier C campaign (`1251..3750`, `94.4%` cumulative cards) + **Tier D Full-Stack Socket.IO AI Self-Play** (`70` 2P/4P games, `95.5%` cumulative cards) + 17 Vitest regressions | 37,059 | 24m 28s | **Complete (`v0.35.7`)** |
-| **Wave 6** | Close out `100%` Tier C & Tier D card participation (`SEED_OFFSET = 3751+`) + Adversarial Mechanic Arenas (`A17`–`A19`: `{X}` cost/copy LKI, `"As ~ enters"` stack casts, Adventure/Plot/Ring/Speed) + `{X}` & multi-zone Tier C fuzzing + Special-Mode Tier D (Planechase, Pregame, Wishboards) + **Tier E Save/Load Persistence Round-Trip Fuzzing** | ~38,000+ | ~25m / run | **Next (`v0.36.0`)** |
+| **Wave 6** | 20 Tier A matrices (`A1`–`A19`, `1,698` cases: `{X}` cost/copy LKI, `"As ~ enters"` stack casts, Adventure/Plot/Ring) + `{X}` & multi-zone Tier C (`3751..6250`, `94.5%` cumulative) + `D3` Planechase & Wishboard Socket.IO (`75` games, **`99.8%` = `100%` maindeck-legal cards**) + **Tier E Persistence Round-Trips** (`150` cases `E1`–`E3`) + 19 Vitest regressions | 37,381 | 33m 54s | **Complete (`v0.36.2`)** |
+| **Wave 7** | 23 Tier A matrices (`A1`–`A22`: Regen/Totem/Indestructible shields, CR 608.2b partial-vs-full fizzle, Commander zone-replacement/tax/Partners) + Nonbasic-Land Tier C sweep (`6251..8750` -> `~99.8%`) + `D4` Socket.IO Attractions/Contraptions extra-deck games (`80` games -> `100%` feasible) + **`E4` Boardstate JSON Export/Import Round-Trips** (`240` cases `E1`–`E4`) | ~37,650+ | ~30–35m / run | **Next (`v0.37.0`)** |
