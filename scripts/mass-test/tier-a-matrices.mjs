@@ -7,6 +7,7 @@ import { castSpell, resolveWardPayment } from '../../server/rules-engine.mjs'
 import { assertBoardInvariants, createMassBoardstate } from './harness.mjs'
 import { buildWave5TierAMatrices } from './tier-a-wave5-matrices.mjs'
 import { buildWave6TierAArenas } from './tier-a-wave6-arenas.mjs'
+import { buildWave7TierAArenas } from './tier-a-wave7-arenas.mjs'
 
 export function buildTierATasks(catalog) {
   const { cardMap } = catalog
@@ -1245,6 +1246,7 @@ export function buildTierATasks(catalog) {
 
   tasks.push(...buildWave5TierAMatrices(catalog))
   tasks.push(...buildWave6TierAArenas(catalog))
+  tasks.push(...buildWave7TierAArenas(catalog))
   return tasks
 }
 

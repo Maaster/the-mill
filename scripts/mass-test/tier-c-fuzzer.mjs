@@ -13,7 +13,8 @@ import {
   getCardSpellDefinition,
 } from '../../server/card-rules.mjs'
 import { advanceCombatStep, declareAttacker, declareBlocker, passPriority, resolveCombatDamage } from '../../server/combat-rules.mjs'
-import { castSpell, resolveMadness, resolvePendingKeywordChoice, resolveWardPayment } from '../../server/rules-engine.mjs'
+import { castSpell, playBasicLand, resolveMadness, resolvePendingKeywordChoice, resolveWardPayment } from '../../server/rules-engine.mjs'
+import { hasPlayableLandBack } from '../../server/faces/face-facts.mjs'
 import { resolveCascade, resolveDiscover } from '../../server/rules-library/cascade-discover.mjs'
 import { resolveInspection, resolveLandcycling } from '../../server/table/library-actions.mjs'
 import { assertBoardInvariants, createMassBoardstate } from './harness.mjs'
@@ -42,6 +43,25 @@ function isSafeFuzzHandCard(card) {
   const tl = String(card.type_line ?? '').split('//')[0]
   if (!/\b(Creature|Instant|Sorcery|Enchantment|Artifact|Planeswalker)\b/i.test(tl)) return false
   if (/\b(Contraption|Attraction|Plane|Phenomenon|Scheme|Conspiracy|Vanguard)\b/i.test(tl)) return false
+  if (/\bsubgame\b/i.test(card.oracle_text ?? '')) return false
+  return true
+}
+
+function isSafeMidgameLandSeed(card) {
+  const tl = String(card.type_line ?? '').split('//')[0]
+  if (!/\bLand\b/i.test(tl) || /\bBasic\b/i.test(tl)) return false
+  if (/\b(Contraption|Attraction|Plane|Phenomenon|Scheme|Conspiracy|Vanguard)\b/i.test(tl)) return false
+  const oracle = String(card.oracle_text ?? '')
+  // Avoid raw-dropped lands requiring "as ~ enters, choose..." state; those are played live from hand via playBasicLand!
+  if (/\bas (?:this|[\w', -]+) enters\b/i.test(oracle)) return false
+  if (/\bsubgame\b/i.test(oracle)) return false
+  return true
+}
+
+function isSafeHandLandCard(card) {
+  const tl = String(card.type_line ?? '').split('//')[0]
+  if (!/\bLand\b/i.test(tl) && !hasPlayableLandBack(card)) return false
+  if (/\bBasic\b/i.test(tl)) return false
   if (/\bsubgame\b/i.test(card.oracle_text ?? '')) return false
   return true
 }
@@ -80,12 +100,16 @@ function getComplexFuzzPools(catalog, priorTierCVisited = null, setFilterNames =
 
   const allPermanents = orderedFull.filter(isSafeMidgameBattlefieldSeed)
   const allHands = orderedFull.filter(isSafeFuzzHandCard)
+  const allBfLands = orderedFull.filter(isSafeMidgameLandSeed)
+  const allHandLands = orderedFull.filter(isSafeHandLandCard)
 
   cachedPools = {
     highPermanents: highPermanents.length > 0 ? highPermanents : allPermanents,
     highHands: highHands.length > 0 ? highHands : allHands,
     allPermanents,
     allHands,
+    allBfLands,
+    allHandLands,
   }
   cachedPoolKey = poolKey
   return cachedPools
@@ -594,15 +618,47 @@ function tryRandomMultiZoneOrAdventureAction(game, seatId, rng) {
   return false
 }
 
+function tryRandomLandPlay(game, seatId, rng) {
+  const s = game.seat(seatId)
+  if (!s || !s.handCards.length) return false
+  const landCandidates = rng.shuffle(
+    s.handCards.filter((c) => /\bLand\b/i.test(String(c.type_line ?? '').split('//')[0]) || hasPlayableLandBack(c)),
+  )
+  const posAttempts = [
+    { x: 25, y: 70 },
+    { x: 25, y: 70, chosenManaColor: 'green' },
+    { x: 25, y: 70, chosenBasicLandType: 'Forest' },
+    { x: 25, y: 70, chosenCreatureType: 'Human' },
+    { x: 25, y: 70, payLifeForUntapped: false },
+    { x: 25, y: 70, faceIndex: 1 },
+  ]
+  for (const lCard of landCandidates) {
+    const frontIsLand = /\bLand\b/i.test(String(lCard.type_line ?? '').split('//')[0])
+    for (const pos of posAttempts) {
+      if (pos.faceIndex === 1 && frontIsLand) continue
+      if (pos.faceIndex === undefined && !frontIsLand) continue
+      game.state.prioritySeatId = seatId
+      const res = playBasicLand(game.seats, game.state, seatId, lCard.id, pos, getBattlefieldTriggeredAbilities)
+      if (res?.ok) {
+        if (res.events?.length) game.trigger(res.events)
+        return true
+      }
+    }
+  }
+  return false
+}
+
 export function generateChaosSpec(catalog, seed, { priorTierCVisited = null, setFilterNames = null } = {}) {
   const rng = createRng(seed)
-  const { highPermanents, highHands, allPermanents, allHands } = getComplexFuzzPools(catalog, priorTierCVisited, setFilterNames)
+  const { highPermanents, highHands, allPermanents, allHands, allBfLands, allHandLands } = getComplexFuzzPools(catalog, priorTierCVisited, setFilterNames)
   const numSeats = seed % 2 === 0 ? 4 : 2
   const fillerLand = catalog.cardMap.has('Command Tower') ? 'Command Tower' : 'Island'
 
   // Deterministic coverage-guided stride cursor sweeps linearly across unvisited / full-catalog cards as seed increases
   let permCursor = ((seed - 1) * 9) % Math.max(1, allPermanents.length)
   let handCursor = ((seed - 1) * 9) % Math.max(1, allHands.length)
+  let bfLandCursor = ((seed - 1) * 5) % Math.max(1, allBfLands.length)
+  let handLandCursor = ((seed - 1) * 3) % Math.max(1, allHandLands.length)
   const nextCoveragePerm = () => {
     const c = allPermanents[permCursor % allPermanents.length]
     permCursor += 1
@@ -613,12 +669,25 @@ export function generateChaosSpec(catalog, seed, { priorTierCVisited = null, set
     handCursor += 1
     return c
   }
+  const nextBfLandName = () => {
+    if (!allBfLands.length) return fillerLand
+    const c = allBfLands[bfLandCursor % allBfLands.length]
+    bfLandCursor += 1
+    return c.name
+  }
+  const nextHandLandName = () => {
+    if (!allHandLands.length) return fillerLand
+    const c = allHandLands[handLandCursor % allHandLands.length]
+    handLandCursor += 1
+    return c.name
+  }
 
   const seats = []
   for (let sId = 1; sId <= numSeats; sId += 1) {
     const bf = [
       { name: fillerLand, id: `land-s${sId}-1` },
-      { name: fillerLand, id: `land-s${sId}-2` },
+      { name: nextBfLandName(), id: `land-s${sId}-2` },
+      { name: nextBfLandName(), id: `land-s${sId}-3` },
       // Mix 2 coverage-guided unvisited permanents + 2 high-AST-complexity (>=6) engine permanents per seat
       { name: nextCoveragePerm().name, id: `perm-s${sId}-1` },
       { name: nextCoveragePerm().name, id: `perm-s${sId}-2` },
@@ -630,6 +699,7 @@ export function generateChaosSpec(catalog, seed, { priorTierCVisited = null, set
       { name: nextCoverageHand().name, id: `h-s${sId}-2` },
       { name: rng.pick(highHands).name, id: `h-s${sId}-3` },
       { name: rng.pick(highHands).name, id: `h-s${sId}-4` },
+      { name: nextHandLandName(), id: `hland-s${sId}-1` },
     ]
     const graveyard = [
       { name: nextCoveragePerm().name, id: `gy-s${sId}-1` },
@@ -719,12 +789,19 @@ export function runChaosSeed(catalog, seed, maxActions = 80, options = {}) {
           assertBoardInvariants(game, `seed-${seed}:gy-${stepIdx}`)
           continue
         }
-      } else if (roll < 0.96) {
+      } else if (roll < 0.94) {
         game.refillMana()
         if (tryRandomMultiZoneOrAdventureAction(game, activeId, rng)) {
           game.sba()
           settlePendingWithRng(game, rng)
           assertBoardInvariants(game, `seed-${seed}:multizone-${stepIdx}`)
+          continue
+        }
+      } else {
+        if (tryRandomLandPlay(game, activeId, rng)) {
+          game.sba()
+          settlePendingWithRng(game, rng)
+          assertBoardInvariants(game, `seed-${seed}:landplay-${stepIdx}`)
           continue
         }
       }

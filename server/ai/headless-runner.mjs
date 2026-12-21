@@ -215,6 +215,8 @@ export async function runHeadlessGame({
         mainDeck: client.deck.mainDeck,
         commanderCards: client.deck.commanderCards ?? [],
         sideboard: client.deck.sideboard ?? [],
+        ...(client.deck.attraction === true ? { attraction: true } : {}),
+        ...(client.deck.contraption === true ? { contraption: true } : {}),
       }, stepTimeoutMs)
       if (!imp?.ok) return makeFailure('import-deck-failed', `Seat ${client.seatId} (${client.deck.deckName}): ${imp?.error}`)
     }
