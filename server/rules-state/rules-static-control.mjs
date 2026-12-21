@@ -15,7 +15,7 @@
 import { noteStaticControl } from './control-effects.mjs'
 import { getCardRuleDefinition } from '../card-rules.mjs'
 import { removePermanentFromCombat } from '../engine/combat-restrictions.mjs'
-import { evaluateSourceCondition, findBattlefieldCard, hasLostAllAbilities } from '../rules-characteristics.mjs'
+import { evaluateSourceCondition, findBattlefieldCard, hasLostAllAbilities, withDerivationCache } from '../rules-characteristics.mjs'
 
 const faceDown = (card) => card.isMorphedFaceDown === true || card.isDisguisedFaceDown === true
   || card.isCloakedFaceDown === true || card.isManifestedFaceDown === true
@@ -61,7 +61,7 @@ function moveToSeat(seats, turnState, card, from, to, events) {
 // Applies the control statics; returns the control-change events.
 export function applyStaticControlEffects(seats, turnState) {
   const events = []
-  const wanted = wantedControl(seats, turnState)
+  const wanted = withDerivationCache(seats, turnState, () => wantedControl(seats, turnState))
   const affected = seats.flatMap((seat) => (seat.battlefieldCards ?? [])
     .filter((card) => Array.isArray(card.staticControlEffects) || wanted.has(card.id)).map((card) => ({ seat, card })))
   for (const { seat, card } of affected) {

@@ -609,17 +609,17 @@ export function assertBoardInvariants(game, label = 'invariant-check') {
   }
 
   const zones = ['battlefieldCards', 'handCards', 'graveyardCards', 'exileCards', 'mainDeck']
-  for (const s of game.seats) {
-    for (const zone of zones) {
-      for (const c of s[zone] ?? []) {
-        assert.ok(typeof c.id === 'string' && c.id.length > 0, `[${label}] Card missing id in seat ${s.id}.${zone}`)
-        const prev = seenCardIds.get(c.id)
-        assert.ok(!prev, `[${label}] Duplicate card id "${c.id}" (${c.name}) in ${prev} and seat ${s.id}.${zone}`)
-        seenCardIds.set(c.id, `seat ${s.id}.${zone}`)
+  withDerivationCache(game.seats, game.state, () => {
+    for (const s of game.seats) {
+      for (const zone of zones) {
+        for (const c of s[zone] ?? []) {
+          assert.ok(typeof c.id === 'string' && c.id.length > 0, `[${label}] Card missing id in seat ${s.id}.${zone}`)
+          const prev = seenCardIds.get(c.id)
+          assert.ok(!prev, `[${label}] Duplicate card id "${c.id}" (${c.name}) in ${prev} and seat ${s.id}.${zone}`)
+          seenCardIds.set(c.id, `seat ${s.id}.${zone}`)
+        }
       }
-    }
 
-    withDerivationCache(game.seats, game.state, () => {
       for (const c of s.battlefieldCards ?? []) {
         if (c.plusOneCounters !== undefined) {
           assert.ok(Number.isFinite(c.plusOneCounters) && c.plusOneCounters >= 0, `[${label}] Invalid +1/+1 counters on ${c.name}`)
@@ -636,8 +636,8 @@ export function assertBoardInvariants(game, label = 'invariant-check') {
           assert.ok(Number.isFinite(derived.toughness), `[${label}] Non-finite derived toughness on creature ${c.name}: ${derived.toughness}`)
         }
       }
-    })
-  }
+    }
+  })
 
   if (game.state.pendingKeywordChoice) {
     const chooser = game.state.pendingKeywordChoice.chooserSeatId

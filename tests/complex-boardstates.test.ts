@@ -66,6 +66,15 @@ const CARD_NAMES = [
   'Germinating Wurm',
   'Knight Luminary',
   'Drix Fatemaker',
+  // Colab Wave 2 (Run #6) seed=276 regressions
+  'Forest',
+  'Prismatic Omen',
+  'Chromatic Lantern',
+  'Raggadragga, Goreguts Boss',
+  'Sachi, Daughter of Seshiro',
+  'Tocasia, Dig Site Mentor',
+  'Flood the Engine',
+  'Ashaya, Soul of the Wild',
 ]
 
 let cards: Map<string, any>
@@ -632,5 +641,57 @@ describe('Complex boardstate interactions (#3)', () => {
     warpGame.drain(['wurm'])
     expect(warpGame.find('wurm').plusOneCounters).toBe(1)
     expect(warpGame.view('wurm').keywords).toContain('Trample')
+  })
+
+  it('9. Colab Wave 2 seed=276 regression: Raggadragga + Sachi + Tocasia + Prismatic Omen + Chromatic Lantern + Flood the Engine + Ashaya (Layers 4, 6, 7a, 7c)', () => {
+    const game = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          life: 40,
+          battlefield: [
+            { name: 'Forest', id: 'f1' },
+            { name: 'Command Tower', id: 'ct1' },
+            { name: 'Prismatic Omen', id: 'omen' },
+            { name: 'Chromatic Lantern', id: 'lantern' },
+            { name: 'Raggadragga, Goreguts Boss', id: 'raggadragga' },
+            { name: 'Sachi, Daughter of Seshiro', id: 'sachi' },
+            { name: 'Tocasia, Dig Site Mentor', id: 'tocasia' },
+            { name: 'Grizzly Bears', id: 'bears' },
+          ],
+          hand: [
+            { name: 'Flood the Engine', id: 'flood' },
+            { name: 'Ashaya, Soul of the Wild', id: 'ashaya' },
+          ],
+        },
+        { id: 2, life: 40 },
+      ],
+    })
+
+    // Sachi (1/3 Shaman) grants "{T}: Add {G}{G}" to Shamans -> Raggadragga buffs Sachi to 3/5!
+    expect(game.view('sachi').power).toBe(3)
+    expect(game.view('sachi').toughness).toBe(5)
+    expect(game.view('sachi').keywords).toContain('Vigilance') // from Tocasia
+
+    // Chromatic Lantern only grants mana abilities to Lands, NOT non-land creatures -> Grizzly Bears stays 2/2 (no Raggadragga buff).
+    expect(game.view('bears').power).toBe(2)
+    expect(game.view('bears').toughness).toBe(2)
+
+    // Cast Flood the Engine targeting Sachi -> Sachi loses all abilities in Layer 6, losing its Shaman mana grant -> Sachi drops back to 1/3!
+    const castFlood = game.castFromHand(1, 'flood', { targetCardId: 'sachi' })
+    expect(castFlood.ok, castFlood.error).toBe(true)
+    game.drain()
+    expect(game.view('sachi').abilitiesRemoved).toBe(true)
+    expect(game.view('sachi').power).toBe(1)
+    expect(game.view('sachi').toughness).toBe(3)
+
+    // Cast Ashaya, Soul of the Wild -> Layer 4 turns nontoken creatures you control into Forest lands -> intrinsic "{T}: Add {G}" triggers Raggadragga (+2/+2) on Grizzly Bears (4/4)!
+    const castAshaya = game.castFromHand(1, 'ashaya')
+    expect(castAshaya.ok, castAshaya.error).toBe(true)
+    game.drain()
+    expect(game.view('bears').typeLine).toMatch(/Land/)
+    expect(game.view('bears').typeLine).toMatch(/Forest/)
+    expect(game.view('bears').power).toBe(4)
+    expect(game.view('bears').toughness).toBe(4)
   })
 })

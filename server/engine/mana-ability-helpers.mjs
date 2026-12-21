@@ -1,5 +1,6 @@
 import { getCardActivatedAbilities, getCardRuleDefinition, grantedAbilitiesOf } from '../card-rules.mjs'
-import { getLandManaAbilityOptions, hasLostAllAbilities } from '../rules-characteristics.mjs'
+import { getActiveDerivationCache, getLandManaAbilityOptions, hasLostAllAbilities } from '../rules-characteristics.mjs'
+import { state as characteristicState } from '../rules-characteristics/shared.mjs'
 // --- Merged from activated-mana-abilities.mjs ---
 // PRE45: which activated abilities are mana abilities (605.1a): no target, not a loyalty ability, and the effect could add
 // mana as it resolves. The definition needn't say so (`mana.ability`): it is read off the effect, so a back face's, a
@@ -73,18 +74,31 @@ export function lowerGrantedManaInstructions(ability) {
 // A static that asks this of its objects ("creatures you control with mana abilities get +2/+2", Raggadragga) is read while their
 // characteristics are derived, and whether an ability was lost or granted is read from those: asked again for the same permanent
 // meanwhile, the answer is no, which only leaves that static's later-layer change out of the inner reading.
-const asking = new Set()
+const asking = characteristicState.hasManaAbilityAskingIds
 export function hasManaAbility(card, seats, turnState) {
   if (asking.has(card.id)) return false
+  const rootCache = getActiveDerivationCache(seats, turnState)?.root ?? null
+  if (rootCache && asking.size === 0 && rootCache.byHasManaAbility.has(card)) {
+    return rootCache.byHasManaAbility.get(card)
+  }
+  const effectiveTurnState = rootCache ? rootCache.turnState : turnState
   asking.add(card.id)
-  try { return readManaAbility(card, seats, turnState) } finally { asking.delete(card.id) }
+  try {
+    const result = readManaAbility(card, seats, effectiveTurnState)
+    if (rootCache && asking.size === 1) {
+      rootCache.byHasManaAbility.set(card, result)
+    }
+    return result
+  } finally {
+    asking.delete(card.id)
+  }
 }
 
 function readManaAbility(card, seats, turnState) {
   if (getLandManaAbilityOptions(card, seats, turnState).length > 0) return true
   if (grantedAbilitiesOf(card, seats, turnState).some((grant) => (grant.triggeredAbilities ?? []).some(isTriggeredManaAbility))) return true
   const lost = hasLostAllAbilities(card, seats, turnState)
-  if (getCardActivatedAbilities(card, seats).some((ability) => ability.mana?.ability === true
+  if (getCardActivatedAbilities(card, seats, { turnState }).some((ability) => ability.mana?.ability === true
     && (!lost || typeof ability.grantedByStaticCardId === 'string'))) return true
   const own = lost ? null : getCardRuleDefinition(card)
   return (own?.triggeredAbilities ?? []).some(isTriggeredManaAbility)

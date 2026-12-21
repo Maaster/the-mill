@@ -45,6 +45,19 @@ export function abilityLoss(card, seats, turnState) {
   const effects = turnState?.continuousEffects ?? []
   if (!card || !effects.some(isAbilityRemoval)) return null
   if (typeof card.id === 'string' && abilityLossInProgress.has(card.id)) return null
+  if (
+    state.probeDepth === 0
+    && !state.evaluatingBasePtQuantity
+  ) {
+    const frame = resolveCacheFrame(seats, turnState, effects)
+    const askingThisCard = frame && frame === frame.root && typeof card.id === 'string' && state.hasManaAbilityAskingIds.has(card.id)
+    const cached = askingThisCard
+      ? (state.hasManaAbilityAskingIds.size === 1 ? frame.byCardAskingMana.get(card) : undefined)
+      : frame?.byCard.get(card)
+    if (cached) {
+      return cached.derived.abilitiesRemoved === true ? 'all' : cached.derived.rulesTextAbilitiesRemoved === true ? 'rulesText' : null
+    }
+  }
   if (typeof card.id === 'string') abilityLossInProgress.add(card.id)
   try {
     const derived = deriveCardCharacteristics(card, effects, seats, turnState)
@@ -205,7 +218,9 @@ function createCacheFrame(seats, turnState, continuousEffects, root = null) {
     byCard: new Map(),
     byCardSkipDyn: new Map(),
     byCardCdaSkip: new Map(),
+    byCardAskingMana: new Map(),
     byPlayerStatics: new Map(),
+    byHasManaAbility: new Map(),
     byEffectWhen: new Map(),
     byEffectDepends: new Map(),
     battlefieldIndex: null,
@@ -346,26 +361,45 @@ export function deriveCardCharacteristics(
     }
   }
 
-  const matchedFrame = (
-    card !== null
+  const resolvedFrame = resolveCacheFrame(seats, turnState, continuousEffects)
+  const isSingleAskingRootCard = (
+    resolvedFrame !== null
+    && resolvedFrame === resolvedFrame.root
+    && card !== null
+    && typeof card === 'object'
+    && typeof card.id === 'string'
+    && state.hasManaAbilityAskingIds.size === 1
+    && state.hasManaAbilityAskingIds.has(card.id)
+    && !options?.skipDynamicPowerToughness
+    && state.cdaEvaluating.size === 0
+  )
+  const canReadCardCache = (
+    resolvedFrame !== null
+    && card !== null
     && typeof card === 'object'
     && !options?.dependencyProbe
     && options?.skipDependencies !== true
     && state.probeDepth === 0
     && !state.evaluatingBasePtQuantity
-    && abilityLossInProgress.size === 0
+    && !(typeof card.id === 'string' && abilityLossInProgress.has(card.id))
+    && (isSingleAskingRootCard || !(resolvedFrame === resolvedFrame.root && typeof card.id === 'string' && state.hasManaAbilityAskingIds.has(card.id)))
   )
-    ? resolveCacheFrame(seats, turnState, continuousEffects)
+  const canWriteCardCache = (
+    canReadCardCache
+    && abilityLossInProgress.size === 0
+    && (isSingleAskingRootCard || resolvedFrame !== resolvedFrame.root || state.hasManaAbilityAskingIds.size === 0)
+  )
+  const readBucket = canReadCardCache
+    ? (isSingleAskingRootCard
+      ? resolvedFrame.byCardAskingMana
+      : options?.skipDynamicPowerToughness === true
+        ? resolvedFrame.byCardSkipDyn
+        : state.cdaEvaluating.size > 0
+          ? resolvedFrame.byCardCdaSkip
+          : resolvedFrame.byCard)
     : null
-  const cacheBucket = matchedFrame
-    ? (options?.skipDynamicPowerToughness === true
-      ? matchedFrame.byCardSkipDyn
-      : state.cdaEvaluating.size > 0
-        ? matchedFrame.byCardCdaSkip
-        : matchedFrame.byCard)
-    : null
-  if (cacheBucket) {
-    const cached = cacheBucket.get(card)
+  if (readBucket) {
+    const cached = readBucket.get(card)
     if (cached) {
       if (Array.isArray(options.collectAppliedEffects) && cached.appliedEffects.length > 0) {
         options.collectAppliedEffects.push(...cached.appliedEffects)
@@ -373,22 +407,31 @@ export function deriveCardCharacteristics(
       return cached.derived
     }
   }
+  const cacheBucket = canWriteCardCache ? readBucket : null
   const capturedAppliedEffects = cacheBucket ? [] : null
 
-  const battlefieldIndex = matchedFrame
-    ? getBattlefieldIndex(matchedFrame.root)
+  const battlefieldIndex = resolvedFrame
+    ? getBattlefieldIndex(resolvedFrame.root)
     : (activeDerivationCache !== null && seats === activeDerivationCache.seats
       ? getBattlefieldIndex(activeDerivationCache.root)
       : null)
-  const whenCacheFrame = resolveCacheFrame(seats, turnState, continuousEffects)
+  const canWriteDependsCache = (
+    resolvedFrame !== null
+    && !options?.dependencyProbe
+    && options?.skipDependencies !== true
+    && state.probeDepth === 0
+    && !state.evaluatingBasePtQuantity
+    && abilityLossInProgress.size === 0
+    && (resolvedFrame !== resolvedFrame.root || state.hasManaAbilityAskingIds.size === 0)
+  )
   const ctx = {
     card,
     continuousEffects,
     seats,
     turnState,
     options,
-    activeCache: matchedFrame,
-    whenCache: whenCacheFrame ? whenCacheFrame.byEffectWhen : null,
+    activeCache: resolvedFrame,
+    whenCache: resolvedFrame ? resolvedFrame.byEffectWhen : null,
     derived: null,
     battlefieldController: null,
     battlefieldIndex,
@@ -506,11 +549,13 @@ export function deriveCardCharacteristics(
           let row = cacheMap.get(dependent)
           if (row?.has(dependency)) return row.get(dependency)
           const val = effectDependsOn(dependent, dependency, card, continuousEffects, seats, turnState, deriveCardCharacteristics)
-          if (!row) {
-            row = new Map()
-            cacheMap.set(dependent, row)
+          if (canWriteDependsCache) {
+            if (!row) {
+              row = new Map()
+              cacheMap.set(dependent, row)
+            }
+            row.set(dependency, val)
           }
-          row.set(dependency, val)
           return val
         }
         return effectDependsOn(dependent, dependency, card, continuousEffects, seats, turnState, deriveCardCharacteristics)
