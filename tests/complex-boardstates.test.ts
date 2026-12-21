@@ -1156,14 +1156,17 @@ describe('Complex boardstate interactions (#3)', () => {
     game.drain()
     expect(game.seat(2).graveyardCards.some((c: any) => c.id === 's2-bolt')).toBe(true)
 
-    // (b) Fumiko the Lowblood (seed=1253): Seat 1's Grizzly Bears must attack if able; Seat 1's pass in declareAttackers is rejected immediately instead of stranding priority on Seat 2!
+    // (b) Fumiko the Lowblood (seed=1253): Seat 1's Grizzly Bears must attack if able; finalizing declareAttackers across all seats rejects unmet must-attack!
     game.advance('beginningOfCombat', 1)
     game.state.attackers = []
     game.state.blockers = []
-    const illegalPass = passPriority(game.seats, game.state, 1, getBattlefieldTriggeredAbilities)
+    game.pass(1)
+    game.pass(2)
+    game.pass(3)
+    const illegalPass: any = passPriority(game.seats, game.state, 4, getBattlefieldTriggeredAbilities)
     expect(illegalPass.ok).toBe(false)
     expect(illegalPass.error).toMatch(/Grizzly Bears must attack/)
-    expect(game.state.prioritySeatId).toBe(1)
+    expect(illegalPass.attackerCorrectionSeatId).toBe(1)
 
     // (c) controlledPlayerTurn pending choice routing (seed=1271): when Seat 1 controls Seat 2 during Seat 2's turn and an effect-decision opens for Seat 1 (priority=null), Seat 1's socket still receives its pendingRulesChoice!
     game.seat(1).ownerSocketId = 'socket-s1'
@@ -1262,7 +1265,8 @@ describe('Complex boardstate interactions (#3)', () => {
     game.state.attackers = []
     game.state.blockers = []
     expect(declareAttacker(game.seats, game.state, 2, 'seifer', 1).ok).toBe(true)
-    const goadPass = passPriority(game.seats, game.state, 2, getBattlefieldTriggeredAbilities)
+    game.pass(2)
+    const goadPass = passPriority(game.seats, game.state, 1, getBattlefieldTriggeredAbilities)
     expect(goadPass.ok).toBe(false)
     expect(goadPass.error).toMatch(/Blanchwood Prowler must attack/)
 

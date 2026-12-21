@@ -146,18 +146,6 @@ export function passPriority(seats, turnState, actorSeatId, triggerDefinitions =
     return { ok: false, error: 'It is not your turn to pass priority.' }
   }
 
-  // Prevent the active player from passing priority out of attacker declarations with an illegal attacker set
-  // (so priority never strands on an opponent who cannot declare attackers for the active player).
-  if (
-    priorityState.step === 'declareAttackers'
-    && !priorityState.attackersFinalized
-    && (priorityState.stack ?? []).length === 0
-    && actorSeatId === priorityState.activeSeatId
-  ) {
-    const atkErr = validateUnfinalizedAttackers(seats, priorityState)
-    if (atkErr) return atkErr
-  }
-
   const passed = [...new Set([...(priorityState.passedPrioritySeatIds ?? []), actorSeatId])]
     .filter((seatId) => activePlayers.some((seat) => seat.id === seatId))
   if (passed.length === activePlayers.length) {
@@ -178,20 +166,7 @@ export function passPriority(seats, turnState, actorSeatId, triggerDefinitions =
     }
     if (priorityState.step === 'declareAttackers' && !priorityState.attackersFinalized) {
       const atkErr = validateUnfinalizedAttackers(seats, priorityState)
-      if (atkErr) {
-        if (actorSeatId !== priorityState.activeSeatId) {
-          return {
-            ok: true,
-            warning: atkErr.error,
-            turnState: {
-              ...priorityState,
-              prioritySeatId: priorityState.activeSeatId,
-              passedPrioritySeatIds: [],
-            },
-          }
-        }
-        return atkErr
-      }
+      if (atkErr) return { ...atkErr, attackerCorrectionSeatId: priorityState.activeSeatId }
       const events = getCombatTriggerEvents(seats, priorityState)
       const queuedTriggerCount = events.length > 0
         ? queueTriggeredAbilities(seats, priorityState, events, triggerDefinitions)

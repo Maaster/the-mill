@@ -448,6 +448,7 @@ export function declareAttacker(
   if (defenderCardId === undefined) recordAttackerTargetThisTurn(turnState, cardId, defenderSeatId, attacker.card.battlefieldExits ?? 0)
   recordSeatAttackedSeatThisTurn(seats, turnState, actorSeatId, defenderSeatId)
   if (!hasKeyword(attacker.card, 'Vigilance', seats, turnState) && !attackingDoesntTapCreature(seats, turnState, actorSeatId)) attacker.card.rotation = 90
+  delete turnState.attackerCorrectionRequired
   return attackSacrificeEvents.length ? { ok: true, events: attackSacrificeEvents } : { ok: true }
 }
 

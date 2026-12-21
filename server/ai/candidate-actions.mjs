@@ -936,7 +936,13 @@ export function getCandidateActions(seats, turnState, seatId, options = {}) {
   candidates.push(...getActivateAbilityActions(seats, turnState, seat, rng, failedKeys, activationCounts))
 
   // 6. Pass priority is ALWAYS legal when holding priority (unless combat declaration requirements rejected passing in this exact state)
-  if (!failedKeys.has('pass-priority:combat-decl') || !candidates.some((a) => a.kind === 'declare-attacker' || a.kind === 'declare-blocker')) {
+  const mustDeclareAttackerNow = turnState.step === 'declareAttackers'
+    && turnState.attackerCorrectionRequired
+    && candidates.some((a) => a.kind === 'declare-attacker')
+  if (
+    !mustDeclareAttackerNow
+    && (!failedKeys.has('pass-priority:combat-decl') || !candidates.some((a) => a.kind === 'declare-attacker' || a.kind === 'declare-blocker'))
+  ) {
     candidates.push({
       kind: 'pass-priority',
       event: 'pass-priority',
