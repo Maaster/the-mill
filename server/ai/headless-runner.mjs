@@ -208,7 +208,8 @@ export async function runHeadlessGame({
       if (!claim?.ok) return makeFailure('claim-seat-failed', `Seat ${client.seatId}: ${claim?.error ?? 'Unable to claim seat'}`)
     }
 
-    // Import all N decks
+    // Import all N decks (allow extra headroom for 100-card SQLite hydration under heavy parallel CPU load)
+    const setupTimeoutMs = Math.max(stepTimeoutMs, 15_000)
     for (const client of clients) {
       const imp = await emitAck(client.socket, 'import-deck', {
         deckName: client.deck.deckName,
@@ -217,19 +218,19 @@ export async function runHeadlessGame({
         sideboard: client.deck.sideboard ?? [],
         ...(client.deck.attraction === true ? { attraction: true } : {}),
         ...(client.deck.contraption === true ? { contraption: true } : {}),
-      }, stepTimeoutMs)
+      }, setupTimeoutMs)
       if (!imp?.ok) return makeFailure('import-deck-failed', `Seat ${client.seatId} (${client.deck.deckName}): ${imp?.error}`)
     }
 
     // Optional Planechase casual variant mode before start-game
     if (planechase === true) {
-      const pcRes = await emitAck(clients[0].socket, 'toggle-planechase', { enabled: true, sharedDeck: true }, stepTimeoutMs)
+      const pcRes = await emitAck(clients[0].socket, 'toggle-planechase', { enabled: true, sharedDeck: true }, setupTimeoutMs)
       if (!pcRes?.ok) return makeFailure('toggle-planechase-failed', pcRes?.error ?? 'Unable to enable Planechase')
     }
 
     // Start rules-enabled game
     const startingSeatId = rng.pick(clients.map((c) => c.seatId))
-    const startRes = await emitAck(clients[0].socket, 'start-game', { startingSeatId }, stepTimeoutMs)
+    const startRes = await emitAck(clients[0].socket, 'start-game', { startingSeatId }, setupTimeoutMs)
     if (!startRes?.ok) return makeFailure('start-game-failed', startRes?.error ?? 'Unable to start game')
 
     await waitForStateSync(clients)
