@@ -3,6 +3,7 @@
 // tracks per-tier & cumulative `full` card coverage (`coverage-ledger.json`), enforces a 60s per-task
 // watchdog, and automatically respawns a worker past any infinite-loop task!
 
+import { execSync } from 'node:child_process'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { cpus, totalmem } from 'node:os'
 import { resolve } from 'node:path'
@@ -161,6 +162,25 @@ function generateVitestReproFile(failures) {
   return lines.join('\n')
 }
 
+function getRepoRevisionInfo() {
+  let version = '?'
+  try {
+    const pkg = JSON.parse(readFileSync(resolve(process.cwd(), 'package.json'), 'utf8'))
+    version = pkg.version ?? '?'
+  } catch {
+    // ignore
+  }
+  try {
+    const shortHash = execSync('git rev-parse --short HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim()
+    const fullHash = execSync('git rev-parse HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim()
+    const branch = execSync('git rev-parse --abbrev-ref HEAD', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim()
+    const subject = execSync('git log -1 --format=%s', { stdio: ['ignore', 'pipe', 'ignore'] }).toString().trim()
+    return { version, shortHash, fullHash, branch, subject }
+  } catch {
+    return { version, shortHash: 'unknown', fullHash: 'unknown', branch: 'unknown', subject: '' }
+  }
+}
+
 function pct(num, den) {
   if (!den || den <= 0) return '0.0%'
   return `${((num / den) * 100).toFixed(1)}%`
@@ -168,9 +188,13 @@ function pct(num, den) {
 
 function buildMarkdownReport(summary) {
   const cov = summary.coverage
+  const rev = summary.revision
   const lines = [
     '# The Mill — Mass Boardstate & Interaction Report',
     '',
+    ...(rev
+      ? [`- **Revision Tested:** \`v${rev.version}\` @ \`${rev.shortHash}\` (branch \`${rev.branch}\`${rev.subject ? ` — ${rev.subject}` : ''})`]
+      : []),
     `- **Total Boardstates / Cases Tested:** ${summary.totalCases.toLocaleString('en-US')} / ${summary.totalPlanned.toLocaleString('en-US')}`,
     `- **Passed:** ${summary.passed.toLocaleString('en-US')} | **Failed:** ${summary.failed.toLocaleString('en-US')}`,
     `- **Wall Time:** ${(summary.wallTimeMs / 1000).toFixed(2)}s (${summary.casesPerSecond.toFixed(1)} cases/sec across ${summary.workers} worker threads)`,
@@ -230,8 +254,12 @@ async function main() {
   const ledger = loadCoverageLedger(ledgerPath, opts.resetLedger)
   const priorTierCVisited = [...ledger.C]
   const priorTierDVisited = [...ledger.D]
+  const revision = getRepoRevisionInfo()
 
   const ramGb = (totalmem() / 1024 ** 3).toFixed(1)
+  console.log(
+    `[mass-test] Revision: v${revision.version} @ ${revision.shortHash} (${revision.branch})${revision.subject ? ` — ${revision.subject}` : ''}`,
+  )
   console.log(
     `[mass-test] Spawning ${opts.workers} worker threads (1 vCPU reserved for coordinator) | System: ${cpus().length} vCPUs, ${ramGb} GB RAM | Tiers: ${opts.tiers.join(',')} (TierB=${opts.tierBWave}${opts.setCodes.length ? `, Sets=${opts.setCodes.join(',')}` : ''}${opts.tiers.includes('D') ? `, AIGames=${opts.aiGames}` : ''}, Prior TierC cards=${priorTierCVisited.length})`,
   )
@@ -462,6 +490,7 @@ async function main() {
 
   const summary = {
     timestamp: new Date().toISOString(),
+    revision,
     workers: opts.workers,
     tiers: opts.tiers,
     tierBWave: opts.tierBWave,
