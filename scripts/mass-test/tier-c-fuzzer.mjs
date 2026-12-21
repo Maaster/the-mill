@@ -572,7 +572,7 @@ export function generateChaosSpec(catalog, seed, { priorTierCVisited = null, set
 
 export function runChaosSeed(catalog, seed, maxActions = 80, options = {}) {
   const rng = createRng(seed ^ 0x9e3779b9)
-  const spec = generateChaosSpec(catalog, seed, options)
+  const spec = options.specOverride ?? generateChaosSpec(catalog, seed, options)
   const game = createMassBoardstate(catalog.cardMap, spec)
 
   game.sba()
@@ -580,6 +580,7 @@ export function runChaosSeed(catalog, seed, maxActions = 80, options = {}) {
   assertBoardInvariants(game, `seed-${seed}:init`)
 
   for (let stepIdx = 0; stepIdx < maxActions; stepIdx += 1) {
+    if (options.onStep) options.onStep(stepIdx, game)
     if (game.state.gameOver) break
     const aliveSeats = game.seats.filter((s) => !s.isEliminated && s.lifeTotal > 0)
     if (aliveSeats.length <= 1) break

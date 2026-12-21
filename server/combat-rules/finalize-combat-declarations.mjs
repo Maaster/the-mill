@@ -1,6 +1,7 @@
 import {
   getLandRulesDefinition,
   maximumBlockCount,
+  withDerivationCache,
 } from '../rules-characteristics.mjs'
 import { currentBlockRequirements, attackerFinalizationError, canProbeAttackAnyOpponent } from '../engine/combat-restrictions.mjs'
 import { defenderAllowsAttack, someDefenderAllowsAttack } from './defender-conditions.mjs'
@@ -212,6 +213,10 @@ export function validateDeclareAttackersStep(seats, turnState) {
 }
 
 export function validateDeclareBlockersStep(seats, turnState) {
+  return withDerivationCache(seats, turnState, () => validateDeclareBlockersStepUncached(seats, turnState))
+}
+
+function validateDeclareBlockersStepUncached(seats, turnState) {
   // CW1, CW2: the "alone", "must be blocked" and Lure checks (also run
   // before blockers are finalized with triggers; passPriority).
   const requirementError = blockingRequirementError(seats, turnState)

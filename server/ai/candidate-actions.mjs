@@ -752,7 +752,12 @@ function getCombatActions(seats, turnState, seat, rng, failedKeys) {
         if (hasKeyword(card, 'Defender')) continue
         if (isSummoningSick(card, turnState)) continue
         const power = getCardPower(card)
-        if (power <= 0) continue
+        const isForcedAttacker = card.mustAttackTurnNumber === turnState.turnNumber
+          || card.mustAttackCombat === true
+          || (Array.isArray(card.goadedBySeatIds) && card.goadedBySeatIds.length > 0)
+          || /\battacks each (?:combat|turn) if able\b/i.test(card.oracle_text ?? '')
+          || failedKeys.has('pass-priority:combat-decl')
+        if (power <= 0 && !isForcedAttacker) continue
         const toughness = getCardToughness(card)
         for (const defender of opponents) {
           const actionKey = `attack:${card.id}:${defender.id}`
@@ -768,7 +773,7 @@ function getCombatActions(seats, turnState, seat, rng, failedKeys) {
             cardId: card.id,
             cardName: card.name,
             label: `Attack seat ${defender.id} with ${card.name} (${power}/${toughness})`,
-            weight: 40 + power * 5,
+            weight: isForcedAttacker ? 240 : 40 + power * 5,
           })
         }
       }
@@ -930,14 +935,17 @@ export function getCandidateActions(seats, turnState, seatId, options = {}) {
   candidates.push(...getCastSpellActions(seats, turnState, seat, rng, failedKeys))
   candidates.push(...getActivateAbilityActions(seats, turnState, seat, rng, failedKeys, activationCounts))
 
-  // 6. Pass priority is ALWAYS legal when holding priority
-  candidates.push({
-    kind: 'pass-priority',
-    event: 'pass-priority',
-    payload: undefined,
-    label: `Pass priority (${turnState.step ?? 'step'}, stack=${turnState.stack?.length ?? 0})`,
-    weight: 5,
-  })
+  // 6. Pass priority is ALWAYS legal when holding priority (unless combat declaration requirements rejected passing in this exact state)
+  if (!failedKeys.has('pass-priority:combat-decl') || !candidates.some((a) => a.kind === 'declare-attacker' || a.kind === 'declare-blocker')) {
+    candidates.push({
+      kind: 'pass-priority',
+      event: 'pass-priority',
+      payload: undefined,
+      actionKey: 'pass-priority:combat-decl',
+      label: `Pass priority (${turnState.step ?? 'step'}, stack=${turnState.stack?.length ?? 0})`,
+      weight: 5,
+    })
+  }
 
   return candidates
 }

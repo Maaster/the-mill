@@ -137,7 +137,11 @@ function substituteSlots(value, instruction, keepTargetSlots = false, keepDelaye
     if (value.unchosen !== undefined) return UNFILLED.has(filled) || filled === undefined ? 'unchosen-target' : filled
     return UNFILLED.has(filled) ? undefined : filled
   }
-  if (Array.isArray(value)) return value.map((entry) => substituteSlots(entry, instruction, keepTargetSlots, keepDelayedEventSlots))
+  if (Array.isArray(value)) {
+    return value
+      .map((entry) => substituteSlots(entry, instruction, keepTargetSlots, keepDelayedEventSlots))
+      .filter((entry) => entry !== undefined && entry !== null)
+  }
   if (value && typeof value === 'object') {
     // A delayed trigger with its own targets fills its program's target slots
     // from them when it triggers ("when you do, return another target card");
@@ -238,12 +242,36 @@ function annotateDecisionLegality(seats, turnState, decision) {
   return decision
 }
 
+function normalizeDecisionChooserSeatId(seats, turnState, decision, fallbackSeatId) {
+  if (!decision || typeof decision !== 'object') return fallbackSeatId
+  const raw = decision.chooserSeatId
+  if (Number.isSafeInteger(raw) && seats.some((s) => s.id === raw && !s.isEliminated && s.resumeToken !== null)) {
+    return raw
+  }
+  if (Number.isSafeInteger(raw) && seats.some((s) => s.id === raw && !s.isEliminated)) {
+    return raw
+  }
+  const fb = Number.isSafeInteger(fallbackSeatId) && seats.some((s) => s.id === fallbackSeatId && !s.isEliminated)
+    ? fallbackSeatId
+    : (seats.find((s) => !s.isEliminated && s.resumeToken !== null)?.id
+      ?? seats.find((s) => !s.isEliminated)?.id
+      ?? 1)
+  decision.chooserSeatId = fb
+  return fb
+}
+
 function openDecision(seats, turnState, stackObject, instructionIndex, decision) {
+  const chooserSeatId = normalizeDecisionChooserSeatId(
+    seats,
+    turnState,
+    decision,
+    stackObject?.controllerSeatId ?? turnState?.activeSeatId,
+  )
   annotateDecisionLegality(seats, turnState, decision)
   turnState.pendingKeywordChoice = {
     // A string literal, so the pending-choice contract test can see it.
     kind: 'effect-decision',
-    chooserSeatId: decision.chooserSeatId,
+    chooserSeatId,
     stackObjectId: stackObject.id,
     sourceCardId: stackObject.sourceCardId,
     sourceCardName: stackObject.cardSnapshot?.name ?? stackObject.label,
@@ -402,12 +430,18 @@ function procedureObject(procedure, turnState) {
 }
 
 function parkProcedure(seats, turnState, procedure, decision) {
+  const chooserSeatId = normalizeDecisionChooserSeatId(
+    seats,
+    turnState,
+    decision,
+    procedure?.controllerSeatId ?? turnState?.activeSeatId,
+  )
   annotateDecisionLegality(seats, turnState, decision)
   turnState.pendingProcedure = procedure
   turnState.pendingKeywordChoice = {
     // A string literal, so the pending-choice contract test can see it.
     kind: 'effect-decision',
-    chooserSeatId: decision.chooserSeatId,
+    chooserSeatId,
     procedureId: procedure.id,
     sourceCardName: procedure.label,
     instructionIndex: -1,

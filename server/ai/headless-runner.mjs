@@ -344,7 +344,7 @@ export async function runHeadlessGame({
         if (retryFound) continue
         const serverTs = serverRef?.getTurnState ? serverRef.getTurnState() : null
         const serverDiag = serverTs
-          ? `, serverPrio=${serverTs.prioritySeatId}, serverChoice=${serverTs.pendingKeywordChoice?.kind ?? serverTs.pendingKeywordChoice?.decision?.type ?? 'none'}`
+          ? `, serverPrio=${serverTs.prioritySeatId}, serverChoice=${serverTs.pendingKeywordChoice?.kind ?? 'none'}, chooser=${serverTs.pendingKeywordChoice?.chooserSeatId ?? 'none'}, decisionType=${serverTs.pendingKeywordChoice?.decision?.type ?? 'none'}, controlled=${JSON.stringify(serverTs.controlledPlayerTurn ?? null)}`
           : ''
         return makeFailure(
           'deadlock-no-legal-actions',
@@ -410,6 +410,17 @@ export async function runHeadlessGame({
 
         if (execRes.response?.timedOut) {
           return makeFailure('socket-timeout', execRes.error, { action })
+        }
+
+        // If pass-priority was rejected during declareAttackers/declareBlockers because a creature must attack/block
+        // (or can't attack/block alone), mark pass-priority as blocked for this state so the bot declares required attackers/blockers!
+        if (
+          action.kind === 'pass-priority'
+          && (ts.step === 'declareAttackers' || ts.step === 'declareBlockers')
+          && /\b(must attack|attack alone|must block|blocked by)\b/i.test(String(execRes.error ?? ''))
+        ) {
+          failedActionKeys.add('pass-priority:combat-decl')
+          continue
         }
 
         // Mandatory action failure (e.g. pending choice rejected or pass-priority rejected) is a real protocol/rules bug

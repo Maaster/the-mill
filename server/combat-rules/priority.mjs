@@ -1,4 +1,4 @@
-import { getLandRulesDefinition } from '../rules-characteristics.mjs'
+import { getLandRulesDefinition, withDerivationCache } from '../rules-characteristics.mjs'
 import { someDefenderAllowsAttack } from './defender-conditions.mjs'
 import { attackerFinalizationError, canProbeAttackAnyOpponent } from '../engine/combat-restrictions.mjs'
 import { creatureCombatPayment } from './payments.mjs'
@@ -46,6 +46,69 @@ export function answerKeywordChoice(seats, turnState, actorSeatId, choice, trigg
   return response
 }
 
+function validateUnfinalizedAttackers(seats, priorityState) {
+  return withDerivationCache(seats, priorityState, () => validateUnfinalizedAttackersUncached(seats, priorityState))
+}
+
+function validateUnfinalizedAttackersUncached(seats, priorityState) {
+  const declaredAttackerIds = new Set(getAttackers(priorityState).map((attack) => attack.cardId))
+  // CW2: "can't attack alone" / "can only attack alone" (506.5).
+  const alone = attackAloneError(seats, priorityState)
+  if (alone) return alone
+  const directed = directedAttackError(seats, priorityState)
+  if (directed) return directed
+  const a9AttackerFinal = attackerFinalizationError(seats, priorityState, declareAttacker)
+  if (a9AttackerFinal) return a9AttackerFinal
+  const forcedAttacker = seats
+    .filter((seat) => seat.id === priorityState.activeSeatId && !seat.isEliminated)
+    .flatMap((seat) => (seat.battlefieldCards ?? []).map((card) => ({ seat, card })))
+    .find(({ seat, card }) => {
+      const characteristics = getCharacteristics(card, seats, priorityState)
+      const requiredByStaticAbility = characteristics.mustAttack === true
+      if (card.mustAttackTurnNumber !== priorityState.turnNumber
+        && card.mustAttackCombat !== true
+        && !requiredByStaticAbility
+        || declaredAttackerIds.has(card.id)
+        || characteristics.cantAttack === true
+        // CW2: attacking would break its "alone" restriction (506.5).
+        || declaredAttackerIds.size === 0 && hasKeyword(card, CANT_ATTACK_ALONE, seats, priorityState)
+        || declaredAttackerIds.size > 0 && hasKeyword(card, CAN_ONLY_ATTACK_ALONE, seats, priorityState)
+        // SC6: no defending player it could attack.
+        || !someDefenderAllowsAttack(seats, priorityState, characteristics, seat.id)
+        // MY4: a cost to attack is never required to be paid (508.1d).
+        || creatureCombatPayment(seats, priorityState, characteristics, 'attack') > 0
+        || !isCreatureWithEffects(card, seats, priorityState)
+        || getPower(card, seats, priorityState) === null
+        || (card.rotation ?? 0) !== 0
+        || hasKeyword(card, 'Defender', seats, priorityState)
+        || card.cantAttackThisTurn === true
+        || typeof card.prohibitAttackAndBlockWhileSourceCardId === 'string'
+        || card.enteredTurnNumber === priorityState.turnNumber
+          && !hasKeyword(card, 'Haste', seats, priorityState)
+        || seat.battlefieldCards.some((permanent) =>
+          landHasRule(getLandRulesDefinition(permanent), 'prohibitsControllerCreaturesAttacking'))) {
+        return false
+      }
+      const hallsOfMistActive = seats.some((owner) =>
+        (owner.battlefieldCards ?? []).some((permanent) =>
+          landHasRule(getLandRulesDefinition(permanent), 'preventsAttackIfAttackedLastTurn')))
+      return !(hallsOfMistActive
+        && card.hallsMistAttackedLastTurn === true
+        && card.hallsMistAttackedControllerSeatId === seat.id)
+        // RV42: "if able" (508.1d): some attack it could be declared for is legal.
+        && canProbeAttackAnyOpponent(seats, priorityState, seat.id, card.id, declareAttacker)
+    })
+  if (forcedAttacker) {
+    return {
+      ok: false,
+      error: `${forcedAttacker.card.name ?? 'That creature'} must attack this turn if able.`,
+    }
+  }
+  const keywordValueError = validateCombatKeywordValues(seats, priorityState)
+  if (keywordValueError) return { ok: false, error: keywordValueError }
+  return null
+}
+
 export function passPriority(seats, turnState, actorSeatId, triggerDefinitions = []) {
   const pendingBlockError = getBlockingPendingInteractionError(turnState, seats, 'passing priority', {
     onlyKeywordCascade: true,
@@ -80,6 +143,18 @@ export function passPriority(seats, turnState, actorSeatId, triggerDefinitions =
     return { ok: false, error: 'It is not your turn to pass priority.' }
   }
 
+  // Prevent the active player from passing priority out of attacker declarations with an illegal attacker set
+  // (so priority never strands on an opponent who cannot declare attackers for the active player).
+  if (
+    priorityState.step === 'declareAttackers'
+    && !priorityState.attackersFinalized
+    && (priorityState.stack ?? []).length === 0
+    && actorSeatId === priorityState.activeSeatId
+  ) {
+    const atkErr = validateUnfinalizedAttackers(seats, priorityState)
+    if (atkErr) return atkErr
+  }
+
   const passed = [...new Set([...(priorityState.passedPrioritySeatIds ?? []), actorSeatId])]
     .filter((seatId) => activePlayers.some((seat) => seat.id === seatId))
   if (passed.length === activePlayers.length) {
@@ -99,61 +174,21 @@ export function passPriority(seats, turnState, actorSeatId, triggerDefinitions =
       return response
     }
     if (priorityState.step === 'declareAttackers' && !priorityState.attackersFinalized) {
-      const declaredAttackerIds = new Set(getAttackers(priorityState).map((attack) => attack.cardId))
-      // CW2: "can't attack alone" / "can only attack alone" (506.5).
-      const alone = attackAloneError(seats, priorityState)
-      if (alone) return alone
-      const directed = directedAttackError(seats, priorityState)
-      if (directed) return directed
-      const a9AttackerFinal = attackerFinalizationError(seats, priorityState, declareAttacker)
-      if (a9AttackerFinal) return a9AttackerFinal
-      const forcedAttacker = seats
-        .filter((seat) => seat.id === priorityState.activeSeatId && !seat.isEliminated)
-        .flatMap((seat) => (seat.battlefieldCards ?? []).map((card) => ({ seat, card })))
-        .find(({ seat, card }) => {
-          const characteristics = getCharacteristics(card, seats, priorityState)
-          const requiredByStaticAbility = characteristics.mustAttack === true
-          if (card.mustAttackTurnNumber !== priorityState.turnNumber
-            && card.mustAttackCombat !== true
-            && !requiredByStaticAbility
-            || declaredAttackerIds.has(card.id)
-            || characteristics.cantAttack === true
-            // CW2: attacking would break its "alone" restriction (506.5).
-            || declaredAttackerIds.size === 0 && hasKeyword(card, CANT_ATTACK_ALONE, seats, priorityState)
-            || declaredAttackerIds.size > 0 && hasKeyword(card, CAN_ONLY_ATTACK_ALONE, seats, priorityState)
-            // SC6: no defending player it could attack.
-            || !someDefenderAllowsAttack(seats, priorityState, characteristics, seat.id)
-            // MY4: a cost to attack is never required to be paid (508.1d).
-            || creatureCombatPayment(seats, priorityState, characteristics, 'attack') > 0
-            || !isCreatureWithEffects(card, seats, priorityState)
-            || getPower(card, seats, priorityState) === null
-            || (card.rotation ?? 0) !== 0
-            || hasKeyword(card, 'Defender', seats, priorityState)
-            || card.cantAttackThisTurn === true
-            || typeof card.prohibitAttackAndBlockWhileSourceCardId === 'string'
-            || card.enteredTurnNumber === priorityState.turnNumber
-              && !hasKeyword(card, 'Haste', seats, priorityState)
-            || seat.battlefieldCards.some((permanent) =>
-              landHasRule(getLandRulesDefinition(permanent), 'prohibitsControllerCreaturesAttacking'))) {
-            return false
+      const atkErr = validateUnfinalizedAttackers(seats, priorityState)
+      if (atkErr) {
+        if (actorSeatId !== priorityState.activeSeatId) {
+          return {
+            ok: true,
+            warning: atkErr.error,
+            turnState: {
+              ...priorityState,
+              prioritySeatId: priorityState.activeSeatId,
+              passedPrioritySeatIds: [],
+            },
           }
-          const hallsOfMistActive = seats.some((owner) =>
-            (owner.battlefieldCards ?? []).some((permanent) =>
-              landHasRule(getLandRulesDefinition(permanent), 'preventsAttackIfAttackedLastTurn')))
-          return !(hallsOfMistActive
-            && card.hallsMistAttackedLastTurn === true
-            && card.hallsMistAttackedControllerSeatId === seat.id)
-            // RV42: "if able" (508.1d): some attack it could be declared for is legal.
-            && canProbeAttackAnyOpponent(seats, priorityState, seat.id, card.id, declareAttacker)
-        })
-      if (forcedAttacker) {
-        return {
-          ok: false,
-          error: `${forcedAttacker.card.name ?? 'That creature'} must attack this turn if able.`,
         }
+        return atkErr
       }
-      const keywordValueError = validateCombatKeywordValues(seats, priorityState)
-      if (keywordValueError) return { ok: false, error: keywordValueError }
       const events = getCombatTriggerEvents(seats, priorityState)
       const queuedTriggerCount = events.length > 0
         ? queueTriggeredAbilities(seats, priorityState, events, triggerDefinitions)

@@ -3,8 +3,10 @@
 // and verifies exact Comprehensive Rules behavior across interacting systems.
 import { beforeAll, describe, expect, it } from 'vitest'
 import { getBattlefieldTriggeredAbilities } from '../server/card-rules.mjs'
-import { declareAttacker, declareBlocker } from '../server/combat-rules.mjs'
+import { declareAttacker, declareBlocker, passPriority } from '../server/combat-rules.mjs'
 import { activateKeywordAbility, resolvePendingKeywordChoice } from '../server/rules-engine.mjs'
+import { getActingSeatForSocket } from '../server/table/seat-session.mjs'
+import { serializeSeatsUncached } from '../server/table-view.mjs'
 import { createBoardstate } from './support/boardstate-builder'
 import { loadCommanderCardMap } from './support/game-fixtures'
 
@@ -101,6 +103,14 @@ const CARD_NAMES = [
   // Wave 5 Colab Run #1 seed=2258 4-player Provoke blockerCorrectionSeatId regression
   'Deftblade Elite',
   'Descendant of Soramaro',
+  // Wave 5 Colab Run #2 regressions (Down for Repairs unchosen optional cardIds slot, Fumiko must-attack pass guard, Bello + Starfield + Jetmir + Life and Limb cache)
+  'Down for Repairs',
+  'Fumiko the Lowblood',
+  'Bello, Bard of the Brambles',
+  'Starfield of Nyx',
+  'Jetmir, Nexus of Revels',
+  'Life and Limb',
+  'Toph, Greatest Earthbender',
 ]
 
 let cards: Map<string, any>
@@ -1079,5 +1089,95 @@ describe('Complex boardstate interactions (#3)', () => {
       game.pass(sid)
     }
     expect(game.state.step).toBe('combatDamage')
+  })
+
+  it('15. Colab Wave 5 Run #2 regressions: Down for Repairs unchosen optional cardIds slot, Fumiko declareAttackers active-seat pass guard, controlledPlayerTurn pending choice routing, and Bello + Starfield + Life and Limb grantAbilities cache', () => {
+    const game = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          life: 40,
+          battlefield: [
+            { name: 'Grizzly Bears', id: 's1-bear' },
+          ],
+          hand: [
+            { name: 'Down for Repairs', id: 'down-for-repairs' },
+          ],
+        },
+        {
+          id: 2,
+          life: 40,
+          battlefield: [
+            { name: 'Fumiko the Lowblood', id: 'fumiko' },
+            { name: 'Bello, Bard of the Brambles', id: 'bello' },
+            { name: 'Starfield of Nyx', id: 'starfield' },
+          ],
+          hand: [
+            { name: 'Lightning Bolt', id: 's2-bolt' },
+            { name: 'Plains', id: 's2-plains' },
+          ],
+        },
+        {
+          id: 3,
+          life: 40,
+          battlefield: [
+            { name: 'Jetmir, Nexus of Revels', id: 'jetmir' },
+            { name: 'Life and Limb', id: 'life-and-limb' },
+          ],
+        },
+        {
+          id: 4,
+          life: 40,
+          battlefield: [
+            { name: 'Toph, Greatest Earthbender', id: 'toph' },
+          ],
+        },
+      ],
+    })
+
+    for (const sid of [1, 2, 3, 4]) {
+      game.seat(sid).manaCounters = { white: 10, blue: 10, black: 10, red: 10, green: 10, colorless: 10 }
+    }
+
+    // (a) Down for Repairs (seed=1273): cast targeting opponent Seat 2 with 0 Attractions (unchosen optional `targetCardId` inside `exists.cardIds: [{ slot: 'targetCardId' }]`)!
+    const castRepairs = game.castFromHand(1, 'down-for-repairs', { targetGroups: [{ seatId: 2 }, null] })
+    expect(castRepairs.ok, castRepairs.error).toBe(true)
+    game.drain()
+    expect(game.seat(2).graveyardCards.some((c: any) => c.id === 's2-bolt')).toBe(true)
+
+    // (b) Fumiko the Lowblood (seed=1253): Seat 1's Grizzly Bears must attack if able; Seat 1's pass in declareAttackers is rejected immediately instead of stranding priority on Seat 2!
+    game.advance('beginningOfCombat', 1)
+    game.state.attackers = []
+    game.state.blockers = []
+    const illegalPass = passPriority(game.seats, game.state, 1, getBattlefieldTriggeredAbilities)
+    expect(illegalPass.ok).toBe(false)
+    expect(illegalPass.error).toMatch(/Grizzly Bears must attack/)
+    expect(game.state.prioritySeatId).toBe(1)
+
+    // (c) controlledPlayerTurn pending choice routing (seed=1271): when Seat 1 controls Seat 2 during Seat 2's turn and an effect-decision opens for Seat 1 (priority=null), Seat 1's socket still receives its pendingRulesChoice!
+    game.seat(1).ownerSocketId = 'socket-s1'
+    game.seat(2).ownerSocketId = 'socket-s2'
+    game.state.activeSeatId = 2
+    game.state.prioritySeatId = null
+    game.state.controlledPlayerTurn = { controllerSeatId: 1, targetSeatId: 2 }
+    game.state.pendingKeywordChoice = {
+      kind: 'effect-decision',
+      chooserSeatId: 1,
+      sourceCardName: 'Test Decision',
+      instructionIndex: 0,
+      decision: { type: 'yesNo', chooserSeatId: 1, prompt: 'Draw a card?' },
+    }
+    expect(getActingSeatForSocket(game.seats, game.state, 'socket-s1')?.id).toBe(1)
+    const serializedForS1 = serializeSeatsUncached(game.seats, game.state, 'socket-s1')
+    expect(serializedForS1.find((s: any) => s.id === 1)?.pendingRulesChoice?.kind).toBe('effect-decision')
+    game.state.pendingKeywordChoice = null
+    delete game.state.controlledPlayerTurn
+
+    // (d) Bello + Starfield of Nyx + Jetmir + Life and Limb + Toph grantAbilities trigger scan (seed=2510): must reuse activeDerivationCache and complete in < 500ms!
+    game.refresh()
+    const t0 = performance.now()
+    const triggers = getBattlefieldTriggeredAbilities(game.seats, [{ type: 'beginning-of-combat', seatId: 2 }], game.state)
+    expect(Array.isArray(triggers)).toBe(true)
+    expect(performance.now() - t0).toBeLessThan(500)
   })
 })

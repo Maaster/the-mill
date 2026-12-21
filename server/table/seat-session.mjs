@@ -26,6 +26,19 @@ export function isSeatUnderPlayerControl(seats, turnState, targetSeatId) {
   return getActiveControlledPlayer(seats, turnState)?.targetSeat.id === targetSeatId
 }
 
+function seatHasDirectPendingInteraction(seat, turnState) {
+  if (!seat) return false
+  return Boolean(
+    turnState?.pendingKeywordChoice?.chooserSeatId === seat.id
+    || turnState?.pendingWardPayment?.payerSeatId === seat.id
+    || seat.pendingDiscover
+    || seat.pendingCascade
+    || seat.pendingMadness
+    || seat.pendingLandcycling
+    || seat.pendingInspection,
+  )
+}
+
 export function getActingSeatForSocket(seats, turnState, socketId) {
   const ownedSeat = getSocketOwnedSeat(seats, socketId)
   if (!ownedSeat) return undefined
@@ -33,6 +46,8 @@ export function getActingSeatForSocket(seats, turnState, socketId) {
   if (!control || control.controllerSeat.id === control.targetSeat.id) return ownedSeat
   if (ownedSeat.id === control.targetSeat.id) return undefined
   if (ownedSeat.id !== control.controllerSeat.id) return ownedSeat
+  if (seatHasDirectPendingInteraction(control.controllerSeat, turnState)) return control.controllerSeat
+  if (seatHasDirectPendingInteraction(control.targetSeat, turnState)) return control.targetSeat
   const decisionSeatId = Number.isSafeInteger(turnState.prioritySeatId)
     ? turnState.prioritySeatId
     : turnState.activeSeatId

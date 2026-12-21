@@ -415,9 +415,13 @@ function getBattlefieldTriggeredAbilitiesLegacy(seats, events = [], turnState = 
         }))
       : [])
   // GA1: the battlefield's card-rule effects, once, for the triggers statics grant.
-  const battlefieldRuleEffects = getBattlefieldContinuousEffects(seats)
-  const hasAnyGrantAbilitiesEffect = battlefieldRuleEffects.some((effect) => effect?.operation?.type === 'grantAbilities')
-    || (turnState.continuousEffects ?? []).some((effect) => effect?.operation?.type === 'grantAbilities')
+  const hasTriggeredGrant = (effect) =>
+    effect?.operation?.type === 'grantAbilities'
+    && Array.isArray(effect.operation.triggeredAbilities)
+    && effect.operation.triggeredAbilities.length > 0
+  const battlefieldRuleEffects = getBattlefieldContinuousEffects(seats, turnState)
+  const hasAnyGrantAbilitiesEffect = battlefieldRuleEffects.some(hasTriggeredGrant)
+    || (turnState.continuousEffects ?? []).some(hasTriggeredGrant)
   const bloodSunActive = isBloodSunActive(seats, turnState, { cardHasRule, hasLostAllAbilities })
   const battlefieldCardIds = new Set()
   for (const seat of seats) {
