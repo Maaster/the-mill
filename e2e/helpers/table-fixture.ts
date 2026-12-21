@@ -110,8 +110,8 @@ export async function openTwoSeats(browser: Browser): Promise<TwoSeatSession> {
     page1,
     page2,
     close: async () => {
-      await ctx1.close()
-      await ctx2.close()
+      await ctx1.close().catch(() => {})
+      await ctx2.close().catch(() => {})
     },
   }
 }

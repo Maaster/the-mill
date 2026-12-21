@@ -468,12 +468,11 @@ test.describe('Pending Decision & Combat Dialog Archetypes (#346 — #21–#27)'
 
       const d1 = page1.locator('#keyword-choice-dialog')
 
-      // 1. Anointed Peacekeeper: choose opponent Bob -> look at Bob's hand -> choose Lightning Bolt.
+      // 1. Anointed Peacekeeper: sole opponent Bob is auto-selected -> look at Bob's hand -> choose Lightning Bolt.
       await page1.locator('[data-testid="player-hand-cards"] img[alt="Anointed Peacekeeper"]').click()
       await expect(page1.locator('[data-testid="stack-item"]').first()).toContainText('Anointed Peacekeeper')
       await passPriorityInOrder(page1, page2)
       await expect(d1).toBeVisible()
-      await d1.getByRole('button', { name: 'Bob', exact: true }).click()
       await expect(d1).toContainText('Lightning Bolt')
       await d1.getByRole('button', { name: /Done looking/i }).click()
       await expect(d1).toBeVisible()
