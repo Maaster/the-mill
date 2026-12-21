@@ -2,6 +2,7 @@
 // Exercises two bots using each seat's redacted `table-state` / `turn-state`,
 // enforces loop/non-progress guards, and writes replayable bug bundles on failure.
 
+import { randomUUID } from 'node:crypto'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -94,7 +95,7 @@ function writeBugBundle(artifactsDir, bundle) {
   return filePath
 }
 
-async function runHeadlessGame({
+export async function runHeadlessGame({
   serverUrl,
   serverRef = null,
   decks = null,
@@ -456,7 +457,7 @@ export async function runHeadlessBatch({
   const playerCount = Math.max(2, Math.min(4, Number(players) || 2))
 
   const batchRng = createRng(seed)
-  const tempDir = join(tmpdir(), `the-mill-ai-selfplay-${process.pid}-${Date.now()}`)
+  const tempDir = join(tmpdir(), `the-mill-ai-selfplay-${process.pid}-${randomUUID().slice(0, 8)}`)
   mkdirSync(tempDir, { recursive: true })
   const tempSavedDecksPath = join(tempDir, 'saved-decks.json')
   const tempTableStatePath = join(tempDir, 'table-state.json')

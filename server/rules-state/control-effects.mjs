@@ -191,11 +191,65 @@ export const endLinkedControl = (card, currentSeatId, sourceCardId = card.contro
 
 // The effects that gave a player who leaves the game control of the permanent end.
 function endControlEffectsOf(card, seatId) {
-  if (card.staticControlEffects?.some((entry) => entry.seatId === seatId)) {
-    card.staticControlEffects = card.staticControlEffects.filter((entry) => entry.seatId !== seatId)
+  const current = controlEffects(card)
+  if (current.length === 0) return
+  let changed = false
+  let next = current
+  const staticEffect = next.find((effect) => effect.key === 'static')
+  if (staticEffect && Array.isArray(staticEffect.fields) && staticEffect.fields.some((entry) => entry.seatId === seatId)) {
+    const remainingStatic = staticEffect.fields.filter((entry) => entry.seatId !== seatId)
+    changed = true
+    if (remainingStatic.length === 0) {
+      next = withoutEffect(next, 'static')
+    } else {
+      next = next.map((effect) => effect.key === 'static'
+        ? { ...effect, fields: remainingStatic, gainer: remainingStatic.at(-1).seatId }
+        : effect)
+    }
   }
-  const keys = controlEffects(card).filter((effect) => effect.gainer === seatId).map((effect) => effect.key)
-  if (keys.length > 0) setControlEffects(card, keys.reduce(withoutEffect, controlEffects(card)))
+  const deadKeys = next.filter((effect) => effect.key !== 'static' && effect.gainer === seatId).map((effect) => effect.key)
+  if (deadKeys.length > 0) {
+    changed = true
+    next = deadKeys.reduce(withoutEffect, next)
+  }
+  if (changed) setControlEffects(card, next)
+}
+
+// CR 800.4c: If a control-changing effect ends, no other control-changing effect applies to the permanent,
+// and the player who controlled it by default has left the game, the permanent is exiled immediately.
+export function exileIfDefaultControllerLeftGame(seats, turnState, card, fromSeat, targetSeatId, events = []) {
+  if (!Number.isSafeInteger(targetSeatId) || targetSeatId === fromSeat?.id) return false
+  if (hasControlEffects(card)) return false
+  const targetSeat = seats.find((s) => s.id === targetSeatId)
+  if (!targetSeat || !targetSeat.isEliminated) return false
+  const idx = (fromSeat?.battlefieldCards ?? []).indexOf(card)
+  if (idx < 0) return false
+  fromSeat.battlefieldCards.splice(idx, 1)
+  fromSeat.battlefieldCount = fromSeat.battlefieldCards.length
+  clearControlEffects(card)
+  delete card.staticControlEffects
+  delete card.staticControlBaseSeatId
+  if (turnState) {
+    if (Array.isArray(turnState.attackers)) {
+      turnState.attackers = turnState.attackers.filter((a) => a.cardId !== card.id)
+    }
+    if (Array.isArray(turnState.blockers)) {
+      turnState.blockers = turnState.blockers.filter((b) => b.cardId !== card.id && b.attackerId !== card.id)
+    }
+  }
+  if (card.isToken !== true) {
+    const ownerId = Number.isSafeInteger(card.ownerSeatId) ? card.ownerSeatId : fromSeat.id
+    const owner = seats.find((s) => s.id === ownerId && !s.isEliminated)
+    if (owner) {
+      owner.exileCards ??= []
+      owner.exileCards.push(card)
+      owner.exileCount = owner.exileCards.length
+    }
+  }
+  if (Array.isArray(events)) {
+    events.push({ type: 'permanent-exiled', cardId: card.id, seatId: fromSeat.id })
+  }
+  return true
 }
 
 // 800.4a: a player leaves the game. Every object that player owns leaves with them, and the effects that gave them control of

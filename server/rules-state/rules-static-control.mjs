@@ -12,7 +12,7 @@
 // Called from performStateBasedActions (rules-state.mjs), before and after
 // the state-based actions, so the static applies as soon as the game state is
 // checked again after the Aura attaches, moves or leaves.
-import { noteStaticControl } from './control-effects.mjs'
+import { exileIfDefaultControllerLeftGame, noteStaticControl } from './control-effects.mjs'
 import { getCardRuleDefinition } from '../card-rules.mjs'
 import { removePermanentFromCombat } from '../engine/combat-restrictions.mjs'
 import { evaluateSourceCondition, findBattlefieldCard, hasLostAllAbilities, withDerivationCache } from '../rules-characteristics.mjs'
@@ -76,6 +76,7 @@ export function applyStaticControlEffects(seats, turnState) {
     const controllerSeatId = noteStaticControl(card, seat.id, next, added)
     const controller = seats.find((candidate) => candidate.id === controllerSeatId && !candidate.isEliminated)
     if (controller && controller.id !== seat.id) moveToSeat(seats, turnState, card, seat, controller, events)
+    else exileIfDefaultControllerLeftGame(seats, turnState, card, seat, controllerSeatId, events)
   }
   return events
 }

@@ -5,6 +5,7 @@ import assert from 'node:assert/strict'
 import { getBattlefieldTriggeredAbilities, getCardSpellDefinition } from '../../server/card-rules.mjs'
 import { castSpell, resolveWardPayment } from '../../server/rules-engine.mjs'
 import { assertBoardInvariants, createMassBoardstate } from './harness.mjs'
+import { buildWave5TierAMatrices } from './tier-a-wave5-matrices.mjs'
 
 export function buildTierATasks(catalog) {
   const { cardMap } = catalog
@@ -1241,6 +1242,7 @@ export function buildTierATasks(catalog) {
     }
   }
 
+  tasks.push(...buildWave5TierAMatrices(catalog))
   return tasks
 }
 

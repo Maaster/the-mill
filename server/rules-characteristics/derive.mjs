@@ -509,6 +509,7 @@ export function deriveCardCharacteristics(
     { __postLayerStage: 'type', layer: 40.5 },
     { __postLayerStage: 'color', layer: 50.5 },
     { __postLayerStage: 'ability', layer: 60.5 },
+    { __postLayerStage: 'attachedPt', layer: 72.55 },
     { __postLayerStage: 'pt', layer: 72.6 },
   ]
   const layeredWithCounters = [
@@ -534,6 +535,7 @@ export function deriveCardCharacteristics(
       else if (effect.__postLayerStage === 'type') applyPostLayerTypeStatics(ctx)
       else if (effect.__postLayerStage === 'color') applyPostLayerColorStatics(ctx)
       else if (effect.__postLayerStage === 'ability') applyPostLayerKeywordStatics(ctx)
+      else if (effect.__postLayerStage === 'attachedPt') applyAttachedModifiers(ctx, { ptOnly: true })
       else if (effect.__postLayerStage === 'pt') applyPostLayerPowerToughnessStatics(ctx)
       else {
         applyEffect(effect)

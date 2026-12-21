@@ -121,7 +121,34 @@ export async function loadMassCatalog() {
   }
 
   complexCards.sort((a, b) => b.complexity - a.complexity || a.card.name.localeCompare(b.card.name))
-  cachedMassCatalog = { cardMap, fullSet, definitions, fullCards, complexCards }
+
+  let planarCards = []
+  ensureCardCatalogSync(sqliteCatalogPath)
+  if (existsSync(sqliteCatalogPath)) {
+    const db = await openReadOnlySqlite(sqliteCatalogPath)
+    try {
+      const rows = db
+        .prepare("SELECT id, name, type_line, oracle_text, scryfall_uri FROM cards WHERE type_line LIKE 'Plane %' OR type_line = 'Plane' OR type_line = 'Phenomenon' ORDER BY name")
+        .all()
+      const seenPlanar = new Set()
+      for (const r of rows) {
+        const key = String(r.name).toLowerCase()
+        if (seenPlanar.has(key)) continue
+        seenPlanar.add(key)
+        planarCards.push({
+          id: String(r.id),
+          name: String(r.name),
+          type_line: String(r.type_line ?? ''),
+          oracle_text: String(r.oracle_text ?? ''),
+          scryfall_uri: String(r.scryfall_uri ?? ''),
+        })
+      }
+    } finally {
+      db.close()
+    }
+  }
+
+  cachedMassCatalog = { cardMap, fullSet, definitions, fullCards, complexCards, planarCards }
   return cachedMassCatalog
 }
 

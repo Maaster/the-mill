@@ -10,7 +10,7 @@ import {
   clearPutIntoGraveyardThisCombat,
   recordLastCombatAttackedOpponent,
 } from '../engine/domains/choices-and-players.mjs'
-import { endTemporaryControl } from '../rules-state/control-effects.mjs'
+import { endTemporaryControl, exileIfDefaultControllerLeftGame } from '../rules-state/control-effects.mjs'
 import { isAttractionCard } from '../engine/attractions.mjs'
 import { performRollToVisitAttractions } from '../engine/ops/attractions.mjs'
 import { isContraptionCard, performCrankUpkeep } from '../engine/contraptions.mjs'
@@ -514,6 +514,8 @@ export function advanceCombatStep(seats, turnState, triggerDefinitions = [], kee
               dest.battlefieldCards.push(c)
               dest.battlefieldCount = dest.battlefieldCards.length
             }
+          } else {
+            exileIfDefaultControllerLeftGame(seats, nextState, c, s, returnToSeatId)
           }
         }
       }

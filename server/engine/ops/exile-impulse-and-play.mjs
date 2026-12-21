@@ -6,6 +6,7 @@ import { abilityLoss, deriveCardCharacteristics, findBattlefieldCard } from '../
 import { attachEquipmentToTarget, canAuraEnchantCreature, putFaceDownCardOntoBattlefield } from '../../rules-permanents.mjs'
 import { exilePermanentForRules } from '../../rules-state.mjs'
 import { putCardIntoGraveyard } from '../../rules-state/graveyard-moves.mjs'
+import { separateMergedCards } from '../../rules-state/lki-and-attachments.mjs'
 import { returnExiledCardToBattlefield } from '../../rules-state/rules-linked-exile.mjs'
 import { moveCardToExile, moveCardToHand, moveCardToLibrary } from '../../table/card-movement.mjs'
 import { getOpponentSearchTopCardsLimit } from '../domains/zone-and-target-rules.mjs'
@@ -386,19 +387,35 @@ export const blink = defineOp({
     if (step.bind) ctx.bindings[step.bind] = []
     const you = resolvePlayer(ctx, 'you')
     // T2-B5: exile all targets simultaneously first, then return all simultaneously (CR 603.6a / 614.12).
+    // CR 731.3 / 731.3c: if an exiled permanent was a merged permanent, it separates into its individual component cards in exile
+    // and each non-token component card returns to the battlefield as an independent permanent.
     const toReturn = []
     for (const { card, seat } of resolveObjects(ctx, step.objects)) {
       const ownerSeatId = Number.isSafeInteger(card.ownerSeatId) ? card.ownerSeatId : seat.id
       const owner = ctx.seats.find((item) => item.id === ownerSeatId && !item.isEliminated)
       if (!owner) return step.error ?? 'The creature owner is no longer in the game.'
-      const controller = step.underOwner === true ? owner : you
-      if (!controller) return step.error ?? 'The controller returning the creature is no longer in the game.'
+      const wasMerged = Array.isArray(card.mutateStack) && card.mutateStack.length > 0
+      const componentSpecs = wasMerged
+        ? card.mutateStack
+          .filter((comp) => comp && comp.isToken !== true && typeof comp.id === 'string')
+          .map((comp) => ({
+            id: comp.id,
+            ownerSeatId: Number.isSafeInteger(comp.ownerSeatId) ? comp.ownerSeatId : ownerSeatId,
+          }))
+        : [{ id: card.id, ownerSeatId }]
       const exiled = exilePermanentForRules(ctx.seats, ctx.turnState, card.id)
       if (!exiled) continue
       ctx.events.push(exiled.event)
-      const exiledCard = owner.exileCards?.find((item) => item.id === card.id)
-      if (!exiledCard || exiledCard.isToken === true) continue
-      toReturn.push({ owner, controller, exiledCard })
+      if (wasMerged) separateMergedCards(ctx.seats)
+      for (const comp of componentSpecs) {
+        const compOwner = ctx.seats.find((item) => item.id === comp.ownerSeatId && !item.isEliminated)
+        if (!compOwner) continue
+        const controller = step.underOwner === true ? compOwner : you
+        if (!controller) return step.error ?? 'The controller returning the creature is no longer in the game.'
+        const exiledCard = compOwner.exileCards?.find((item) => item.id === comp.id)
+        if (!exiledCard || exiledCard.isToken === true) continue
+        toReturn.push({ owner: compOwner, controller, exiledCard })
+      }
     }
     for (const { owner, controller, exiledCard } of toReturn) {
       if (step.faceDown === true) {

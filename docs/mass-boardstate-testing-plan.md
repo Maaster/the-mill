@@ -22,7 +22,7 @@ Because `the-mill` compiles every card definition (`server/card-scripts/base/`, 
 
 ---
 
-## 2. The 4-Layer Mass Testing Architecture
+## 2. The 5-Layer Mass Testing Architecture
 
 ### Layer 1 — Tier A: Combinatorial Comprehensive Rules Seam Matrices (`scripts/mass-test/tier-a-matrices.mjs`)
 Deterministic cross-products over notorious Comprehensive Rules judge corner cases where multiple subsystems collide simultaneously.
@@ -42,6 +42,13 @@ Deterministic cross-products over notorious Comprehensive Rules judge corner cas
   - `A9-Planeswalker-And-Battle-Combat` (`32`): Direct combat damage to planeswalkers and Siege battles, trample/deathtouch/lifelink interactions, zero-loyalty/zero-defense SBAs, and Siege defeat → transformed exile cast offers (CR 310.11b).
   - `A10-Linked-Exile-And-Flicker` (`30`): CR 610.3 linked-exile return chains (`Banishing Light`, `Oblivion Ring`, `Ossification`) and flicker/blink (`Cloudshift`, `Ephemerate`), verifying CR 400.7 new-object identity reset and counter/damage clearing.
   - `A11-Counter-And-Token-Chains` (`36`): Token/counter multipliers (`Doubling Season`, `Anointed Procession`, `Hardened Scales`, `Vorinclex, Monstrous Raider`) × `+1/+1` & `-1/-1` counter annihilation (CR 704.5q) × token creation pipelines.
+
+- **Implemented in Wave 5 (`1,531` cases across 17 matrices `A1`–`A16`, 100% green):**
+  - `A12-Mutate-Merge-Piles` (`96`): Merged Mutate creatures (`Vulpikeet`, `Gemrazer`, `Dreamtail Heron`, `Glowstone Recluse` over/under non-Human hosts) × `Humility`, `Clone` (CR 729.2a), `Cloudshift` flicker separation & dual return (CR 731.3c), `Unsummon` bounce, `Murder` death, and double-mutate stacks.
+  - `A13-FaceDown-And-Rooms` (`34`): `Ixidron` mass face-down × `+1/+1` counters × `Bonesplitter` Equipment Layer 7c vs `Humility` Layer 7b (CR 613.4b/c, CR 614.12) + live two-door cast & `unlockDoor` sweep across all catalog `Room` cards (CR 709.5).
+  - `A14-Multiplayer-Control-800-4a` (`24`): 4-player layered control-change chains (`Owner S1 -> Control Magic / Mind Control S2 -> Act of Treason S3`) × eliminating `S3`, `S2`, `S1`, and CR 800.4c exile when the default controller already left the game.
+  - `A15-ExtraTurns-And-EndTheTurn` (`5`): 4-player LIFO extra-turn ordering (`Time Warp`) and `"End the turn"` (`Time Stop`, `Discontinuity`) exiling uncounterable spells (`Supreme Verdict`, `Abrupt Decay`) from the stack (CR 500.7, CR 721).
+  - `A16-Planechase-Full-Sweep` (`257`): Live 4-player `performPlaneswalk`, static continuous-effect derivation, and `triggerChaosEnsues` across all `161` official Planechase Planes & Phenomena + 4-player `Monarch` & `Initiative` elimination heir transfers.
 
 ---
 
@@ -77,7 +84,13 @@ In-process deterministic fuzzer that ranks catalog cards by AST complexity, drop
 
 ---
 
-### Layer 4 — Permanent Local Vitest Ratchet (`tests/complex-boardstates.test.ts`)
+### Layer 4 — Tier D: Full-Stack Socket.IO + Redacted `table-view` + Heuristic AI Self-Play (`scripts/mass-test/tier-d-ai-selfplay.mjs`)
+- Synthesizes 100-card color-identity-legal singleton Commander decks drawn from across all `32,681` `full` catalog cards (prioritizing unvisited cards in `coverage-ledger.json`) and plays multi-turn 2-player and 4-player Commander games over real Socket.IO against an isolated per-worker `createTableServer` (`server.mjs`).
+- Exercises the entire production stack end-to-end: Socket.IO event validation (`server/app/sockets/*.mjs`), per-seat hidden-information redaction (`server/table-view.mjs`), `server/client-cast.mjs` & mana auto-tapping, mulligans, commander tax, and `server/ai/bot-core.mjs` mandatory choice/priority invariants.
+
+---
+
+### Layer 5 — Permanent Local Vitest Ratchet (`tests/complex-boardstates.test.ts`)
 - Every Colab failure emits a self-contained reproduction spec (`test-results/mass-test/repros.test.ts`) and Markdown report.
 - Each uncovered engine bug or card-script defect is fixed at the root (`server/engine/` or `server/card-scripts/authored/cards/`) and distilled into a fast, permanent regression test in [`tests/complex-boardstates.test.ts`](../tests/complex-boardstates.test.ts) using [`tests/support/boardstate-builder.ts`](../tests/support/boardstate-builder.ts).
 - Local `npm run validate` stays fast while monotonically ratcheting rules accuracy upward.
@@ -91,4 +104,5 @@ In-process deterministic fuzzer that ranks catalog cards by AST complexity, drop
 | **Wave 1** | Declarative boardstate builder, 6 Tier A matrices, 10 Tier B cohorts, Tier C 2P/4P Chaos Fuzzer (12 decision types), 7.5× nested-static derivation cache speedup, 7 Vitest regressions | 1,097 | 2m 44s | **Complete (`v0.32.5`)** |
 | **Wave 2** | 12 Tier A matrices (`A1`–`A11`, `1,115` cases), 25 Tier B live cohorts (`3,000` cards), upgraded Tier C fuzzer (activated/loyalty/Equip/graveyard actions, `500` seeds `251..750`), 10 Vitest regressions, activation/mana-ability derivation caching | 4,615 | 4m 53s | **Complete (`v0.33.4`)** |
 | **Wave 3** | 100% live-execution Tier B (`B1`–`B43`, `32,681 / 32,681` `full` cards = `100.0%`) + coverage-guided Tier C sweep (`751..1250`, `coverage-ledger.json`) + 12 permanent Vitest regressions | 34,573 | 5m 54s | **Complete (`v0.34.2`)** |
-| **Wave 4** | Standing new-set & engine-change gate (`--set <codes>`, integrated with [`docs/new-set-workflow.md`](new-set-workflow.md) & [`The Mill Automatic Testing.ipynb`](../The%20Mill%20Automatic%20Testing.ipynb)) + ongoing `SEED_OFFSET = 1251+` Chaos campaigns | Ongoing | ~1–6m / run | **Active (`v0.34.2`)** |
+| **Wave 4** | Standing new-set & engine-change gate (`--set <codes>`, integrated with [`docs/new-set-workflow.md`](new-set-workflow.md) & [`The Mill Automatic Testing.ipynb`](../The%20Mill%20Automatic%20Testing.ipynb)) + ongoing `SEED_OFFSET = 1251+` Chaos campaigns | Ongoing | ~1–6m / run | **Complete (`v0.34.2`)** |
+| **Wave 5** | 17 Tier A matrices (`A1`–`A16`, `1,531` cases incl. Mutate, Rooms, 4P CR 800.4c, all `161` Planechase cards) + `2,500`-seed × `50`-action deep Tier C campaign (`1251..3750`) + **Tier D Full-Stack Socket.IO AI Self-Play** (`70` 2P/4P Commander games) | 37,059 | ~15–20m / run | **In Progress (`v0.35.0`)** |

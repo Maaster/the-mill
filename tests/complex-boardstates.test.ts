@@ -90,6 +90,13 @@ const CARD_NAMES = [
   'Healing Salve',
   'Commandeer',
   'Opt',
+  // Wave 5 CR regressions (A12 Mutate blink CR 731.3c, A13 Equipment Layer 7c vs Humility & Ixidron CR 614.12, A14 CR 800.4c)
+  'Vulpikeet',
+  'Cloudshift',
+  'Bonesplitter',
+  'Ixidron',
+  'Control Magic',
+  'Naturalize',
 ]
 
 let cards: Map<string, any>
@@ -918,5 +925,93 @@ describe('Complex boardstate interactions (#3)', () => {
     expect(game.state.stack).toHaveLength(0)
     game.advance('precombatMain', 1)
     expect(game.state.activeSeatId).toBe(2)
+  })
+
+  it('13. Wave 5 CR regressions: Cloudshift splits merged Mutate piles (CR 731.3c), Bonesplitter Layer 7c applies after Humility Layer 7b + suppresses Ixidron entry (CR 613.4c / 614.12), and CR 800.4c exiles permanents whose default controller left the game', () => {
+    const game = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          life: 40,
+          battlefield: [
+            { name: 'Serra Angel', id: 'angel-host' },
+            { name: 'Grizzly Bears', id: 'equipped-bear' },
+            { name: 'Bonesplitter', id: 'splitter', attachedTo: 'equipped-bear' },
+          ],
+          hand: [
+            { name: 'Vulpikeet', id: 'vulpikeet' },
+            { name: 'Cloudshift', id: 'cloudshift' },
+            { name: 'Ixidron', id: 'ixidron' },
+          ],
+        },
+        { id: 2, life: 40 },
+        {
+          id: 3,
+          life: 40,
+          hand: [{ name: 'Control Magic', id: 'ctrl-magic' }],
+        },
+        {
+          id: 4,
+          life: 40,
+          hand: [{ name: 'Naturalize', id: 'naturalize' }],
+        },
+      ],
+    })
+
+    for (const sid of [1, 2, 3, 4]) {
+      game.seat(sid).manaCounters = { white: 15, blue: 15, black: 15, red: 15, green: 15, colorless: 15 }
+    }
+
+    // (a) CR 731.3c: Mutate Vulpikeet over Serra Angel, then blink with Cloudshift -> both components return as separate permanents!
+    const mutCast = game.castFromHand(1, 'vulpikeet', { targetCardId: 'angel-host' }, { mutate: true, mutateTop: true })
+    expect(mutCast.ok, mutCast.error).toBe(true)
+    game.drain()
+    expect(game.view('angel-host').name).toBe('Vulpikeet')
+    expect(game.view('angel-host').keywords).toContain('Vigilance')
+    expect(game.view('angel-host').power).toBe(3) // 2/3 Vulpikeet + 1 (+1/+1 counter)
+
+    const blinkCast = game.castFromHand(1, 'cloudshift', { targetCardId: 'angel-host' })
+    expect(blinkCast.ok, blinkCast.error).toBe(true)
+    game.drain()
+    const s1Names = game.seat(1).battlefieldCards.map((c: any) => c.name)
+    expect(s1Names).toContain('Serra Angel')
+    expect(s1Names).toContain('Vulpikeet')
+
+    // (b) CR 613.4b vs 613.4c + CR 614.12: Under Humility, Grizzly Bears + Bonesplitter (+2/+0) is 3/1 (1/1 base + 2/0 Layer 7c),
+    // and Ixidron entering under Humility does NOT turn creatures face down!
+    game.put(2, 'Humility', 'humility')
+    game.sba()
+    expect(game.view('equipped-bear').power).toBe(3)
+    expect(game.view('equipped-bear').toughness).toBe(1)
+
+    const ixCast = game.castFromHand(1, 'ixidron')
+    expect(ixCast.ok, ixCast.error).toBe(true)
+    game.drain()
+    expect(Boolean(game.find('equipped-bear')?.isFaceDown)).toBe(false)
+    expect(game.view('ixidron').power).toBe(1)
+    expect(game.view('ixidron').toughness).toBe(1)
+    game.seat(2).battlefieldCards = game.seat(2).battlefieldCards.filter((c: any) => c.id !== 'humility')
+    game.sba()
+
+    // (c) CR 800.4c: Seat 2 put a creature owned by Seat 1 onto the battlefield under Seat 2's default control (e.g. Bribery);
+    // Seat 3 steals it with Control Magic; Seat 2 is eliminated; Seat 4 destroys Control Magic -> creature is exiled immediately!
+    const bribed = game.put(2, 'Colossal Dreadmaw', 'bribed-dino')
+    bribed.ownerSeatId = 1
+    game.state.activeSeatId = 3
+    game.state.prioritySeatId = 3
+    expect(game.castFromHand(3, 'ctrl-magic', { targetCardId: 'bribed-dino' }).ok).toBe(true)
+    game.drain()
+    expect(game.seat(3).battlefieldCards.some((c: any) => c.id === 'bribed-dino')).toBe(true)
+
+    game.seat(2).lifeTotal = 0
+    game.sba()
+    expect(game.seat(2).isEliminated).toBe(true)
+    expect(game.seat(3).battlefieldCards.some((c: any) => c.id === 'bribed-dino')).toBe(true)
+
+    expect(game.castFromHand(4, 'naturalize', { targetCardId: 'ctrl-magic' }).ok).toBe(true)
+    game.drain()
+    game.sba()
+    expect(game.find('bribed-dino')).toBeUndefined()
+    expect(game.seat(1).exileCards.some((c: any) => c.id === 'bribed-dino')).toBe(true)
   })
 })

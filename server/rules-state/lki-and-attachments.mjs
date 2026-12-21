@@ -1,4 +1,4 @@
-import { clearControlEffects, endLinkedControl, linkedControlEffects } from './control-effects.mjs'
+import { clearControlEffects, endLinkedControl, exileIfDefaultControllerLeftGame, linkedControlEffects } from './control-effects.mjs'
 import { noteRegenerated } from '../engine/counter-helpers.mjs'
 import { clearRegenerationShields, useRememberedRegenerationShield } from '../engine/regeneration-and-cost-rules.mjs'
 import { getDamageEventsThisTurn } from '../engine/damage-history.mjs'
@@ -521,6 +521,7 @@ export function endLinkedControlWhere(seats, ends, at) {
         const originalSeatId = endLinkedControl(card, seat.id, effect.controlLinkedSourceCardId)
         const original = seats.find((candidate) => candidate.id === originalSeatId && !candidate.isEliminated)
         if (original && original.id !== seat.id) returnLinkedControl(card, seat, original, at)
+        else exileIfDefaultControllerLeftGame(seats, at.turnState, card, seat, originalSeatId, at.events)
       }
     }
   }

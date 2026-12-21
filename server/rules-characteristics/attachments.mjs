@@ -8,7 +8,7 @@ import {
   isSeatCommanderCard,
 } from './shared.mjs'
 
-export function applyAttachedModifiers(ctx) {
+export function applyAttachedModifiers(ctx, { ptOnly = false } = {}) {
   const {
     card,
     continuousEffects,
@@ -28,55 +28,59 @@ export function applyAttachedModifiers(ctx) {
       .filter((equipment) => equipment.attachedToCardId === card.id)
       .map((equipment) => ({ seat: equipmentSeat, card: equipment })))
   for (const { seat: equipmentSeat, card: equipment } of attachmentEntries) {
-      if (Number.isSafeInteger(equipment.attachedBasePower)) {
-        derived.power = equipment.attachedBasePower
-      }
-      if (Number.isSafeInteger(equipment.attachedBaseToughness)) {
-        derived.toughness = equipment.attachedBaseToughness
-      }
-      if (equipment.attachedBasePowerFromControllerLifeTotal === true
-        && Number.isSafeInteger(equipmentSeat.lifeTotal)) {
-        derived.power = equipmentSeat.lifeTotal
-      }
-      if (equipment.attachedBaseToughnessFromControllerLifeTotal === true
-        && Number.isSafeInteger(equipmentSeat.lifeTotal)) {
-        derived.toughness = equipmentSeat.lifeTotal
-      }
-      if (typeof equipment.chosenCreatureName === 'string') {
-        derived.name = equipment.chosenCreatureName
-      }
-      if (typeof equipment.chosenCreatureType === 'string') {
-        const [cardTypes] = derived.typeLine.split(/\s+[—-]\s+/, 2)
-        derived.typeLine = `${cardTypes} — ${equipment.chosenCreatureType}`
-      }
-      if (equipment.attachedBecomesCreature === true) {
-        const [cardTypes, subtypeLine = ''] = derived.typeLine.split(/\s+[—-]\s+/, 2)
-        const types = cardTypes.split(/\s+/).filter((type) =>
-          type.toLocaleLowerCase('en') !== 'planeswalker')
-        if (!types.some((type) => type.toLocaleLowerCase('en') === 'creature')) {
-          types.push('Creature')
+      if (!ptOnly) {
+        if (Number.isSafeInteger(equipment.attachedBasePower)) {
+          derived.power = equipment.attachedBasePower
         }
-        derived.typeLine = `${types.join(' ')}${subtypeLine ? ` — ${subtypeLine}` : ''}`
-        if (derived.power === null) derived.power = 0
-        if (derived.toughness === null) derived.toughness = 0
+        if (Number.isSafeInteger(equipment.attachedBaseToughness)) {
+          derived.toughness = equipment.attachedBaseToughness
+        }
+        if (equipment.attachedBasePowerFromControllerLifeTotal === true
+          && Number.isSafeInteger(equipmentSeat.lifeTotal)) {
+          derived.power = equipmentSeat.lifeTotal
+        }
+        if (equipment.attachedBaseToughnessFromControllerLifeTotal === true
+          && Number.isSafeInteger(equipmentSeat.lifeTotal)) {
+          derived.toughness = equipmentSeat.lifeTotal
+        }
+        if (typeof equipment.chosenCreatureName === 'string') {
+          derived.name = equipment.chosenCreatureName
+        }
+        if (typeof equipment.chosenCreatureType === 'string') {
+          const [cardTypes] = derived.typeLine.split(/\s+[—-]\s+/, 2)
+          derived.typeLine = `${cardTypes} — ${equipment.chosenCreatureType}`
+        }
+        if (equipment.attachedBecomesCreature === true) {
+          const [cardTypes, subtypeLine = ''] = derived.typeLine.split(/\s+[—-]\s+/, 2)
+          const types = cardTypes.split(/\s+/).filter((type) =>
+            type.toLocaleLowerCase('en') !== 'planeswalker')
+          if (!types.some((type) => type.toLocaleLowerCase('en') === 'creature')) {
+            types.push('Creature')
+          }
+          derived.typeLine = `${types.join(' ')}${subtypeLine ? ` — ${subtypeLine}` : ''}`
+          if (derived.power === null) derived.power = 0
+          if (derived.toughness === null) derived.toughness = 0
+        }
+        if (equipment.attachedToLand === true
+          && equipment.grantsAttachedLandIndestructible === true
+          && /\bLand\b/i.test(derived.typeLine)
+          && !derived.keywords.some((keyword) =>
+            keyword.toLocaleLowerCase('en') === 'indestructible')) {
+          derived.keywords.push('Indestructible')
+        }
       }
-      if (equipment.attachedToLand === true
-        && equipment.grantsAttachedLandIndestructible === true
-        && /\bLand\b/i.test(derived.typeLine)
-        && !derived.keywords.some((keyword) =>
-          keyword.toLocaleLowerCase('en') === 'indestructible')) {
-        derived.keywords.push('Indestructible')
+      if (ptOnly) {
+        if (derived.power !== null && Number.isSafeInteger(equipment.attachedPowerBonus)) {
+          derived.power += equipment.attachedPowerBonus
+        }
+        if (derived.toughness !== null && Number.isSafeInteger(equipment.attachedToughnessBonus)) {
+          derived.toughness += equipment.attachedToughnessBonus
+        }
       }
-      if (derived.power !== null && Number.isSafeInteger(equipment.attachedPowerBonus)) {
-        derived.power += equipment.attachedPowerBonus
-      }
-      if (derived.toughness !== null && Number.isSafeInteger(equipment.attachedToughnessBonus)) {
-        derived.toughness += equipment.attachedToughnessBonus
-      }
-      if (equipment.attachedDoesNotUntapWhileAttached === true) {
+      if (!ptOnly && equipment.attachedDoesNotUntapWhileAttached === true) {
         derived.doesNotUntap = true
       }
-      if (equipment.attachedProtectionFromCommanderColors === true) {
+      if (!ptOnly && equipment.attachedProtectionFromCommanderColors === true) {
         const commanderIdentity = new Set(
           getSeatCommanders(equipmentSeat, seats)
             .flatMap((commander) => commander?.color_identity ?? [])
@@ -102,8 +106,8 @@ export function applyAttachedModifiers(ctx) {
           }
         }
       }
-      if (equipment.attachedCanBlockAdditional === true) allowAdditionalBlock(derived)
-      const scaling = equipment.attachedScaling
+      if (!ptOnly && equipment.attachedCanBlockAdditional === true) allowAdditionalBlock(derived)
+      const scaling = ptOnly ? equipment.attachedScaling : null
       if (scaling && typeof scaling === 'object' && options.skipDynamicPowerToughness !== true) {
         let scalingCount = 0
         if (scaling.per === 'charge-counter-on-source') {
@@ -427,24 +431,28 @@ export function applyAttachedModifiers(ctx) {
                             === condition.color.toLocaleUpperCase('en'))
                         : false
           if (applies) {
-            if (derived.power !== null && Number.isSafeInteger(conditionalBonus.power)) {
-              derived.power += conditionalBonus.power
-            }
-            if (derived.toughness !== null && Number.isSafeInteger(conditionalBonus.toughness)) {
-              derived.toughness += conditionalBonus.toughness
-            }
-            for (const keyword of Array.isArray(conditionalBonus.grantedKeywords)
-              ? conditionalBonus.grantedKeywords
-              : []) {
-              if (typeof keyword === 'string'
-                && !derived.keywords.some((current) =>
-                  current.toLocaleLowerCase('en') === keyword.toLocaleLowerCase('en'))) {
-                derived.keywords.push(keyword)
+            if (ptOnly) {
+              if (derived.power !== null && Number.isSafeInteger(conditionalBonus.power)) {
+                derived.power += conditionalBonus.power
+              }
+              if (derived.toughness !== null && Number.isSafeInteger(conditionalBonus.toughness)) {
+                derived.toughness += conditionalBonus.toughness
+              }
+            } else {
+              for (const keyword of Array.isArray(conditionalBonus.grantedKeywords)
+                ? conditionalBonus.grantedKeywords
+                : []) {
+                if (typeof keyword === 'string'
+                  && !derived.keywords.some((current) =>
+                    current.toLocaleLowerCase('en') === keyword.toLocaleLowerCase('en'))) {
+                  derived.keywords.push(keyword)
+                }
               }
             }
           }
         }
       }
+      if (ptOnly) continue
       const isAttacking = (turnState?.attackers ?? []).some((attack) => attack.cardId === card.id)
       if (isAttacking && equipment.attachedMustBeBlockedWhileAttacking === true) {
         derived.mustBeBlockedWhileAttacking = true
@@ -642,22 +650,29 @@ export function applyAttachedModifiers(ctx) {
           : null
         if (!equipped || equipped.seat.id !== cardController.id
           || equipped.card.id === card.id) continue
-        if (Number.isSafeInteger(equipment.attachedOtherCommanderPowerBonus)
-          && derived.power !== null) {
-          derived.power += equipment.attachedOtherCommanderPowerBonus
-        }
-        if (Number.isSafeInteger(equipment.attachedOtherCommanderToughnessBonus)
-          && derived.toughness !== null) {
-          derived.toughness += equipment.attachedOtherCommanderToughnessBonus
-        }
-        for (const keyword of equipment.attachedOtherCommanderGrantedKeywords ?? []) {
-          if (typeof keyword === 'string'
-            && !derived.keywords.some((current) =>
-              current.toLocaleLowerCase('en') === keyword.toLocaleLowerCase('en'))) {
-            derived.keywords.push(keyword)
+        if (ptOnly) {
+          if (Number.isSafeInteger(equipment.attachedOtherCommanderPowerBonus)
+            && derived.power !== null) {
+            derived.power += equipment.attachedOtherCommanderPowerBonus
+          }
+          if (Number.isSafeInteger(equipment.attachedOtherCommanderToughnessBonus)
+            && derived.toughness !== null) {
+            derived.toughness += equipment.attachedOtherCommanderToughnessBonus
+          }
+        } else {
+          for (const keyword of equipment.attachedOtherCommanderGrantedKeywords ?? []) {
+            if (typeof keyword === 'string'
+              && !derived.keywords.some((current) =>
+                current.toLocaleLowerCase('en') === keyword.toLocaleLowerCase('en'))) {
+              derived.keywords.push(keyword)
+            }
           }
         }
       }
     }
   }
+}
+
+export function applyAttachedPowerToughnessModifiers(ctx) {
+  applyAttachedModifiers(ctx, { ptOnly: true })
 }
