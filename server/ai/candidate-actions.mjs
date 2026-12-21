@@ -930,10 +930,27 @@ export function getCandidateActions(seats, turnState, seatId, options = {}) {
     if (candidates.length > 0) return candidates
   }
 
-  // 5. Normal priority actions (lands, spells, abilities)
+  // 5. Normal priority actions (lands, spells, abilities, free planar die roll)
   candidates.push(...getPlayLandActions(seats, turnState, seat, rng, failedKeys))
   candidates.push(...getCastSpellActions(seats, turnState, seat, rng, failedKeys))
   candidates.push(...getActivateAbilityActions(seats, turnState, seat, rng, failedKeys, activationCounts))
+  if (
+    turnState.planechaseEnabled === true
+    && (turnState.planarDieRollsThisTurn ?? 0) === 0
+    && isSorcerySpeedWindow(turnState, seat.id, { requirePriority: false })
+    && !failedKeys.has('roll-planar-die:free')
+    && (activationCounts.get('planar-die-free') ?? 0) < 1
+  ) {
+    candidates.push({
+      kind: 'roll-planar-die',
+      event: 'roll-planar-die',
+      payload: undefined,
+      actionKey: 'roll-planar-die:free',
+      capKey: 'planar-die-free',
+      label: 'Roll the planar die ({0})',
+      weight: 22,
+    })
+  }
 
   // 6. Pass priority is ALWAYS legal when holding priority (unless combat declaration requirements rejected passing in this exact state)
   const mustDeclareAttackerNow = turnState.step === 'declareAttackers'

@@ -17,6 +17,7 @@ import { createTableServer } from '../../server.mjs'
 import { toImportedDeckCard } from '../../server/ai/deck-loader.mjs'
 import { runHeadlessGame } from '../../server/ai/headless-runner.mjs'
 import { createRng } from '../../server/ai/rng.mjs'
+import { hasPlayableLandBack } from '../../server/faces/face-facts.mjs'
 
 const COLOR_TO_BASIC = {
   W: 'Plains',
@@ -109,6 +110,7 @@ function buildTierDPools(catalog, setFilterNames = null) {
 
   const commanders = []
   const nonlandPool = []
+  const landPool = []
 
   for (const item of catalog.fullCards) {
     const card = item.card ?? item
@@ -118,22 +120,30 @@ function buildTierDPools(catalog, setFilterNames = null) {
     if (/\bBasic\b/i.test(tl)) continue
 
     const ci = getCardColorIdentity(card)
-    const entry = { card, ci, tl, isLand: /\bLand\b/i.test(tl), isCreature: /\bCreature\b/i.test(tl) }
+    const frontTl = tl.split('//')[0] ?? tl
+    const entry = {
+      card,
+      ci,
+      tl,
+      isLand: /\bLand\b/i.test(frontTl) || hasPlayableLandBack(card),
+      isCreature: /\bCreature\b/i.test(frontTl),
+    }
 
     if (
       /\bLegendary\b/i.test(tl)
       && /\bCreature\b/i.test(tl)
       && !tl.includes('//')
-      && ci.length >= 2
       && (!setFilterNames || setFilterNames.has(card.name) || commanders.length < 40)
     ) {
       commanders.push(entry)
     }
 
-    if (!entry.isLand) {
+    if (entry.isLand) {
       if (!setFilterNames || setFilterNames.has(card.name)) {
-        nonlandPool.push(entry)
+        landPool.push(entry)
       }
+    } else if (!setFilterNames || setFilterNames.has(card.name)) {
+      nonlandPool.push(entry)
     }
   }
 
@@ -157,15 +167,23 @@ function buildTierDPools(catalog, setFilterNames = null) {
     }
   }
 
-  const pools = { commanders, nonlandPool }
+  const pools = { commanders, nonlandPool, landPool }
   if (!setFilterNames) catalog._tierDPools = pools
   return pools
 }
 
 export function synthesizeCommanderDeck(catalog, seed, { setFilterNames = null, priorVisitedSet = null } = {}) {
   const rng = createRng(seed)
-  const { commanders, nonlandPool } = buildTierDPools(catalog, setFilterNames)
-  const cmdEntry = commanders[rng.int(0, commanders.length - 1)]
+  const { commanders, nonlandPool, landPool } = buildTierDPools(catalog, setFilterNames)
+  const unvisitedCommanders = priorVisitedSet
+    ? commanders.filter((e) => !priorVisitedSet.has(e.card.name))
+    : []
+  // Prefer multi-color commanders (broadest color identity for deck synthesis) or unvisited legendary commanders
+  const multiColorCmds = commanders.filter((e) => e.ci.length >= 2)
+  const cmdPool = unvisitedCommanders.length > 0 && rng.next() < 0.5
+    ? unvisitedCommanders
+    : (multiColorCmds.length > 0 ? multiColorCmds : commanders)
+  const cmdEntry = cmdPool[rng.int(0, cmdPool.length - 1)]
   const cmdColors = new Set(cmdEntry.ci)
   const usedNames = new Set([cmdEntry.card.name])
   const mainCards = []
@@ -192,7 +210,7 @@ export function synthesizeCommanderDeck(catalog, seed, { setFilterNames = null, 
   const unvisited = priorVisitedSet
     ? legalCandidates.filter((e) => !priorVisitedSet.has(e.card.name))
     : []
-  const poolOrder = unvisited.length >= 40
+  const poolOrder = unvisited.length > 0
     ? [...rng.shuffle(unvisited), ...rng.shuffle(legalCandidates.filter((e) => priorVisitedSet.has(e.card.name)))]
     : rng.shuffle(legalCandidates)
 
@@ -213,10 +231,28 @@ export function synthesizeCommanderDeck(catalog, seed, { setFilterNames = null, 
     mainCards.push(entry.card)
   }
 
-  // Add lands up to 99 main-deck cards
+  // Add lands up to 99 main-deck cards: include up to 16 color-identity-legal unvisited/catalog nonbasic lands + basics!
   if (cmdColors.size >= 2) addByName('Command Tower')
   addByName('Evolving Wilds')
   addByName('Terramorphic Expanse')
+
+  const legalLands = landPool.filter(
+    (e) => !usedNames.has(e.card.name) && isColorIdentitySubset(e.ci, cmdColors),
+  )
+  const unvisitedLands = priorVisitedSet
+    ? legalLands.filter((e) => !priorVisitedSet.has(e.card.name))
+    : []
+  const landOrder = unvisitedLands.length > 0
+    ? [...rng.shuffle(unvisitedLands), ...rng.shuffle(legalLands.filter((e) => priorVisitedSet.has(e.card.name)))]
+    : rng.shuffle(legalLands)
+  let nonbasicLandsAdded = 0
+  for (const lEntry of landOrder) {
+    if (nonbasicLandsAdded >= 16 || mainCards.length >= 82) break
+    if (usedNames.has(lEntry.card.name)) continue
+    usedNames.add(lEntry.card.name)
+    mainCards.push(lEntry.card)
+    nonbasicLandsAdded += 1
+  }
 
   const basicNames = [...cmdColors]
     .map((c) => COLOR_TO_BASIC[c])
@@ -231,14 +267,32 @@ export function synthesizeCommanderDeck(catalog, seed, { setFilterNames = null, 
     landIdx += 1
   }
 
-  const cardNames = [cmdEntry.card.name, ...new Set(mainCards.map((c) => c.name))]
+  // Synthesize a 15-card Wish / Lesson sideboard prioritizing any remaining unvisited cards across all colors!
+  const sideboardCards = []
+  const sbPool = priorVisitedSet
+    ? [...rng.shuffle(nonlandPool.filter((e) => !usedNames.has(e.card.name) && !priorVisitedSet.has(e.card.name))),
+       ...rng.shuffle(landPool.filter((e) => !usedNames.has(e.card.name) && !priorVisitedSet.has(e.card.name)))]
+    : []
+  const fallbackSb = sbPool.length >= 15 ? sbPool : [...sbPool, ...rng.shuffle(nonlandPool.filter((e) => !usedNames.has(e.card.name))).slice(0, 20)]
+  for (const sbEntry of fallbackSb) {
+    if (sideboardCards.length >= 15) break
+    if (usedNames.has(sbEntry.card.name)) continue
+    usedNames.add(sbEntry.card.name)
+    sideboardCards.push(sbEntry.card)
+  }
+
+  const cardNames = [
+    cmdEntry.card.name,
+    ...new Set(mainCards.map((c) => c.name)),
+    ...new Set(sideboardCards.map((c) => c.name)),
+  ]
 
   return {
     deck: {
       deckName: `Synthesized ${cmdEntry.card.name} (#${seed})`,
       commanderCards: [toImportedDeckCard(cmdEntry.card)],
       mainDeck: mainCards.map((c) => toImportedDeckCard(c)),
-      sideboard: [],
+      sideboard: sideboardCards.map((c) => ({ ...toImportedDeckCard(c), quantity: 1 })),
     },
     cardNames,
   }
@@ -250,7 +304,7 @@ export function buildTierDTasks(
     aiGames = 70,
     aiMaxTurns = 14,
     aiMaxActions = 450,
-    seedOffset = 1251,
+    seedOffset = 3751,
     priorTierDVisited = [],
     setFilterNames = null,
   } = {},
@@ -260,10 +314,15 @@ export function buildTierDTasks(
 
   for (let idx = 0; idx < aiGames; idx += 1) {
     const seed = seedOffset + idx
-    // Alternate 2-player duel Commander and 4-player multiplayer Commander pods
+    // Alternate 2P duel Commander, 4P multiplayer Commander, and Special-Mode Planechase + Wishboard Commander!
     const players = idx % 2 === 0 ? 2 : 4
-    const suite = players === 2 ? 'D1-SocketIO-AI-SelfPlay-2P' : 'D2-SocketIO-AI-SelfPlay-4P'
-    const title = `Full-Stack Socket.IO AI Commander (${players}P, seed=${seed}, maxTurns=${aiMaxTurns}, maxActions=${aiMaxActions})`
+    const planechase = idx % 3 === 2
+    const suite = planechase
+      ? 'D3-SocketIO-Planechase-And-Wishboards'
+      : players === 2
+        ? 'D1-SocketIO-AI-SelfPlay-2P'
+        : 'D2-SocketIO-AI-SelfPlay-4P'
+    const title = `Full-Stack Socket.IO AI Commander (${players}P${planechase ? ' + Planechase' : ''}, seed=${seed}, maxTurns=${aiMaxTurns}, maxActions=${aiMaxActions})`
 
     const buildGameDecks = () => {
       const seatBundles = []
@@ -300,6 +359,7 @@ export function buildTierDTasks(
           maxActionsPerTurn: 90,
           maxTotalActions: aiMaxActions,
           stepTimeoutMs: 8000,
+          planechase,
           artifactsDir: null,
           verbose: false,
         })

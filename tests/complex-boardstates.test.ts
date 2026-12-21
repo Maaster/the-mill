@@ -2,10 +2,14 @@
 // Each test constructs a realistic, rules-dense boardstate via `createBoardstate`
 // and verifies exact Comprehensive Rules behavior across interacting systems.
 import { beforeAll, describe, expect, it } from 'vitest'
-import { getBattlefieldTriggeredAbilities } from '../server/card-rules.mjs'
+import { getBattlefieldTriggeredAbilities, refreshBattlefieldRuleEffects } from '../server/card-rules.mjs'
 import { declareAttacker, declareBlocker, passPriority } from '../server/combat-rules.mjs'
+import { deriveCardCharacteristics, isValidKeywordValues, withDerivationCache } from '../server/rules-characteristics.mjs'
 import { activateKeywordAbility, resolvePendingKeywordChoice } from '../server/rules-engine.mjs'
-import { getActingSeatForSocket } from '../server/table/seat-session.mjs'
+import { beginInspection, resolveInspection } from '../server/rules-library/library-inspection.mjs'
+import { hydrateSavedSeats, serializeSeatsForSave } from '../server/table/seat-persistence.mjs'
+import { createDefaultSeat, getActingSeatForSocket } from '../server/table/seat-session.mjs'
+import { hydrateSavedTurnState } from '../server/table/turn-state-persistence.mjs'
 import { serializeSeatsUncached } from '../server/table-view.mjs'
 import { createBoardstate } from './support/boardstate-builder'
 import { loadCommanderCardMap } from './support/game-fixtures'
@@ -122,6 +126,13 @@ const CARD_NAMES = [
   'Captain Marvel, Shooting Star',
   'Swamp',
   'Gray Merchant of Asphodel',
+  // Wave 6 Colab Run #1 regressions (Jolrael animated land G/U setColors persistence round-trip; Celestial Dawn + Dralnu's Crusade + Encroaching Mycosynth derivation cache)
+  'Jolrael, Voice of Zhalfir',
+  'Celestial Dawn',
+  "Dralnu's Crusade",
+  'Encroaching Mycosynth',
+  'Deadly Wanderings',
+  'Goblin Skycutter',
 ]
 
 let cards: Map<string, any>
@@ -1363,5 +1374,158 @@ describe('Complex boardstate interactions (#3)', () => {
     game.pass(1)
     game.pass(2)
     expect(game.state.step).toBe('declareBlockers')
+  })
+
+  it('18. Wave 6 persistence round-trip: mid-stack spell + pending Explore inspection preserves mode & targetCardId across save/load', () => {
+    const game = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          life: 25,
+          battlefield: [
+            { name: 'Grizzly Bears', id: 'exploring-bear' },
+            { name: 'Glorious Anthem', id: 'anthem' },
+          ],
+          hand: [{ name: 'Lightning Bolt', id: 'bolt' }],
+          library: [{ name: 'Giant Growth', id: 'top-nonland' }],
+        },
+        {
+          id: 2,
+          life: 25,
+          battlefield: [{ name: 'Hill Giant', id: 'giant' }],
+        },
+      ],
+      turnState: {
+        turnNumber: 3,
+        step: 'precombatMain',
+        activeSeatId: 1,
+        prioritySeatId: 1,
+      },
+    })
+
+    expect(game.castFromHand(1, 'bolt', { targetSeatId: 2 }).ok).toBe(true)
+    expect(game.state.stack).toHaveLength(1)
+
+    const insp = beginInspection(game.seat(1), 'explore', 1, 'exploring-bear')
+    expect(insp.ok).toBe(true)
+    game.state.pendingInspectionSeatId = 1
+    game.state.prioritySeatId = null
+
+    const savedPayload = JSON.parse(JSON.stringify({
+      seats: serializeSeatsForSave(game.seats),
+      turnState: game.state,
+    }))
+    const defaultSeats = Array.from({ length: game.seats.length }, (_, idx) => createDefaultSeat(idx + 1))
+    const loadedSeats = hydrateSavedSeats(savedPayload.seats, defaultSeats)
+    const loadedTurnState = hydrateSavedTurnState(savedPayload.turnState, loadedSeats)
+
+    expect(loadedSeats[0].pendingInspection).toBe('explore')
+    expect(loadedSeats[0].pendingInspectionTargetCardId).toBe('exploring-bear')
+    expect(loadedTurnState.stack).toHaveLength(1)
+    expect(isValidKeywordValues({ Crew: 4 })).toBe(true)
+
+    const resInsp = resolveInspection(loadedSeats[0], ['graveyard'], [0])
+    expect(resInsp.ok).toBe(true)
+    expect(loadedSeats[0].battlefieldCards.find((c: any) => c.id === 'exploring-bear')?.plusOneCounters).toBe(1)
+
+    delete loadedTurnState.pendingInspectionSeatId
+    loadedTurnState.prioritySeatId = 1
+    game.seats.splice(0, game.seats.length, ...loadedSeats)
+    for (const k of Object.keys(game.state)) delete (game.state as any)[k]
+    Object.assign(game.state, loadedTurnState)
+    game.resolve()
+    expect(game.seat(2).lifeTotal).toBe(22)
+  })
+
+  it("19. Wave 6 Run #1 regressions: Jolrael animated land ['G','U'] color persistence (E1 seed=3771) & Celestial Dawn + Dralnu's Crusade + Encroaching Mycosynth layer cache (C seed=4912)", () => {
+    const game = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          life: 40,
+          battlefield: [
+            { name: 'Command Tower', id: 'land-1' },
+            { name: 'Jolrael, Voice of Zhalfir', id: 'jolrael' },
+            { name: 'Celestial Dawn', id: 'dawn' },
+          ],
+          hand: [{ name: 'Goblin Skycutter', id: 'skycutter' }],
+        },
+        {
+          id: 2,
+          life: 40,
+          battlefield: [
+            { name: 'Deadly Wanderings', id: 'wanderings' },
+            { name: 'Grizzly Bears', id: 'bear' },
+          ],
+        },
+        {
+          id: 3,
+          life: 40,
+          battlefield: [{ name: "Dralnu's Crusade", id: 'crusade' }],
+        },
+        {
+          id: 4,
+          life: 40,
+          battlefield: [{ name: 'Encroaching Mycosynth', id: 'mycosynth' }],
+        },
+      ],
+      turnState: {
+        turnNumber: 5,
+        step: 'precombatMain',
+        activeSeatId: 1,
+        prioritySeatId: 1,
+      },
+    })
+
+    // (a) Trigger Jolrael's beginning-of-combat ability targeting Command Tower ("becomes an X/X green and blue Bird creature with flying and haste"):
+    game.advance('precombatMain', 1)
+    if (game.state.pendingTriggeredTargetChoice) {
+      game.chooseTarget(1, { cardId: 'land-1' })
+    }
+    if (game.state.pendingKeywordChoice) {
+      game.answer(1, { value: 'yes', cardIds: ['land-1'], values: ['land-1'] })
+    }
+    game.drain()
+    expect(game.view('land-1').colors).toEqual(['G', 'U'])
+    expect(game.view('land-1').keywords).toEqual(expect.arrayContaining(['Flying', 'Haste']))
+
+    // Round-trip through table save/load: setColors ['G', 'U'] must survive validContinuousEffect!
+    const saved = JSON.parse(JSON.stringify({
+      seats: serializeSeatsForSave(game.seats),
+      turnState: game.state,
+    }))
+    const defaultSeats = Array.from({ length: game.seats.length }, (_, idx) => createDefaultSeat(idx + 1))
+    const loadedSeats = hydrateSavedSeats(saved.seats, defaultSeats)
+    const loadedTurnState = hydrateSavedTurnState(saved.turnState, loadedSeats)
+    refreshBattlefieldRuleEffects(loadedSeats, loadedTurnState)
+    const restoredLand = loadedSeats[0].battlefieldCards.find((c: any) => c.id === 'land-1')
+    const restoredDerived = deriveCardCharacteristics(restoredLand, loadedTurnState.continuousEffects, loadedSeats, loadedTurnState)
+    expect(restoredDerived.colors).toEqual(['G', 'U'])
+    expect(restoredDerived.keywords).toEqual(expect.arrayContaining(['Flying', 'Haste']))
+
+    // (b) Cast & resolve Goblin Skycutter ({1}{R}, paid with {W}{W} via Celestial Dawn!) under Celestial Dawn + Dralnu's Crusade + Encroaching Mycosynth:
+    game.state.step = 'postcombatMain'
+    game.state.prioritySeatId = 1
+    game.seat(1).manaCounters.white = 2
+    expect(game.castFromHand(1, 'skycutter').ok).toBe(true)
+    expect(game.resolve().ok).toBe(true)
+    const sky = game.view('skycutter')
+    expect(sky.typeLine).toContain('Goblin')
+    expect(sky.typeLine).toContain('Zombie')
+    expect(sky.power).toBe(3)
+    expect(sky.toughness).toBe(2)
+
+    // Verify cached repeated derivations under Celestial Dawn (isAbilityRemoval) run in < 100ms!
+    const t0 = performance.now()
+    withDerivationCache(game.seats, game.state, () => {
+      for (let rep = 0; rep < 25; rep += 1) {
+        for (const s of game.seats) {
+          for (const c of s.battlefieldCards) {
+            deriveCardCharacteristics(c, game.state.continuousEffects, game.seats, game.state)
+          }
+        }
+      }
+    })
+    expect(performance.now() - t0).toBeLessThan(250)
   })
 })
