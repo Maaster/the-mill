@@ -36,7 +36,24 @@ function effectReads(effect) {
 
 // Whether an ability-removing effect applies to a permanent, judged from the
 // permanent's characteristics at the start of the effect's layer.
-function removalAppliesTo(removal, card, continuousEffects, seats, turnState, deriveCardCharacteristics) {
+function removalAppliesTo(removal, card, continuousEffects, seats, turnState, deriveCardCharacteristics, activeCache = null) {
+  if (activeCache?.byRemovalApplies) {
+    let row = activeCache.byRemovalApplies.get(removal)
+    if (row?.has(card)) return row.get(card)
+    const probe = { layer: effectLayer(removal), dependency: removal, changed: false }
+    state.probeDepth += 1
+    try {
+      deriveCardCharacteristics(card, continuousEffects, seats, turnState, { dependencyProbe: probe })
+    } finally {
+      state.probeDepth -= 1
+    }
+    if (!row) {
+      row = new Map()
+      activeCache.byRemovalApplies.set(removal, row)
+    }
+    row.set(card, probe.changed)
+    return probe.changed
+  }
   const probe = { layer: effectLayer(removal), dependency: removal, changed: false }
   state.probeDepth += 1
   try {
@@ -85,7 +102,7 @@ function isPureAddSubtypeOperation(op) {
 // layer. Effects that remove abilities do not exist yet, so a dependency on
 // an ability's existence cannot arise; one that changes only what an effect
 // does to its objects (a counted amount) is not checked.
-export function effectDependsOn(dependent, dependency, card, continuousEffects, seats, turnState, deriveCardCharacteristics) {
+export function effectDependsOn(dependent, dependency, card, continuousEffects, seats, turnState, deriveCardCharacteristics, activeCache = null) {
   const layer = effectLayer(dependent)
   const writes = LAYER_WRITES[layer]
   if (!writes || effectLayer(dependency) !== layer) return false
@@ -93,7 +110,7 @@ export function effectDependsOn(dependent, dependency, card, continuousEffects, 
   // source.
   if (isAbilityRemoval(dependency) && dependent.isCardRuleEffect === true) {
     const source = findBattlefieldCard(seats, dependent.sourceCardId)?.card
-    if (source && removalAppliesTo(dependency, source, continuousEffects, seats, turnState, deriveCardCharacteristics)) return true
+    if (source && removalAppliesTo(dependency, source, continuousEffects, seats, turnState, deriveCardCharacteristics, activeCache)) return true
   }
   const reads = effectReads(dependent)
   // The copy layer changes everything, including the name.
@@ -527,16 +544,25 @@ export function createEffectApplies(ctx) {
 // in an earlier layer keeps applying (613.6). Pieces of one ability share
 // an `ability` key.
 export function createEffectExists(ctx) {
-  const { continuousEffects, seats, turnState, deriveCardCharacteristics } = ctx
-  const removals = continuousEffects.filter(isAbilityRemoval)
+  const { continuousEffects, seats, turnState, deriveCardCharacteristics, activeCache } = ctx
+  let removals
+  if (activeCache) {
+    activeCache.removals ??= continuousEffects.filter(isAbilityRemoval)
+    removals = activeCache.removals
+  } else {
+    removals = continuousEffects.filter(isAbilityRemoval)
+  }
   const begun = new Set()
-  const removalMemo = new Map()
+  const localMemo = activeCache ? null : new Map()
   const removes = (removal, source) => {
-    const key = `${removal.id}|${source.id}`
-    if (!removalMemo.has(key)) {
-      removalMemo.set(key, removalAppliesTo(removal, source, continuousEffects, seats, turnState, deriveCardCharacteristics))
+    if (activeCache) {
+      return removalAppliesTo(removal, source, continuousEffects, seats, turnState, deriveCardCharacteristics, activeCache)
     }
-    return removalMemo.get(key)
+    const key = `${removal.id}|${source.id}`
+    if (!localMemo.has(key)) {
+      localMemo.set(key, removalAppliesTo(removal, source, continuousEffects, seats, turnState, deriveCardCharacteristics, null))
+    }
+    return localMemo.get(key)
   }
   return (effect, existing) => {
     if (removals.length === 0 || effect.isCardRuleEffect !== true || typeof effect.sourceCardId !== 'string') return true

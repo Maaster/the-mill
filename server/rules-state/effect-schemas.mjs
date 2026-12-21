@@ -165,6 +165,20 @@ const CONTINUOUS_OPERATION_TYPES = new Set([
   'setBasicLandType',
   'addProtectionQualities',
   'logGroup',
+  // Runtime modify / assimilate / combat continuous effect operations
+  'replaceCardTypes',
+  'removeCardTypes',
+  'removeCreatureTypes',
+  'replaceCreatureSubtypes',
+  'removeSubtypes',
+  'addColors',
+  'assignCombatDamageByToughness',
+  'assignCombatDamageAsUnblocked',
+  'grantAbilities',
+  'prohibitActivation',
+  'restrictTargeting',
+  'restrictBlocking',
+  'goad',
 ])
 
 // B19: durations an effect states for itself (611.2a), which don't end when its source leaves.
@@ -308,8 +322,8 @@ export function validContinuousEffect(effect) {
   // of spells or abilities your opponents control" (ST4): a filter on the
   // targeting source, and/or only its controller's opponents.
   if (operation.type === 'restrictTargeting') {
-    return Object.keys(operation).every((key) => ['type', 'sourceFilter', 'opponentsOnly'].includes(key))
-      && (operation.sourceFilter !== undefined || operation.opponentsOnly === true)
+    return Object.keys(operation).every((key) => ['type', 'sourceFilter', 'opponentsOnly', 'only'].includes(key))
+      && (operation.sourceFilter !== undefined || operation.opponentsOnly === true || operation.only !== undefined)
       && (operation.opponentsOnly === undefined || operation.opponentsOnly === true)
       && (operation.sourceFilter === undefined || operation.sourceFilter !== null
         && typeof operation.sourceFilter === 'object' && OBJECT_FILTER.check(operation.sourceFilter, 'sourceFilter') === null)
@@ -365,10 +379,10 @@ export function validContinuousEffect(effect) {
   if (operation.type === 'setBasicLandSubtype') {
     return ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'].includes(operation.subtype)
   }
-  if (operation.type === 'setColors') {
+  if (operation.type === 'setColors' || operation.type === 'addColors') {
     return Array.isArray(operation.colors)
       && operation.colors.length <= 6
-      && operation.colors.every((color) => ['white', 'blue', 'black', 'red', 'green', 'colorless'].includes(color))
+      && operation.colors.every((color) => ['W', 'U', 'B', 'R', 'G', 'C', 'white', 'blue', 'black', 'red', 'green', 'colorless'].includes(color))
   }
   if (operation.type === 'copyCharacteristics') {
     return typeof operation.typeLine === 'string'
@@ -376,7 +390,7 @@ export function validContinuousEffect(effect) {
       && Number.isSafeInteger(operation.toughness)
       && Array.isArray(operation.colors)
       && operation.colors.length <= 6
-      && operation.colors.every((color) => ['white', 'blue', 'black', 'red', 'green', 'colorless'].includes(color))
+      && operation.colors.every((color) => ['W', 'U', 'B', 'R', 'G', 'C', 'white', 'blue', 'black', 'red', 'green', 'colorless'].includes(color))
       && Array.isArray(operation.keywords)
       && operation.keywords.every((keyword) => typeof keyword === 'string')
   }

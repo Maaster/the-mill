@@ -345,7 +345,12 @@ async function main() {
         const watchdog = setInterval(() => {
           if (settled || !isReady || !activeTask) return
           const taskElapsed = performance.now() - taskStartedAt
-          if (taskElapsed > opts.taskTimeoutMs) {
+          // Tier D runs full-stack 4-player WebSocket games (with its own internal 8s per-step watchdog),
+          // so allow 240s of wall time under 7-worker CPU contention before terminating a worker.
+          const effectiveTimeoutMs = activeTask.tier === 'D'
+            ? Math.max(opts.taskTimeoutMs, 240_000)
+            : opts.taskTimeoutMs
+          if (taskElapsed > effectiveTimeoutMs) {
             settled = true
             clearInterval(watchdog)
             worker.terminate().catch(() => {})
