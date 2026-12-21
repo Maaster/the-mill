@@ -509,8 +509,9 @@ export function startNextTriggeredTargetChoice(seats, turnState, events = []) {
                 || Number(graveyardCard?.cmc ?? graveyardCard?.mana_value ?? 0)
                   === targetManaValue)
           })
-        if (candidateCards.length === 0) {
+        if (candidateCards.length === 0 || candidateCards.length < (instruction.minimumTargets ?? 0)) {
           stackObject.instructions[instructionIndex] = noEffectProgram()
+          stackObject.multipleTargetsChosen = true
           continue
         }
         return askTriggerTarget(seats, turnState, events, stackObject, true, {
@@ -533,8 +534,9 @@ export function startNextTriggeredTargetChoice(seats, turnState, events = []) {
             && isLegalTarget(seats, turnState,
               { ...legalTargetTemplate, cardId: candidate.id },
               stackObject.controllerSeatId, stackObject.cardSnapshot))
-        if (candidateCards.length === 0) {
+        if (candidateCards.length === 0 || candidateCards.length < (instruction.minimumTargets ?? 0)) {
           stackObject.instructions[instructionIndex] = noEffectProgram()
+          stackObject.multipleTargetsChosen = true
           continue
         }
         return askTriggerTarget(seats, turnState, events, stackObject, true, {
@@ -548,6 +550,7 @@ export function startNextTriggeredTargetChoice(seats, turnState, events = []) {
       if (stackObject.multipleTargets === true
         && stackObject.targetKind === 'creature'
         && (Number.isSafeInteger(stackObject.maxTargets)
+          || Number.isSafeInteger(instruction.maxTargets)
           || instruction.supportXTargets === true)
         && targetTemplate) {
         const candidateCards = seats.flatMap((seat) => (seat.battlefieldCards ?? []).map((card) => ({
@@ -555,15 +558,16 @@ export function startNextTriggeredTargetChoice(seats, turnState, events = []) {
         }))).filter((candidate) => isLegalTarget(seats, turnState,
           { ...legalTargetTemplate, cardId: candidate.id },
           stackObject.controllerSeatId, stackObject.cardSnapshot))
-        if (candidateCards.length === 0) {
+        if (candidateCards.length === 0 || candidateCards.length < (instruction.minimumTargets ?? 0)) {
           stackObject.instructions[instructionIndex] = noEffectProgram()
+          stackObject.multipleTargetsChosen = true
           continue
         }
         return askTriggerTarget(seats, turnState, events, stackObject, true, {
           instructionIndex,
           targetKind: 'creature',
           candidateCards,
-          maxTargets: Math.min(stackObject.maxTargets ?? stackObject.eventXValue
+          maxTargets: Math.min(stackObject.maxTargets ?? instruction.maxTargets ?? stackObject.eventXValue
             ?? candidateCards.length, candidateCards.length),
           minimumTargets: instruction.minimumTargets ?? 0,
         })
@@ -587,8 +591,9 @@ export function startNextTriggeredTargetChoice(seats, turnState, events = []) {
             stackObject.controllerSeatId,
             stackObject.cardSnapshot,
           ))
-        if (candidateCards.length === 0) {
+        if (candidateCards.length === 0 || candidateCards.length < (instruction.minimumTargets ?? 0)) {
           stackObject.instructions[instructionIndex] = noEffectProgram()
+          stackObject.multipleTargetsChosen = true
           continue
         }
         const eligibleOpponentCount = new Set(candidateCards.map((candidate) => candidate.seatId)).size

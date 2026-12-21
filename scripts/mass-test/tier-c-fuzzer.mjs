@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict'
 import { createRng } from '../../server/ai/rng.mjs'
-import { getBattlefieldTriggeredAbilities, getCardActivatedAbilities, getCardSpellDefinition } from '../../server/card-rules.mjs'
+import { getBattlefieldTriggeredAbilities, getCardActivatedAbilities, getCardSpell, getCardSpellDefinition } from '../../server/card-rules.mjs'
 import { advanceCombatStep, declareAttacker, declareBlocker, passPriority, resolveCombatDamage } from '../../server/combat-rules.mjs'
 import { castSpell, resolveMadness, resolvePendingKeywordChoice, resolveWardPayment } from '../../server/rules-engine.mjs'
 import { resolveCascade, resolveDiscover } from '../../server/rules-library/cascade-discover.mjs'
@@ -42,13 +42,69 @@ function isSafeFuzzHandCard(card) {
 }
 
 let cachedPools = null
-function getComplexFuzzPools(catalog) {
-  if (cachedPools) return cachedPools
-  const topPool = catalog.complexCards.slice(0, 3000).map((e) => e.card)
-  const permanents = topPool.filter(isSafeMidgameBattlefieldSeed)
-  const handPool = topPool.filter(isSafeFuzzHandCard)
-  cachedPools = { permanents, handPool }
+let cachedPoolKey = null
+function getComplexFuzzPools(catalog, priorTierCVisited = null, setFilterNames = null) {
+  const visitedSet = priorTierCVisited instanceof Set
+    ? priorTierCVisited
+    : Array.isArray(priorTierCVisited)
+      ? new Set(priorTierCVisited)
+      : new Set()
+  const focusSet = setFilterNames instanceof Set && setFilterNames.size > 0 ? setFilterNames : null
+  const poolKey = `${catalog.fullCards.length}:${visitedSet.size}:${focusSet ? focusSet.size : 0}`
+  if (cachedPools && cachedPoolKey === poolKey) return cachedPools
+
+  // High-complexity pool: all cards with AST complexity >= 6 (~11,000 multi-system cards)
+  const highPool = catalog.complexCards.map((e) => e.card)
+  const highPermanents = highPool.filter(isSafeMidgameBattlefieldSeed)
+  const highHands = highPool.filter(isSafeFuzzHandCard)
+
+  // Coverage-guided full-catalog pool: target-set cards first (if --set active), then unvisited cards, then by complexity
+  const orderedFull = [...catalog.fullCards]
+    .sort((a, b) => {
+      if (focusSet) {
+        const aInSet = focusSet.has(a.card.name) ? 0 : 1
+        const bInSet = focusSet.has(b.card.name) ? 0 : 1
+        if (aInSet !== bInSet) return aInSet - bInSet
+      }
+      const aUnvis = visitedSet.has(a.card.name) ? 1 : 0
+      const bUnvis = visitedSet.has(b.card.name) ? 1 : 0
+      if (aUnvis !== bUnvis) return aUnvis - bUnvis
+      return b.complexity - a.complexity || a.card.name.localeCompare(b.card.name)
+    })
+    .map((e) => e.card)
+
+  const allPermanents = orderedFull.filter(isSafeMidgameBattlefieldSeed)
+  const allHands = orderedFull.filter(isSafeFuzzHandCard)
+
+  cachedPools = {
+    highPermanents: highPermanents.length > 0 ? highPermanents : allPermanents,
+    highHands: highHands.length > 0 ? highHands : allHands,
+    allPermanents,
+    allHands,
+  }
+  cachedPoolKey = poolKey
   return cachedPools
+}
+
+function buildFuzzerCastChoices(card, targets = {}) {
+  const normalized = getCardSpell(card)
+  const choices = {}
+  const hybrid = normalized?.cost?.hybridMana
+  if (Array.isArray(hybrid) && hybrid.length > 0) {
+    choices.hybridManaPayments = hybrid.map((sym) => sym?.options?.[0] ?? 'white')
+  }
+  const modes = normalized?.modes
+  if (Array.isArray(modes) && modes.length > 0) {
+    const min = Math.max(1, Number(normalized?.modeCount?.min ?? 1))
+    const count = Math.min(modes.length, Number.isSafeInteger(normalized?.traits?.pawprintBudget) ? 1 : min)
+    choices.modeIndexes = Array.from({ length: count }, (_, idx) => idx)
+    if (Object.keys(targets).length > 0) {
+      const mt = {}
+      for (const idx of choices.modeIndexes) mt[idx] = { ...targets }
+      choices.modeTargets = mt
+    }
+  }
+  return Object.keys(choices).length > 0 ? choices : undefined
 }
 
 function buildChooseObjectsSelection(decision, options, rng) {
@@ -336,6 +392,7 @@ function tryRandomCast(game, seatId, rng) {
   ]
 
   game.refresh()
+  const spellDef = getCardSpellDefinition(card)
   for (const targets of targetAttempts) {
     game.state.prioritySeatId = seatId
     const res = castSpell(
@@ -343,9 +400,10 @@ function tryRandomCast(game, seatId, rng) {
       game.state,
       seatId,
       card.id,
-      getCardSpellDefinition(card),
+      spellDef,
       targets,
       getBattlefieldTriggeredAbilities,
+      buildFuzzerCastChoices(card, targets),
     )
     if (res?.ok) {
       if (res.events?.length) game.trigger(res.events)
@@ -432,6 +490,7 @@ function tryRandomGraveyardAction(game, seatId, rng) {
   if (!spellDef) return false
   for (const targets of targetAttempts) {
     game.state.prioritySeatId = seatId
+    const extraChoices = buildFuzzerCastChoices(card, targets) ?? {}
     const res = castSpell(
       game.seats,
       game.state,
@@ -440,7 +499,7 @@ function tryRandomGraveyardAction(game, seatId, rng) {
       spellDef,
       targets,
       getBattlefieldTriggeredAbilities,
-      { sourceZone: 'graveyard' },
+      { ...extraChoices, sourceZone: 'graveyard' },
     )
     if (res?.ok) {
       if (res.events?.length) game.trigger(res.events)
@@ -450,28 +509,46 @@ function tryRandomGraveyardAction(game, seatId, rng) {
   return false
 }
 
-export function generateChaosSpec(catalog, seed) {
+export function generateChaosSpec(catalog, seed, { priorTierCVisited = null, setFilterNames = null } = {}) {
   const rng = createRng(seed)
-  const { permanents, handPool } = getComplexFuzzPools(catalog)
+  const { highPermanents, highHands, allPermanents, allHands } = getComplexFuzzPools(catalog, priorTierCVisited, setFilterNames)
   const numSeats = seed % 2 === 0 ? 4 : 2
   const fillerLand = catalog.cardMap.has('Command Tower') ? 'Command Tower' : 'Island'
+
+  // Deterministic coverage-guided stride cursor sweeps linearly across unvisited / full-catalog cards as seed increases
+  let permCursor = ((seed - 1) * 9) % Math.max(1, allPermanents.length)
+  let handCursor = ((seed - 1) * 9) % Math.max(1, allHands.length)
+  const nextCoveragePerm = () => {
+    const c = allPermanents[permCursor % allPermanents.length]
+    permCursor += 1
+    return c
+  }
+  const nextCoverageHand = () => {
+    const c = allHands[handCursor % allHands.length]
+    handCursor += 1
+    return c
+  }
 
   const seats = []
   for (let sId = 1; sId <= numSeats; sId += 1) {
     const bf = [
       { name: fillerLand, id: `land-s${sId}-1` },
       { name: fillerLand, id: `land-s${sId}-2` },
+      // Mix 2 coverage-guided unvisited permanents + 2 high-AST-complexity (>=6) engine permanents per seat
+      { name: nextCoveragePerm().name, id: `perm-s${sId}-1` },
+      { name: nextCoveragePerm().name, id: `perm-s${sId}-2` },
+      { name: rng.pick(highPermanents).name, id: `perm-s${sId}-3` },
+      { name: rng.pick(highPermanents).name, id: `perm-s${sId}-4` },
     ]
-    for (let i = 1; i <= 4; i += 1) {
-      bf.push({ name: rng.pick(permanents).name, id: `perm-s${sId}-${i}` })
-    }
-    const hand = []
-    for (let i = 1; i <= 4; i += 1) {
-      hand.push({ name: rng.pick(handPool).name, id: `h-s${sId}-${i}` })
-    }
+    const hand = [
+      { name: nextCoverageHand().name, id: `h-s${sId}-1` },
+      { name: nextCoverageHand().name, id: `h-s${sId}-2` },
+      { name: rng.pick(highHands).name, id: `h-s${sId}-3` },
+      { name: rng.pick(highHands).name, id: `h-s${sId}-4` },
+    ]
     const graveyard = [
-      { name: rng.pick(permanents).name, id: `gy-s${sId}-1` },
-      { name: rng.pick(handPool).name, id: `gy-s${sId}-2` },
+      { name: nextCoveragePerm().name, id: `gy-s${sId}-1` },
+      { name: rng.pick(highHands).name, id: `gy-s${sId}-2` },
     ]
     seats.push({
       id: sId,
@@ -493,9 +570,9 @@ export function generateChaosSpec(catalog, seed) {
   }
 }
 
-export function runChaosSeed(catalog, seed, maxActions = 80) {
+export function runChaosSeed(catalog, seed, maxActions = 80, options = {}) {
   const rng = createRng(seed ^ 0x9e3779b9)
-  const spec = generateChaosSpec(catalog, seed)
+  const spec = generateChaosSpec(catalog, seed, options)
   const game = createMassBoardstate(catalog.cardMap, spec)
 
   game.sba()
@@ -644,9 +721,20 @@ export function runChaosSeed(catalog, seed, maxActions = 80) {
     settlePendingWithRng(game, rng)
     assertBoardInvariants(game, `seed-${seed}:step-${stepIdx}`)
   }
+  const visited = new Set()
+  for (const s of spec.seats) {
+    for (const z of ['battlefield', 'hand', 'graveyard']) {
+      for (const entry of s[z] ?? []) {
+        const nm = typeof entry === 'string' ? entry : entry?.name
+        if (nm && catalog.fullSet?.has(nm)) visited.add(nm)
+      }
+    }
+  }
+  return [...visited]
 }
 
-export function buildTierCTasks(catalog, { fuzzSeeds = 400, fuzzActions = 80, seedOffset = 1 } = {}) {
+export function buildTierCTasks(catalog, { fuzzSeeds = 400, fuzzActions = 80, seedOffset = 1, priorTierCVisited = null, setFilterNames = null } = {}) {
+  const visitedSet = Array.isArray(priorTierCVisited) ? new Set(priorTierCVisited) : priorTierCVisited
   const tasks = []
   for (let i = 0; i < fuzzSeeds; i += 1) {
     const seed = seedOffset + i
@@ -657,8 +745,8 @@ export function buildTierCTasks(catalog, { fuzzSeeds = 400, fuzzActions = 80, se
       suite: `C-Chaos-Turn5-${numPlayers}P`,
       title: `Turn-5 Chaos Commander Fuzzer (${numPlayers}P, seed=${seed}, maxActions=${fuzzActions})`,
       reproSeed: seed,
-      getReproSpec: () => generateChaosSpec(catalog, seed),
-      run: () => runChaosSeed(catalog, seed, fuzzActions),
+      getReproSpec: () => generateChaosSpec(catalog, seed, { priorTierCVisited: visitedSet, setFilterNames }),
+      run: () => runChaosSeed(catalog, seed, fuzzActions, { priorTierCVisited: visitedSet, setFilterNames }),
     })
   }
   return tasks

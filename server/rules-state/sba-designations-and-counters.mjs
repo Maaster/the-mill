@@ -18,9 +18,9 @@ import { performDrawEvent } from './damage-and-draw.mjs'
 import { separateMergedCards, returnCardsLinkedToLeavingSource } from './lki-and-attachments.mjs'
 import { exilePermanentForRules } from './battlefield-leaves.mjs'
 
-function eliminateSeat(seats, seat) {
+function eliminateSeat(seats, seat, turnState = null) {
   seat.isEliminated = true
-  removePlayersObjects(seats, seat)
+  removePlayersObjects(seats, seat, turnState)
   seat.mainDeck = []
   seat.handCards = []
   seat.handCount = 0
@@ -266,7 +266,7 @@ export function checkPlayerLossStateBasedActions({
         card: structuredClone(perm),
         characteristics: deriveCardCharacteristics(perm, turnState.continuousEffects ?? [], seats, turnState),
       }))
-      eliminateSeat(seats, seat)
+      eliminateSeat(seats, seat, turnState)
       eliminatedSeatIds.push(seat.id)
       const lossEvent = { type: 'player-lost', seatId: seat.id, reason }
       Object.defineProperty(lossEvent, 'lostPermanents', {

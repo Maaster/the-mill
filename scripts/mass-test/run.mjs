@@ -1,8 +1,9 @@
 // Multi-core mass boardstate & interaction runner designed for Google Colab High-RAM runtimes.
 // Reserves 1 vCPU for the coordinator event loop (`cpus().length - 1`), streams per-task results live,
-// enforces a 10s per-task watchdog, and automatically respawns a worker past any infinite-loop task!
+// tracks per-tier & cumulative `full` card coverage (`coverage-ledger.json`), enforces a 60s per-task
+// watchdog, and automatically respawns a worker past any infinite-loop task!
 
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { cpus, totalmem } from 'node:os'
 import { resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -17,11 +18,14 @@ function parseArgs(argv) {
   const opts = {
     workers: defaultWorkers,
     tiers: ['A', 'B', 'C'],
+    tierBWave: 'all',
+    setCodes: [],
     fuzzSeeds: 500,
     fuzzActions: 30,
-    seedOffset: 1,
+    seedOffset: 1251,
     taskTimeoutMs: 60_000,
     maxFailuresPerSuite: 30,
+    resetLedger: false,
     outDir: 'test-results/mass-test',
   }
 
@@ -36,19 +40,47 @@ function parseArgs(argv) {
         .split(',')
         .map((s) => s.trim().toUpperCase())
         .filter((s) => ['A', 'B', 'C'].includes(s))
+    } else if (arg === '--tier-b-wave') {
+      const w = String(next() ?? 'all').trim().toLowerCase()
+      opts.tierBWave = ['all', '1-2', '3'].includes(w) ? w : 'all'
+    } else if (arg === '--set' || arg === '--sets') {
+      opts.setCodes = String(next() ?? '')
+        .split(',')
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean)
     } else if (arg === '--fuzz-seeds') {
-      opts.fuzzSeeds = Math.max(0, Number(next()) ?? 250)
+      opts.fuzzSeeds = Math.max(0, Number(next()) ?? 500)
     } else if (arg === '--fuzz-actions') {
-      opts.fuzzActions = Math.max(10, Number(next()) || 60)
+      opts.fuzzActions = Math.max(10, Number(next()) || 30)
     } else if (arg === '--seed-offset') {
-      opts.seedOffset = Math.max(1, Number(next()) || 1)
+      opts.seedOffset = Math.max(1, Number(next()) || 751)
     } else if (arg === '--task-timeout-ms') {
-      opts.taskTimeoutMs = Math.max(3_000, Number(next()) || 12_000)
+      opts.taskTimeoutMs = Math.max(3_000, Number(next()) || 60_000)
+    } else if (arg === '--reset-ledger') {
+      opts.resetLedger = true
     } else if (arg === '--out' || arg === '-o') {
       opts.outDir = next()
     }
   }
   return opts
+}
+
+function loadCoverageLedger(ledgerPath, resetLedger = false) {
+  if (!resetLedger && existsSync(ledgerPath)) {
+    try {
+      const raw = JSON.parse(readFileSync(ledgerPath, 'utf8'))
+      return {
+        runsCompleted: Number(raw.runsCompleted ?? 0),
+        seedRangesTested: Array.isArray(raw.seedRangesTested) ? raw.seedRangesTested : [],
+        A: new Set(Array.isArray(raw.tierA) ? raw.tierA : []),
+        B: new Set(Array.isArray(raw.tierB) ? raw.tierB : []),
+        C: new Set(Array.isArray(raw.tierC) ? raw.tierC : []),
+      }
+    } catch {
+      // Ignore corrupt ledger and start fresh
+    }
+  }
+  return { runsCompleted: 0, seedRangesTested: [], A: new Set(), B: new Set(), C: new Set() }
 }
 
 function collectCardNamesFromSpec(spec) {
@@ -118,20 +150,44 @@ function generateVitestReproFile(failures) {
   return lines.join('\n')
 }
 
+function pct(num, den) {
+  if (!den || den <= 0) return '0.0%'
+  return `${((num / den) * 100).toFixed(1)}%`
+}
+
 function buildMarkdownReport(summary) {
+  const cov = summary.coverage
   const lines = [
     '# The Mill — Mass Boardstate & Interaction Report',
     '',
     `- **Total Boardstates / Cases Tested:** ${summary.totalCases.toLocaleString('en-US')} / ${summary.totalPlanned.toLocaleString('en-US')}`,
     `- **Passed:** ${summary.passed.toLocaleString('en-US')} | **Failed:** ${summary.failed.toLocaleString('en-US')}`,
     `- **Wall Time:** ${(summary.wallTimeMs / 1000).toFixed(2)}s (${summary.casesPerSecond.toFixed(1)} cases/sec across ${summary.workers} worker threads)`,
-    `- **Tiers Run:** ${summary.tiers.join(', ')}`,
+    `- **Tiers Run:** ${summary.tiers.join(', ')}${summary.tiers.includes('B') ? ` (Tier B Wave: ${summary.tierBWave})` : ''}${summary.setCodes?.length ? ` (Sets: ${summary.setCodes.map((s) => s.toUpperCase()).join(', ')})` : ''}${summary.tiers.includes('C') ? ` (Seeds: ${summary.seedOffset}..${summary.seedOffset + summary.fuzzSeeds - 1})` : ''}`,
+  ]
+
+  if (cov && cov.totalFullCatalogCards > 0) {
+    const tot = cov.totalFullCatalogCards
+    lines.push(
+      '',
+      '## Catalog Card Coverage (`full` Cards)',
+      '',
+      '| Scope | This Run | Cumulative Ledger (`coverage-ledger.json`) |',
+      '| :--- | ---: | ---: |',
+      `| **All Tiers (Union)** | **${cov.thisRun.all.toLocaleString('en-US')} / ${tot.toLocaleString('en-US')} (${pct(cov.thisRun.all, tot)})** | **${cov.cumulative.all.toLocaleString('en-US')} / ${tot.toLocaleString('en-US')} (${pct(cov.cumulative.all, tot)})** |`,
+      `| Tier A (CR Seam Matrices) | ${cov.thisRun.A.toLocaleString('en-US')} (${pct(cov.thisRun.A, tot)}) | ${cov.cumulative.A.toLocaleString('en-US')} (${pct(cov.cumulative.A, tot)}) |`,
+      `| Tier B (\`A -> B -> C\` Live Cohorts) | ${cov.thisRun.B.toLocaleString('en-US')} (${pct(cov.thisRun.B, tot)}) | ${cov.cumulative.B.toLocaleString('en-US')} (${pct(cov.cumulative.B, tot)}) |`,
+      `| Tier C (Chaos Commander Fuzzer) | ${cov.thisRun.C.toLocaleString('en-US')} (${pct(cov.thisRun.C, tot)}) | ${cov.cumulative.C.toLocaleString('en-US')} (${pct(cov.cumulative.C, tot)}) |`,
+    )
+  }
+
+  lines.push(
     '',
     '## Suite Breakdown',
     '',
     '| Tier | Suite | Passed | Failed | Total |',
     '| :--- | :--- | ---: | ---: | ---: |',
-  ]
+  )
 
   for (const s of summary.suites) {
     lines.push(`| ${s.tier} | \`${s.suite}\` | ${s.passed} | ${s.failed} | ${s.passed + s.failed} |`)
@@ -156,18 +212,26 @@ function buildMarkdownReport(summary) {
 
 async function main() {
   const opts = parseArgs(process.argv.slice(2))
+  const outDir = resolve(process.cwd(), opts.outDir)
+  mkdirSync(outDir, { recursive: true })
+  const ledgerPath = resolve(outDir, 'coverage-ledger.json')
+  const ledger = loadCoverageLedger(ledgerPath, opts.resetLedger)
+  const priorTierCVisited = [...ledger.C]
+
   const ramGb = (totalmem() / 1024 ** 3).toFixed(1)
   console.log(
-    `[mass-test] Spawning ${opts.workers} worker threads (1 vCPU reserved for coordinator) | System: ${cpus().length} vCPUs, ${ramGb} GB RAM | Tiers: ${opts.tiers.join(',')}`,
+    `[mass-test] Spawning ${opts.workers} worker threads (1 vCPU reserved for coordinator) | System: ${cpus().length} vCPUs, ${ramGb} GB RAM | Tiers: ${opts.tiers.join(',')} (TierB=${opts.tierBWave}${opts.setCodes.length ? `, Sets=${opts.setCodes.join(',')}` : ''}, Prior TierC cards=${priorTierCVisited.length})`,
   )
 
   const wallStart = performance.now()
   let totalPlanned = 0
+  let totalFullCatalogCards = 0
   let passed = 0
   let failed = 0
   const suiteMap = new Map()
   const suiteFailureCounts = new Map()
   const failures = []
+  const runCoverage = { A: new Set(), B: new Set(), C: new Set() }
 
   const recordResult = (tier, suite, ok, failureObj = null) => {
     const cur = suiteMap.get(suite) ?? { tier, suite, passed: 0, failed: 0 }
@@ -217,9 +281,12 @@ async function main() {
             totalWorkers: opts.workers,
             startAtShardIndex: nextShardIndex,
             tiers: opts.tiers,
+            tierBWave: opts.tierBWave,
+            setCodes: opts.setCodes,
             fuzzSeeds: opts.fuzzSeeds,
             fuzzActions: opts.fuzzActions,
             seedOffset: opts.seedOffset,
+            priorTierCVisited,
           },
         })
 
@@ -247,6 +314,7 @@ async function main() {
             isReady = true
             totalPlanned = msg.totalTasks
             shardTotal = msg.shardTasks
+            if (msg.totalFullCatalogCards) totalFullCatalogCards = msg.totalFullCatalogCards
             taskStartedAt = performance.now()
             if (respawns === 0) {
               console.log(
@@ -261,6 +329,10 @@ async function main() {
             activeTask = null
             nextShardIndex = msg.shardIndex + 1
             recordResult(msg.tier, msg.suite, msg.ok, msg.failure)
+          } else if (msg.type === 'coverage-batch') {
+            for (const n of msg.A ?? []) runCoverage.A.add(n)
+            for (const n of msg.B ?? []) runCoverage.B.add(n)
+            for (const n of msg.C ?? []) runCoverage.C.add(n)
           } else if (msg.type === 'done') {
             nextShardIndex = shardTotal
             finishAttempt({ type: 'completed' })
@@ -313,6 +385,54 @@ async function main() {
   await Promise.all(Array.from({ length: opts.workers }, (_, idx) => runShardWithRespawn(idx)))
   clearInterval(progressTimer)
 
+  // Merge run coverage into cumulative coverage ledger
+  for (const n of runCoverage.A) ledger.A.add(n)
+  for (const n of runCoverage.B) ledger.B.add(n)
+  for (const n of runCoverage.C) ledger.C.add(n)
+  ledger.runsCompleted += 1
+  if (opts.tiers.includes('C') && opts.fuzzSeeds > 0) {
+    ledger.seedRangesTested.push(`${opts.seedOffset}..${opts.seedOffset + opts.fuzzSeeds - 1}`)
+  }
+
+  const runUnion = new Set([...runCoverage.A, ...runCoverage.B, ...runCoverage.C])
+  const cumUnion = new Set([...ledger.A, ...ledger.B, ...ledger.C])
+
+  const coverageSummary = {
+    totalFullCatalogCards,
+    thisRun: {
+      A: runCoverage.A.size,
+      B: runCoverage.B.size,
+      C: runCoverage.C.size,
+      all: runUnion.size,
+    },
+    cumulative: {
+      runsCompleted: ledger.runsCompleted,
+      seedRangesTested: ledger.seedRangesTested,
+      A: ledger.A.size,
+      B: ledger.B.size,
+      C: ledger.C.size,
+      all: cumUnion.size,
+    },
+  }
+
+  writeFileSync(
+    ledgerPath,
+    JSON.stringify(
+      {
+        updatedAt: new Date().toISOString(),
+        totalFullCatalogCards,
+        runsCompleted: ledger.runsCompleted,
+        seedRangesTested: ledger.seedRangesTested,
+        counts: coverageSummary.cumulative,
+        tierA: [...ledger.A].sort(),
+        tierB: [...ledger.B].sort(),
+        tierC: [...ledger.C].sort(),
+      },
+      null,
+      2,
+    ),
+  )
+
   const wallTimeMs = Math.round(performance.now() - wallStart)
   const suites = [...suiteMap.values()].sort((a, b) => a.tier.localeCompare(b.tier) || a.suite.localeCompare(b.suite))
   const totalCases = passed + failed
@@ -322,6 +442,8 @@ async function main() {
     timestamp: new Date().toISOString(),
     workers: opts.workers,
     tiers: opts.tiers,
+    tierBWave: opts.tierBWave,
+    setCodes: opts.setCodes,
     fuzzSeeds: opts.fuzzSeeds,
     fuzzActions: opts.fuzzActions,
     seedOffset: opts.seedOffset,
@@ -331,12 +453,11 @@ async function main() {
     failed,
     wallTimeMs,
     casesPerSecond: Number(casesPerSecond.toFixed(2)),
+    coverage: coverageSummary,
     suites,
     failures,
   }
 
-  const outDir = resolve(process.cwd(), opts.outDir)
-  mkdirSync(outDir, { recursive: true })
   writeFileSync(resolve(outDir, 'summary.json'), JSON.stringify(summary, null, 2))
   writeFileSync(resolve(outDir, 'report.md'), buildMarkdownReport(summary))
   if (failures.length > 0) {
@@ -346,12 +467,17 @@ async function main() {
   console.log('\n====================================================================')
   console.log(`  MASS TEST COMPLETE: ${totalCases.toLocaleString('en-US')}/${totalPlanned.toLocaleString('en-US')} boardstates in ${(wallTimeMs / 1000).toFixed(2)}s (${casesPerSecond.toFixed(1)} cases/sec)`)
   console.log(`  PASSED: ${passed.toLocaleString('en-US')} | FAILED: ${failed.toLocaleString('en-US')}`)
+  if (totalFullCatalogCards > 0) {
+    console.log(`  CATALOG COVERAGE (THIS RUN): ${runUnion.size.toLocaleString('en-US')} / ${totalFullCatalogCards.toLocaleString('en-US')} full cards (${pct(runUnion.size, totalFullCatalogCards)})`)
+    console.log(`  CATALOG COVERAGE (LEDGER):   ${cumUnion.size.toLocaleString('en-US')} / ${totalFullCatalogCards.toLocaleString('en-US')} full cards (${pct(cumUnion.size, totalFullCatalogCards)})`)
+  }
   console.log('====================================================================')
   for (const s of suites) {
     const status = s.failed === 0 ? 'PASS' : 'FAIL'
-    console.log(`  [${status}] ${s.suite.padEnd(36)} ${String(s.passed).padStart(5)} passed | ${String(s.failed).padStart(3)} failed`)
+    console.log(`  [${status}] ${s.suite.padEnd(44)} ${String(s.passed).padStart(5)} passed | ${String(s.failed).padStart(3)} failed`)
   }
   console.log(`\nArtifacts written to: ${outDir}`)
+  console.log(`  - Coverage ledger: ${ledgerPath}`)
   if (failures.length > 0) {
     console.log(`  - Repro suite: ${resolve(outDir, 'repros.test.ts')}`)
   }

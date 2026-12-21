@@ -515,11 +515,71 @@ export function effectLayer(effect) {
     : Number.isFinite(effect.layer) ? effect.layer : Number.POSITIVE_INFINITY
 }
 
+function scalingBonusQuantity(scaling, factor) {
+  if (!scaling || typeof scaling !== 'object' || !Number.isSafeInteger(factor) || factor === 0) return undefined
+  let base = null
+  if (scaling.per === 'land-you-control') {
+    base = { count: { types: ['Land'], controller: 'you' } }
+  } else if (scaling.per === 'instant-or-sorcery-in-controller-graveyard') {
+    base = { graveyardCount: { players: 'you', where: { anyTypes: ['Instant', 'Sorcery'] } } }
+  } else if (scaling.per === 'creature-subtype-you-control' && typeof scaling.subtype === 'string') {
+    base = { count: { types: ['Creature'], subtype: scaling.subtype, controller: 'you' } }
+  } else if (scaling.per === 'artifact-you-control') {
+    base = { count: { types: ['Artifact'], controller: 'you' } }
+  } else if (scaling.per === 'creature-you-control') {
+    base = { count: { types: ['Creature'], controller: 'you' } }
+  } else if (scaling.per === 'enchantment-you-control') {
+    base = { count: { types: ['Enchantment'], controller: 'you' } }
+  }
+  if (!base) return undefined
+  return factor === 1 ? base : { times: [base, factor] }
+}
+
+export function scalingBonusContinuousEffects(card, definition, power = card?.power, toughness = card?.toughness) {
+  const scaling = definition?.scalingBonus
+  if (!scaling || typeof scaling !== 'object') return []
+  if (/\b(?:Equipment|Aura|Fortification)\b/i.test(card?.type_line ?? '')) return []
+  if ((definition?.continuousEffects ?? []).some((e) =>
+    e?.operation?.type === 'setPowerToughnessBy' || e?.operation?.type === 'modifyPowerToughnessBy')) {
+    return []
+  }
+  const starPower = typeof power === 'string' && power.includes('*')
+  const starToughness = typeof toughness === 'string' && toughness.includes('*')
+  const powerQty = scalingBonusQuantity(scaling, scaling.power)
+  const toughnessQty = scalingBonusQuantity(scaling, scaling.toughness)
+  if (starPower || starToughness) {
+    if ((starPower && !powerQty) && (starToughness && !toughnessQty)) return []
+    return [{
+      targetSelector: 'sourcePermanent',
+      layer: 'powerToughnessCda',
+      operation: {
+        type: 'setPowerToughnessBy',
+        ...(starPower && powerQty ? { power: powerQty } : {}),
+        ...(starToughness && toughnessQty ? { toughness: toughnessQty } : {}),
+      },
+    }]
+  }
+  if (!powerQty && !toughnessQty) return []
+  return [{
+    targetSelector: 'sourcePermanent',
+    layer: 'powerToughnessModify',
+    operation: {
+      type: 'modifyPowerToughnessBy',
+      ...(powerQty ? { power: powerQty } : {}),
+      ...(toughnessQty ? { toughness: toughnessQty } : {}),
+    },
+  }]
+}
+
 // CD2: the characteristic-defining power and toughness of a card whose printed
 // power or toughness has a * (604.3; they work in every zone).
 export function characteristicDefiningEffects(card, power, toughness) {
   if (!state.characteristicDefinitionOf || ![power, toughness].some((value) => typeof value === 'string' && value.includes('*'))) return []
-  return (state.characteristicDefinitionOf(card)?.continuousEffects ?? []).filter((effect) => effect.operation?.type === 'setPowerToughnessBy')
+  const definition = state.characteristicDefinitionOf(card)
+  const explicit = (definition?.continuousEffects ?? []).filter((effect) => effect.operation?.type === 'setPowerToughnessBy')
+  if (explicit.length > 0) return explicit
+  return scalingBonusContinuousEffects(card, definition, power, toughness)
+    .filter((effect) => effect.operation?.type === 'setPowerToughnessBy')
 }
 
 // The player a card off the battlefield belongs to: a spell's controller, or the

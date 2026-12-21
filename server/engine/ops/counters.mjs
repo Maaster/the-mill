@@ -239,7 +239,7 @@ export const putLastKnownCounters = defineOp({
   // `snapshot` is unfilled when the event had none: nothing is put.
   // A14: `fromSource`: the ability's source as it was when the ability was activated (it was sacrificed to pay the cost).
   decides: true,
-  fields: { snapshot: optional(json({ maxLength: 20000 })), fromSource: optional(literal(true)), counterType: optional(COUNTER_TYPE), to: OBJECT_SET },
+  fields: { snapshot: optional(json({ maxLength: 100000 })), fromSource: optional(literal(true)), counterType: optional(COUNTER_TYPE), to: OBJECT_SET },
   execute(ctx, step, resume = {}) {
     if (resume.state?.placing) return placeCounters(ctx, addCounters, null, null, resume)
     const [target] = resolveObjects(ctx, step.to)

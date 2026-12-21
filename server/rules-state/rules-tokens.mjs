@@ -33,6 +33,11 @@ export function createTokensForRules(seats, turnState, stackObject, spec, events
   let seat = seats.find((item) => item.id === targetSeatId && !item.isEliminated)
   const catalogToken = stackObject.cardSnapshot?.tokens?.find((item) =>
     item.name === spec.tokenName)
+    ?? (typeof spec.tokenName === 'string'
+      ? stackObject.cardSnapshot?.tokens?.find((item) =>
+        typeof item?.type_line === 'string'
+        && (item.type_line.split(/\s+[—-]\s+/, 2)[1] ?? '').split(/\s+/).includes(spec.tokenName))
+      : undefined)
   const definition = spec.tokenDefinition
     ?? (spec.tokenName === 'Treasure' ? builtTokenSpec('Treasure') : null)
   const rawToken = definition

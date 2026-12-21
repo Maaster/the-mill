@@ -31,6 +31,7 @@ export const exchangeSpellAndCreatureControl = defineOp({
     if (spellControllerId === creatureControllerId) return undefined
     const spellControllerSeat = ctx.seats.find((s) => s.id === spellControllerId && !s.isEliminated)
     if (!spellControllerSeat) return undefined
+    spellObj.controlHistory = [...(spellObj.controlHistory ?? []), spellControllerId]
     spellObj.controllerSeatId = creatureControllerId
     const idx = found.seat.battlefieldCards.findIndex((c) => c.id === found.card.id)
     if (idx >= 0) {
@@ -61,6 +62,9 @@ export const gainControlOfSpell = defineOp({
     const spellObj = stack.find((item) => item.id === step.stackObject && item.kind === 'spell')
     if (!spellObj) return undefined
     const previousSeatId = spellObj.controllerSeatId
+    if (previousSeatId !== ctx.stackObject.controllerSeatId) {
+      spellObj.controlHistory = [...(spellObj.controlHistory ?? []), previousSeatId]
+    }
     spellObj.controllerSeatId = ctx.stackObject.controllerSeatId
     ctx.events.push({
       type: 'spell-control-changed',

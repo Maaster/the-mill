@@ -327,7 +327,8 @@ export function resolveLandcycling(
   const pending = seat?.pendingLandcycling
   const searchKind = pending?.searchKind ?? 'land-subtype'
   const searchValue = pending?.searchValue ?? pending?.landType
-  if (!pending || typeof pending.landType !== 'string'
+  const landType = typeof pending?.landType === 'string' ? pending.landType : searchValue
+  if (!pending || typeof landType !== 'string'
     || !['land-subtype', 'land-subtypes', 'basic-land', 'basic-land-subtypes', 'card-type', 'card-types', 'card-type-or-subtype', 'subtype', 'subtypes', 'mana-value', 'creature-mana-value', 'creature-mana-value-at-most', 'creature-color-count', 'shared-creature-subtype-mana-value', 'artifact-mana-value', 'colorless-creature', 'name', 'any-card', 'permanent', 'legendary-creature', 'basic-sphere-locus-land', 'artifact-with-mana-ability-or-basic-land', 'basic-land-or-gate', 'filter'].includes(searchKind)
     || typeof searchValue !== 'string'
     || !Array.isArray(pending.candidateCardIds)) {

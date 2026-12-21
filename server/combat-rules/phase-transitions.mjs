@@ -122,8 +122,12 @@ export function advanceCombatStep(seats, turnState, triggerDefinitions = [], kee
   if (['combatDamage', 'firstStrikeDamage'].includes(turnState.step) && !turnState.damageResolved) {
     return { ok: false, error: 'Resolve combat damage before advancing to the next step.' }
   }
-  if (!seats.some((seat) => seat.id === turnState.activeSeatId && seat.resumeToken && !seat.isEliminated)) {
+  const activeSeat = seats.find((seat) => seat.id === turnState.activeSeatId && seat.resumeToken)
+  if (!activeSeat) {
     return { ok: false, error: 'The active player is no longer seated.' }
+  }
+  if (activeSeat.isEliminated) {
+    return { ok: true, turnEnded: true, turnState: advanceTurnWithCombat(seats, turnState) }
   }
   // B23: additional steps (engine/b23-control-turns.mjs): after the last one, the turn goes on as if the step they followed had ended.
   // RV44 (500.11, 614.10): an additional step that is skipped just doesn't happen; the next one waiting comes, or the turn goes on.

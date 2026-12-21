@@ -31,7 +31,11 @@ export function searchLibraryForRules(seats, turnState, stackObject, spec, event
   }
   let searchKind = spec.searchKind
   let searchValue = spec.searchValue
-  let searchLabel = spec.searchLabel
+  let searchLabel = spec.searchLabel ?? (searchKind === 'any-card'
+    ? 'card'
+    : typeof searchValue === 'string'
+      ? searchValue
+      : 'card')
   const searchSteps = spec.searchSteps?.slice(1) ?? []
   let searchRemaining = spec.searchCount ?? 1
   if (searchRemaining === 'surveyorsScope') {
@@ -216,7 +220,7 @@ export function searchLibraryForRules(seats, turnState, stackObject, spec, event
     events.push({
       type: 'landcycling-choice-created',
       seatId: seat.id,
-      landType: spec.searchLabel,
+      landType: spec.searchLabel ?? searchLabel,
     })
   }
   return undefined
