@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict'
 import { createRng } from '../../server/ai/rng.mjs'
-import { getBattlefieldTriggeredAbilities, getCardSpellDefinition } from '../../server/card-rules.mjs'
+import { getBattlefieldTriggeredAbilities, getCardActivatedAbilities, getCardSpellDefinition } from '../../server/card-rules.mjs'
 import { advanceCombatStep, declareAttacker, declareBlocker, passPriority, resolveCombatDamage } from '../../server/combat-rules.mjs'
 import { castSpell, resolveMadness, resolvePendingKeywordChoice, resolveWardPayment } from '../../server/rules-engine.mjs'
 import { resolveCascade, resolveDiscover } from '../../server/rules-library/cascade-discover.mjs'
@@ -363,7 +363,6 @@ function tryRandomBattlefieldActivation(game, seatId, rng) {
   const perm = rng.pick(candidates)
 
   game.refresh()
-  game.state.prioritySeatId = seatId
 
   // 1. Equipment Equip keyword activation onto a controlled creature
   if (/\bEquipment\b/i.test(perm.type_line ?? '')) {
@@ -378,16 +377,20 @@ function tryRandomBattlefieldActivation(game, seatId, rng) {
     }
   }
 
-  // 2. Activated or Planeswalker loyalty ability (index 0 or 1)
+  // 2. Activated or Planeswalker loyalty ability (skip permanents with 0 activated abilities)
+  const abilities = getCardActivatedAbilities(perm, game.seats, { turnState: game.state })
+  if (!Array.isArray(abilities) || abilities.length === 0) return false
+
   const allBf = game.seats.flatMap((st) => st.battlefieldCards)
   const oppSeats = game.seats.filter((st) => st.id !== seatId && !st.isEliminated)
   const targetCardId = allBf.length > 0 ? rng.pick(allBf).id : undefined
   const targetSeatId = oppSeats.length > 0 ? rng.pick(oppSeats).id : seatId
-  const idxOrder = rng.next() < 0.7 ? [0, 1] : [1, 0]
+  const indices = abilities.length > 1
+    ? (rng.next() < 0.7 ? [0, 1] : [1, 0])
+    : [0]
 
-  for (const index of idxOrder) {
+  for (const index of indices) {
     for (const extra of [{}, { targetCardId }, { targetSeatId }]) {
-      game.state.prioritySeatId = seatId
       const res = game.activate(perm.id, { seatId, index, ...extra })
       if (res?.ok) {
         if (res.events?.length) game.trigger(res.events)
@@ -523,7 +526,11 @@ export function runChaosSeed(catalog, seed, maxActions = 80) {
     const activeId = game.state.activeSeatId ?? 1
     const step = game.state.step
 
-    if (step === 'precombatMain' || step === 'postcombatMain') {
+    if (
+      (step === 'precombatMain' || step === 'postcombatMain')
+      && (game.state.prioritySeatId ?? activeId) === activeId
+      && (game.state.passedPrioritySeatIds?.length ?? 0) === 0
+    ) {
       const roll = rng.next()
       if (roll < 0.55) {
         game.refillMana()

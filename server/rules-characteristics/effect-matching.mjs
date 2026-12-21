@@ -61,6 +61,24 @@ const NON_SUBTYPE_AFFECTED_KEYS = new Set([
   'hasColor',
 ])
 
+function affectedIgnoresAddedSubtypes(filter) {
+  if (!filter || typeof filter !== 'object' || Array.isArray(filter)) return false
+  return Object.entries(filter).every(([key, val]) => {
+    if (NON_SUBTYPE_AFFECTED_KEYS.has(key)) return true
+    if (key === 'not') return affectedIgnoresAddedSubtypes(val)
+    if (key === 'anyOf' || key === 'allOf') return Array.isArray(val) && val.every(affectedIgnoresAddedSubtypes)
+    return false
+  })
+}
+
+function isPureAddSubtypeOperation(op) {
+  if (!op || typeof op !== 'object') return false
+  return op.type === 'addSubtype'
+    || op.type === 'addLandSubtype'
+    || op.type === 'chosenCreatureTypeToAffected'
+    || (op.type === 'fromSourceChoice' && op.what === 'addCreatureType')
+}
+
 // 613.8a: `dependent` depends on `dependency` (same layer) if applying
 // `dependency` would change what `dependent` applies to. Each permanent
 // (and this card) is checked from its characteristics at the start of the
@@ -80,15 +98,13 @@ export function effectDependsOn(dependent, dependency, card, continuousEffects, 
   const reads = effectReads(dependent)
   // The copy layer changes everything, including the name.
   if (reads.size === 0 || (writes !== 'all' && !reads.has(writes))) return false
-  // Adding a subtype (Prismatic Omen, Dryad of the Ilysian Grove, tribal subtype grants) never alters card types or supertypes.
+  // Adding a subtype (Prismatic Omen, Arcane Adaptation, Dryad of the Ilysian Grove, tribal subtype grants) never alters card types or supertypes.
   if (
-    (dependency.operation?.type === 'addSubtype' || dependency.operation?.type === 'addLandSubtype')
+    isPureAddSubtypeOperation(dependency.operation)
     && dependent.affected
-    && typeof dependent.affected === 'object'
-    && !Array.isArray(dependent.affected)
     && !dependent.when
     && !dependent.condition
-    && Object.keys(dependent.affected).every((key) => NON_SUBTYPE_AFFECTED_KEYS.has(key))
+    && affectedIgnoresAddedSubtypes(dependent.affected)
   ) {
     return false
   }

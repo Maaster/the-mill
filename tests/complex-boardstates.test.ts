@@ -75,6 +75,11 @@ const CARD_NAMES = [
   'Tocasia, Dig Site Mentor',
   'Flood the Engine',
   'Ashaya, Soul of the Wild',
+  // Colab Wave 2 (Run #7) seed=558 regressions
+  "Titania's Song",
+  "Nature's Revolt",
+  'Arcane Adaptation',
+  'Firewake Sliver',
 ]
 
 let cards: Map<string, any>
@@ -693,5 +698,57 @@ describe('Complex boardstate interactions (#3)', () => {
     expect(game.view('bears').typeLine).toMatch(/Forest/)
     expect(game.view('bears').power).toBe(4)
     expect(game.view('bears').toughness).toBe(4)
+  })
+
+  it("10. Colab Wave 2 seed=558 regression: Titania's Song + Nature's Revolt + Arcane Adaptation (Sliver) + Firewake Sliver granted sacrifice activation", () => {
+    const game = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          life: 40,
+          battlefield: [
+            { name: 'Command Tower', id: 'ct1' },
+            { name: 'Chromatic Lantern', id: 'lantern' }, // {3} noncreature Artifact
+            { name: "Titania's Song", id: 'titania' },
+            { name: "Nature's Revolt", id: 'revolt' },
+          ],
+          hand: [
+            { name: 'Arcane Adaptation', id: 'adaptation' },
+            { name: 'Firewake Sliver', id: 'firewake' },
+          ],
+        },
+        { id: 2, life: 40 },
+      ],
+    })
+
+    // Titania's Song turns Chromatic Lantern (MV 3) into a 3/3 Artifact Creature with its printed abilities removed.
+    expect(game.view('lantern').typeLine).toMatch(/Creature/)
+    expect(game.view('lantern').power).toBe(3)
+    expect(game.view('lantern').toughness).toBe(3)
+    expect(game.view('lantern').abilitiesRemoved).toBe(true)
+
+    // Nature's Revolt turns Command Tower into a 2/2 Land Creature.
+    expect(game.view('ct1').typeLine).toMatch(/Creature/)
+    expect(game.view('ct1').power).toBe(2)
+    expect(game.view('ct1').toughness).toBe(2)
+
+    // Cast Arcane Adaptation choosing "Sliver", then cast Firewake Sliver (newer timestamp than Titania's Song).
+    expect(game.castFromHand(1, 'adaptation').ok).toBe(true)
+    game.drain(['Sliver'])
+    expect(game.castFromHand(1, 'firewake').ok).toBe(true)
+    game.drain()
+
+    // Both animated Command Tower and animated Chromatic Lantern are now Sliver creatures with Haste!
+    expect(game.view('ct1').typeLine).toMatch(/Sliver/)
+    expect(game.view('ct1').keywords).toContain('Haste')
+    expect(game.view('lantern').typeLine).toMatch(/Sliver/)
+    expect(game.view('lantern').keywords).toContain('Haste')
+
+    // Activate Command Tower's Firewake-granted "{1}, Sacrifice this permanent: Target Sliver creature gets +2/+2" targeting Chromatic Lantern!
+    game.act('ct1', { index: 0, targetCardId: 'lantern' })
+    game.drain()
+    expect(game.find('ct1')).toBeUndefined()
+    expect(game.view('lantern').power).toBe(5)
+    expect(game.view('lantern').toughness).toBe(5)
   })
 })

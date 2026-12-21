@@ -21,6 +21,7 @@ import { resolveActivationTargetsPhase } from './rules-stack/activation-legality
 import { validateAndPlanActivationCostsPhase } from './rules-stack/activation-costs.mjs'
 import { buildActivationInstructionsPhase } from './rules-stack/activation-instructions.mjs'
 import { executeActivationPhase } from './rules-stack/activation-execution.mjs'
+import { withDerivationCache } from './rules-characteristics.mjs'
 
 export {
   MAX_STACK_DEPTH,
@@ -119,31 +120,39 @@ export function activateLandAbility(
 }
 
 function activateAbilityWithRequest(seats, turnState, request) {
-  const setup = resolveActivationSetup(seats, turnState, request)
-  if (!setup.ok) return setup
-  const { ability, card } = setup
-  // B5: two to four declared targets (engine/target-groups.mjs).
-  const groupDeclarations = request.declaredTargetChosen === true ? null : declaredAbilityTargetGroups(ability)
-  if (groupDeclarations) {
-    return activateWithTargetGroups(seats, turnState, request, groupDeclarations, card, activateAbilityWithRequest)
+  // Read-only setup, eligibility, target validation, cost planning, and stack-request assembly
+  // share a single derivation cache before putObjectOnStack / executeActivationPhase mutate state.
+  const preCheck = withDerivationCache(seats, turnState, () => {
+    const setup = resolveActivationSetup(seats, turnState, request)
+    if (!setup.ok) return { early: setup }
+    const { ability, card } = setup
+    // B5: two to four declared targets (engine/target-groups.mjs).
+    const groupDeclarations = request.declaredTargetChosen === true ? null : declaredAbilityTargetGroups(ability)
+    if (groupDeclarations) return { groupDeclarations, card }
+    const declaredTarget = request.declaredTargetChosen === true ? null : declaredAbilityTarget(ability)
+    if (declaredTarget) return { declaredTarget, ability, card }
+    const phase12 = validateActivationPhase1And2(seats, turnState, request, setup)
+    if (!phase12.ok) return { early: phase12 }
+    const phase3 = resolveActivationTargetsPhase(seats, turnState, request, { ...setup, ...phase12 })
+    if (!phase3.ok) return { early: phase3 }
+    const phase4 = validateAndPlanActivationCostsPhase(seats, turnState, request, { ...setup, ...phase12, ...phase3 })
+    if (!phase4.ok) return { early: phase4 }
+    const phase5 = buildActivationInstructionsPhase(
+      seats, turnState, request, { ...setup, ...phase12, ...phase3, ...phase4 },
+    )
+    if (!phase5.ok) return { early: phase5 }
+    return { ready: { ...setup, ...phase12, ...phase3, ...phase4, ...phase5 } }
+  })
+  if (preCheck.early) return preCheck.early
+  if (preCheck.groupDeclarations) {
+    return activateWithTargetGroups(seats, turnState, request, preCheck.groupDeclarations, preCheck.card, activateAbilityWithRequest)
   }
-  const declaredTarget = request.declaredTargetChosen === true ? null : declaredAbilityTarget(ability)
-  if (declaredTarget) {
-    return activateWithDeclaredTarget(seats, turnState, request, ability, declaredTarget, card, activateAbilityWithRequest)
+  if (preCheck.declaredTarget) {
+    return activateWithDeclaredTarget(seats, turnState, request, preCheck.ability, preCheck.declaredTarget, preCheck.card, activateAbilityWithRequest)
   }
-  const phase12 = validateActivationPhase1And2(seats, turnState, request, setup)
-  if (!phase12.ok) return phase12
-  const phase3 = resolveActivationTargetsPhase(seats, turnState, request, { ...setup, ...phase12 })
-  if (!phase3.ok) return phase3
-  const phase4 = validateAndPlanActivationCostsPhase(seats, turnState, request, { ...setup, ...phase12, ...phase3 })
-  if (!phase4.ok) return phase4
-  const phase5 = buildActivationInstructionsPhase(
-    seats, turnState, request, { ...setup, ...phase12, ...phase3, ...phase4 },
-  )
-  if (!phase5.ok) return phase5
-  const response = putObjectOnStack(seats, turnState, request.actorSeatId, phase5.stackRequest)
+  const response = putObjectOnStack(seats, turnState, request.actorSeatId, preCheck.ready.stackRequest)
   if (!response.ok) return response
   return executeActivationPhase(
-    seats, turnState, request, { ...setup, ...phase12, ...phase3, ...phase4, ...phase5 }, response,
+    seats, turnState, request, preCheck.ready, response,
   )
 }
