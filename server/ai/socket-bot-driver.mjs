@@ -58,11 +58,16 @@ export function connectBotSocket(
     const state = {
       seats: null,
       turnState: null,
+      stateSeq: 0,
       seatsVersion: 0,
       turnVersion: 0,
       errors: [],
-      waitForUpdate(prevSeatsVersion, prevTurnVersion, maxWaitMs = 50) {
-        if (state.seatsVersion > prevSeatsVersion && state.turnVersion > prevTurnVersion) {
+      waitForUpdate(prevSeatsVersion, prevTurnVersion, maxWaitMs = 1500, targetSeq = 0) {
+        const ready = () =>
+          targetSeq > 0
+            ? state.stateSeq >= targetSeq
+            : state.seatsVersion > prevSeatsVersion && state.turnVersion > prevTurnVersion
+        if (ready()) {
           return Promise.resolve()
         }
         return new Promise((res) => {
@@ -72,7 +77,7 @@ export function connectBotSocket(
             res()
           }
           const onEvent = () => {
-            if (state.seatsVersion > prevSeatsVersion && state.turnVersion > prevTurnVersion) {
+            if (ready()) {
               done()
             }
           }
@@ -94,12 +99,32 @@ export function connectBotSocket(
       rejectConn(new Error(`Timed out connecting socket to ${serverUrl}`))
     }, timeoutMs)
 
+    let lastSyncAppliedAt = 0
+    socket.on('table-sync', (payload) => {
+      if (!payload || typeof payload !== 'object') return
+      if (Array.isArray(payload.seats)) {
+        state.seats = payload.seats
+        state.seatsVersion += 1
+      }
+      if (payload.turnState && typeof payload.turnState === 'object') {
+        state.turnState = payload.turnState
+        state.turnVersion += 1
+      }
+      if (typeof payload.stateSeq === 'number' && payload.stateSeq > state.stateSeq) {
+        state.stateSeq = payload.stateSeq
+      }
+      lastSyncAppliedAt = Date.now()
+      notify()
+    })
     socket.on('table-state', (seats) => {
+      // Skip duplicate legacy broadcast immediately following atomic `table-sync`
+      if (Date.now() - lastSyncAppliedAt < 15 && state.seats !== null) return
       state.seats = seats
       state.seatsVersion += 1
       notify()
     })
     socket.on('turn-state', (turnState) => {
+      if (Date.now() - lastSyncAppliedAt < 15 && state.turnState !== null) return
       state.turnState = turnState
       state.turnVersion += 1
       notify()

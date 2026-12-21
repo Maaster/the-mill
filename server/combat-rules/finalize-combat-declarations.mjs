@@ -253,7 +253,7 @@ export function validateDeclareBlockersStep(seats, turnState) {
         || !canBlockAttacker(seats, turnState, blocker, attacker.card, defendingSeat)) continue
       if (!getBlockers(turnState).some((entry) =>
         entry.cardId === blocker.id && entry.attackerId === attacker.card.id)) {
-        return { ok: false, error: `${blocker.name} must block ${attacker.card.name} if able.` }
+        return { ok: false, error: `${blocker.name} must block ${attacker.card.name} if able.`, blockerCorrectionSeatId: defendingSeat.id }
       }
     }
   }
@@ -292,7 +292,7 @@ export function validateDeclareBlockersStep(seats, turnState) {
     if (blocker && attacker && blocker.seat.id === requirement.defendingSeatId
       && !wouldBlockAlone(seats, turnState, blocker.card.id)
       && couldDeclareBlock(seats, turnState, blocker.seat.id, blocker.card.id, attacker.card.id)) {
-      return { ok: false, error: `${blocker.card.name} must block ${attacker.card.name} if able.` }
+      return { ok: false, error: `${blocker.card.name} must block ${attacker.card.name} if able.`, blockerCorrectionSeatId: blocker.seat.id }
     }
   }
   const underblockedAttack = findUnderblockedMenace(seats, turnState)

@@ -679,13 +679,54 @@ function getCombatActions(seats, turnState, seat, rng, failedKeys) {
     }]
   }
 
-  // Blocker correction required (e.g. underblocked Menace)
+  // Blocker correction required (e.g. underblocked Menace or missing Provoke / Lure block)
   if (turnState.step === 'declareBlockers' && turnState.blockerCorrectionRequired
     && turnState.prioritySeatId === seat.id) {
     const myBlockerIds = new Set((seat.battlefieldCards ?? []).map((c) => c.id))
+    const alreadyBlocking = new Set((turnState.blockers ?? []).map((b) => b.cardId))
+    for (const req of turnState.provokeBlockRequirements ?? []) {
+      if (req?.defendingSeatId === seat.id && myBlockerIds.has(req.blockerCardId) && !alreadyBlocking.has(req.blockerCardId)) {
+        const actionKey = `block:${req.blockerCardId}:${req.attackerCardId}`
+        if (!failedKeys.has(actionKey)) {
+          return [{
+            kind: 'declare-blocker',
+            event: 'declare-blocker',
+            payload: { cardId: req.blockerCardId, attackerId: req.attackerCardId },
+            actionKey,
+            cardId: req.blockerCardId,
+            label: `Fulfill mandatory block ${req.blockerCardId} -> ${req.attackerCardId}`,
+            weight: 200,
+          }]
+        }
+      }
+    }
     const menaceSet = new Set(turnState.menaceAttackerIds ?? [])
     const myBlockers = (turnState.blockers ?? []).filter((b) => myBlockerIds.has(b.cardId))
     const problematic = myBlockers.filter((b) => menaceSet.has(b.attackerId))
+    if (problematic.length === 0) {
+      // Missing Lure / "must block this turn if able" assignment: try assigning an available blocker
+      const incoming = (turnState.attackers ?? []).filter((a) => a.defenderSeatId === seat.id)
+      const untappedBlockers = (seat.battlefieldCards ?? []).filter(
+        (c) => isCreature(c) && isUntapped(c) && !alreadyBlocking.has(c.id),
+      )
+      for (const atk of incoming) {
+        for (const blk of untappedBlockers) {
+          const actionKey = `block:${blk.id}:${atk.cardId}`
+          if (!failedKeys.has(actionKey)) {
+            return [{
+              kind: 'declare-blocker',
+              event: 'declare-blocker',
+              payload: { cardId: blk.id, attackerId: atk.cardId },
+              actionKey,
+              cardId: blk.id,
+              cardName: blk.name,
+              label: `Assign required blocker ${blk.name}`,
+              weight: 180,
+            }]
+          }
+        }
+      }
+    }
     const toRemove = problematic.length > 0 ? problematic : myBlockers
     if (toRemove.length > 0) {
       return [{
@@ -756,12 +797,18 @@ function getCombatActions(seats, turnState, seat, rng, failedKeys) {
 
       const availableBlockers = (seat.battlefieldCards ?? []).filter((c) =>
         isCreature(c) && isUntapped(c) && !alreadyBlocking.has(c.id))
+      const provokedPairs = new Set(
+        (turnState.provokeBlockRequirements ?? [])
+          .filter((r) => r?.defendingSeatId === seat.id)
+          .map((r) => `${r.blockerCardId}:${r.attackerCardId}`),
+      )
 
       for (const { attack, card: attacker } of incomingAttackers) {
         const attackerFlying = hasKeyword(attacker, 'Flying')
         const attackerMenace = hasKeyword(attacker, 'Menace')
         const currentBlockers = blockerCountsByAttacker.get(attack.cardId) ?? 0
-        if (currentBlockers >= (attackerMenace ? 2 : 1)) continue
+        const hasProvokedHere = availableBlockers.some((b) => provokedPairs.has(`${b.id}:${attack.cardId}`))
+        if (!hasProvokedHere && currentBlockers >= (attackerMenace ? 2 : 1)) continue
 
         const eligible = availableBlockers.filter((blocker) => {
           if (attackerFlying && !hasKeyword(blocker, 'Flying') && !hasKeyword(blocker, 'Reach')) return false
@@ -771,6 +818,7 @@ function getCombatActions(seats, turnState, seat, rng, failedKeys) {
 
         for (const blocker of eligible) {
           const actionKey = `block:${blocker.id}:${attack.cardId}`
+          const isProvoked = provokedPairs.has(`${blocker.id}:${attack.cardId}`)
           actions.push({
             kind: 'declare-blocker',
             event: 'declare-blocker',
@@ -779,7 +827,7 @@ function getCombatActions(seats, turnState, seat, rng, failedKeys) {
             cardId: blocker.id,
             cardName: blocker.name,
             label: `Block ${attacker.name} with ${blocker.name}`,
-            weight: 30 + getCardPower(attacker) * 4,
+            weight: isProvoked ? 220 : 30 + getCardPower(attacker) * 4,
           })
         }
       }

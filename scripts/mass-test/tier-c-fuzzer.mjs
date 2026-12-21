@@ -683,13 +683,79 @@ export function runChaosSeed(catalog, seed, maxActions = 80, options = {}) {
       }
     }
 
-    if (step === 'declareBlockers' && !game.state.blockersFinalized && (game.state.blockers?.length ?? 0) === 0 && (game.state.attackers?.length ?? 0) > 0) {
+    if (
+      step === 'declareBlockers'
+      && !game.state.blockersFinalized
+      && ((game.state.blockers?.length ?? 0) === 0 || game.state.blockerCorrectionRequired)
+      && (game.state.attackers?.length ?? 0) > 0
+    ) {
+      if (game.state.blockerCorrectionRequired) {
+        game.state.blockers = []
+        game.state.blockerCorrectionRequired = false
+      }
+      // 1. Satisfy explicit Provoke requirements first (CR 702.39)
+      for (const req of game.state.provokeBlockRequirements ?? []) {
+        if (req?.defendingSeatId && req?.blockerCardId && req?.attackerCardId) {
+          declareBlocker(game.seats, game.state, req.defendingSeatId, req.blockerCardId, req.attackerCardId)
+        }
+      }
+      // 2. Randomly declare additional blockers
       for (const atk of game.state.attackers) {
         const defSeat = game.seat(atk.defenderSeatId)
         if (!defSeat) continue
         for (const blk of defSeat.battlefieldCards) {
           if (rng.next() < 0.35) {
             declareBlocker(game.seats, game.state, defSeat.id, blk.id, atk.cardId)
+          }
+        }
+      }
+      // 3. Probe advanceCombatStep to satisfy Lure / "must block if able" / Menace restrictions!
+      const blkProbe1 = advanceCombatStep(game.seats, structuredClone(game.state), getBattlefieldTriggeredAbilities)
+      if (!blkProbe1.ok) {
+        // Try assigning every eligible defender creature to block incoming attackers
+        for (const atk of game.state.attackers) {
+          const defSeat = game.seat(atk.defenderSeatId)
+          if (!defSeat) continue
+          for (const blk of defSeat.battlefieldCards) {
+            declareBlocker(game.seats, game.state, defSeat.id, blk.id, atk.cardId)
+          }
+        }
+        const blkProbe2 = advanceCombatStep(game.seats, structuredClone(game.state), getBattlefieldTriggeredAbilities)
+        if (!blkProbe2.ok) {
+          // Reset and greedily add only blockers required by "must block" errors (leaves Menace unblocked unless 2+ must block)
+          game.state.blockers = []
+          for (const req of game.state.provokeBlockRequirements ?? []) {
+            if (req?.defendingSeatId && req?.blockerCardId && req?.attackerCardId) {
+              declareBlocker(game.seats, game.state, req.defendingSeatId, req.blockerCardId, req.attackerCardId)
+            }
+          }
+          for (let attempt = 0; attempt < 24; attempt += 1) {
+            const p = advanceCombatStep(game.seats, structuredClone(game.state), getBattlefieldTriggeredAbilities)
+            if (p.ok) break
+            const errText = String(p.error ?? '')
+            if (/menace|two or more|cannot be blocked unless/i.test(errText)) {
+              // Remove underblocked non-provoked assignments
+              const provokedPairs = new Set(
+                (game.state.provokeBlockRequirements ?? []).map((r) => `${r.blockerCardId}:${r.attackerCardId}`),
+              )
+              game.state.blockers = (game.state.blockers ?? []).filter((b) => provokedPairs.has(`${b.cardId}:${b.attackerId}`))
+              break
+            }
+            let matched = false
+            for (const atk of game.state.attackers) {
+              const defSeat = game.seat(atk.defenderSeatId)
+              if (!defSeat) continue
+              const mustBlk = defSeat.battlefieldCards.find(
+                (c) =>
+                  !game.state.blockers?.some((b) => b.cardId === c.id && b.attackerId === atk.cardId)
+                  && errText.includes(c.name),
+              )
+              if (mustBlk && declareBlocker(game.seats, game.state, defSeat.id, mustBlk.id, atk.cardId)?.ok) {
+                matched = true
+                break
+              }
+            }
+            if (!matched) break
           }
         }
       }

@@ -3,6 +3,7 @@
 // and verifies exact Comprehensive Rules behavior across interacting systems.
 import { beforeAll, describe, expect, it } from 'vitest'
 import { getBattlefieldTriggeredAbilities } from '../server/card-rules.mjs'
+import { declareAttacker, declareBlocker } from '../server/combat-rules.mjs'
 import { activateKeywordAbility, resolvePendingKeywordChoice } from '../server/rules-engine.mjs'
 import { createBoardstate } from './support/boardstate-builder'
 import { loadCommanderCardMap } from './support/game-fixtures'
@@ -97,6 +98,9 @@ const CARD_NAMES = [
   'Ixidron',
   'Control Magic',
   'Naturalize',
+  // Wave 5 Colab Run #1 seed=2258 4-player Provoke blockerCorrectionSeatId regression
+  'Deftblade Elite',
+  'Descendant of Soramaro',
 ]
 
 let cards: Map<string, any>
@@ -1013,5 +1017,67 @@ describe('Complex boardstate interactions (#3)', () => {
     game.sba()
     expect(game.find('bribed-dino')).toBeUndefined()
     expect(game.seat(1).exileCards.some((c: any) => c.id === 'bribed-dino')).toBe(true)
+  })
+
+  it('14. Colab Wave 5 seed=2258 4-player Provoke regression: Deftblade Elite provoking tapped Descendant of Soramaro untaps it and returns blockerCorrectionSeatId=2 when Seat 4 passes priority', () => {
+    const game = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          life: 40,
+          battlefield: [{ name: 'Deftblade Elite', id: 'deftblade' }],
+        },
+        {
+          id: 2,
+          life: 40,
+          battlefield: [{ name: 'Descendant of Soramaro', id: 'descendant', tapped: true }],
+        },
+        { id: 3, life: 40 },
+        { id: 4, life: 40 },
+      ],
+    })
+
+    // Advance Seat 1 into declareAttackers and attack Seat 2 with Deftblade Elite (Provoke).
+    game.advance('beginningOfCombat', 1)
+    expect(game.state.step).toBe('declareAttackers')
+    game.state.attackers = []
+    game.state.blockers = []
+    const atk = declareAttacker(game.seats, game.state, 1, 'deftblade', 2)
+    expect(atk.ok, atk.error).toBe(true)
+    Object.assign(game.state, atk.turnState)
+
+    // Pass priority around all 4 seats to finalize attackers -> queues Deftblade Elite's Provoke trigger!
+    for (const sid of [1, 2, 3, 4]) {
+      game.pass(sid)
+    }
+    // Answer Provoke target choice targeting Seat 2's tapped Descendant of Soramaro and resolve the trigger.
+    game.drain(['descendant'])
+    expect(game.find('descendant')?.rotation ?? 0).toBe(0) // untapped by Provoke!
+
+    // Advance into declareBlockers if still in declareAttackers post-trigger priority window.
+    while (game.state.step === 'declareAttackers') {
+      game.pass(game.state.prioritySeatId)
+    }
+    expect(game.state.step).toBe('declareBlockers')
+
+    // Seats 1, 2, 3, and 4 all pass priority without Seat 2 assigning Descendant of Soramaro to block Deftblade Elite:
+    // Seat 4's pass MUST return ok: true with blockerCorrectionRequired=true and prioritySeatId=2 (defending Seat 2)!
+    for (const sid of [1, 2, 3, 4]) {
+      game.pass(sid)
+    }
+    expect(game.state.step).toBe('declareBlockers')
+    expect(game.state.blockerCorrectionRequired).toBe(true)
+    expect(game.state.prioritySeatId).toBe(2)
+
+    // Once Seat 2 declares the required block, priority passes cleanly into combatDamage!
+    const blk = declareBlocker(game.seats, game.state, 2, 'descendant', 'deftblade')
+    expect(blk.ok).toBe(true)
+    if (blk.turnState) Object.assign(game.state, blk.turnState)
+    game.state.blockerCorrectionRequired = false
+    game.state.passedPrioritySeatIds = []
+    for (const sid of [2, 3, 4, 1]) {
+      game.pass(sid)
+    }
+    expect(game.state.step).toBe('combatDamage')
   })
 })

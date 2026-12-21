@@ -20,8 +20,21 @@ import {
 
 async function waitForStateSync(clients, prevVersions = null, timeoutMs = 2000) {
   if (prevVersions) {
-    await Promise.all(clients.map((c, idx) =>
-      c.state.waitForUpdate(prevVersions[idx].seatsVersion, prevVersions[idx].turnVersion, 60)))
+    await Promise.all(clients.map((c, idx) => {
+      const targetSeq = (prevVersions[idx].stateSeq ?? 0) > 0 ? prevVersions[idx].stateSeq + 1 : 0
+      return c.state.waitForUpdate(
+        prevVersions[idx].seatsVersion,
+        prevVersions[idx].turnVersion,
+        1500,
+        targetSeq,
+      )
+    }))
+    const maxSeq = Math.max(0, ...clients.map((c) => c.state.stateSeq ?? 0))
+    if (maxSeq > 0 && clients.some((c) => (c.state.stateSeq ?? 0) < maxSeq)) {
+      await Promise.all(
+        clients.map((c) => c.state.waitForUpdate(c.state.seatsVersion, c.state.turnVersion, 1500, maxSeq)),
+      )
+    }
     return true
   }
   const start = Date.now()
@@ -311,25 +324,31 @@ export async function runHeadlessGame({
       }
 
       if (!chosenEntry) {
-        // Brief grace wait in case the other socket's broadcast is 1 tick behind
-        await new Promise((r) => setTimeout(r, 25))
+        // Under heavy multi-worker load, wait up to 1.5s for in-flight per-seat broadcasts to converge
         let retryFound = false
-        for (const client of clients) {
-          const seatCandidates = getCandidateActions(client.state.seats, client.state.turnState, client.seatId, {
-            rng,
-            failedActionKeys,
-            activationCounts,
-            mulligansTaken: mulligansTaken[client.seatId],
-          })
-          if (seatCandidates.length > 0) {
-            retryFound = true
-            break
+        for (let retry = 0; retry < 15 && !retryFound; retry += 1) {
+          await new Promise((r) => setTimeout(r, 100))
+          for (const client of clients) {
+            const seatCandidates = getCandidateActions(client.state.seats, client.state.turnState, client.seatId, {
+              rng,
+              failedActionKeys,
+              activationCounts,
+              mulligansTaken: mulligansTaken[client.seatId],
+            })
+            if (seatCandidates.length > 0) {
+              retryFound = true
+              break
+            }
           }
         }
         if (retryFound) continue
+        const serverTs = serverRef?.getTurnState ? serverRef.getTurnState() : null
+        const serverDiag = serverTs
+          ? `, serverPrio=${serverTs.prioritySeatId}, serverChoice=${serverTs.pendingKeywordChoice?.kind ?? serverTs.pendingKeywordChoice?.decision?.type ?? 'none'}`
+          : ''
         return makeFailure(
           'deadlock-no-legal-actions',
-          `Neither seat had a legal action (turn ${ts.turnNumber}, step ${ts.step}, priority=${ts.prioritySeatId}, active=${ts.activeSeatId}, stack=${ts.stack?.length ?? 0})`,
+          `Neither seat had a legal action (turn ${ts.turnNumber}, step ${ts.step}, priority=${ts.prioritySeatId}, active=${ts.activeSeatId}, stack=${ts.stack?.length ?? 0}${serverDiag})`,
         )
       }
 
@@ -343,6 +362,7 @@ export async function runHeadlessGame({
       }
 
       const prevVersions = clients.map((c) => ({
+        stateSeq: c.state.stateSeq ?? 0,
         seatsVersion: c.state.seatsVersion,
         turnVersion: c.state.turnVersion,
       }))
