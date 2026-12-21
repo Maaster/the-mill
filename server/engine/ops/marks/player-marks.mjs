@@ -615,6 +615,8 @@ export const PLAYER_MARKS = {
   // library search even when nothing matches (Ghost Quarter, Field of Ruin).
   landSearchOffered: (ctx, seat, step) => {
     if (!Array.isArray(seat.mainDeck) || !Array.isArray(seat.handCards)) return undefined
+    const anyClaimed = (ctx.seats ?? []).some((s) => Boolean(s?.resumeToken))
+    if (anyClaimed && !seat.resumeToken) return undefined
     const data = step.data ?? {}
     const seenIds = new Set()
     for (const card of seat.mainDeck) {

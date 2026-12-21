@@ -240,7 +240,7 @@ export function serializeSeatsUncached(seats, turnState, socketId, options = {})
             ? { rulesSpell: getCardSpellSummary(seat.pendingDiscover.card, seats, turnState, seat.id) }
             : {}),
         }] : []),
-        ...(seat.pendingCascade ? [...seat.pendingCascade.exiledCards, seat.pendingCascade.card] : []),
+        ...(seat.pendingCascade ? [...seat.pendingCascade.exiledCards, ...(seat.pendingCascade.card ? [seat.pendingCascade.card] : [])] : []),
         ...(seat.pendingMadness ? [seat.pendingMadness.card] : []),
       ],
       ...(() => {

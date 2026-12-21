@@ -142,7 +142,7 @@ export function advanceCombatStep(seats, turnState, triggerDefinitions = [], kee
     if (untapError) return untapError
   }
 
-  if (turnState.step === 'declareAttackers') {
+  if (turnState.step === 'declareAttackers' && !turnState.attackersFinalized) {
     const attackError = validateDeclareAttackersStep(seats, turnState)
     if (attackError) return attackError
   }
@@ -183,8 +183,10 @@ export function advanceCombatStep(seats, turnState, triggerDefinitions = [], kee
     additionalCombatAfterPostcombat = false
   }
   if (turnState.step === 'declareBlockers') {
-    const blockerError = validateDeclareBlockersStep(seats, turnState)
-    if (blockerError) return blockerError
+    if (!turnState.blockersFinalized) {
+      const blockerError = validateDeclareBlockersStep(seats, turnState)
+      if (blockerError) return blockerError
+    }
     nextStep = hasFirstStrikeCombatant(seats, turnState) ? 'firstStrikeDamage' : 'combatDamage'
   } else if (turnState.step === 'firstStrikeDamage') {
     nextStep = 'combatDamage'

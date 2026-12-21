@@ -343,8 +343,18 @@ export async function runHeadlessGame({
         }
         if (retryFound) continue
         const serverTs = serverRef?.getTurnState ? serverRef.getTurnState() : null
+        const serverSeats = Array.isArray(serverRef?.seats) ? serverRef.seats : []
+        const sideChannelFlags = serverSeats
+          .flatMap((s) => [
+            s.pendingDiscover ? `S${s.id}:discover` : null,
+            s.pendingCascade ? `S${s.id}:cascade` : null,
+            s.pendingMadness ? `S${s.id}:madness` : null,
+            s.pendingLandcycling ? `S${s.id}:landcycling` : null,
+            s.pendingInspection ? `S${s.id}:inspect(${s.pendingInspection})` : null,
+          ].filter(Boolean))
+          .join('+') || 'none'
         const serverDiag = serverTs
-          ? `, serverPrio=${serverTs.prioritySeatId}, serverChoice=${serverTs.pendingKeywordChoice?.kind ?? 'none'}, chooser=${serverTs.pendingKeywordChoice?.chooserSeatId ?? 'none'}, decisionType=${serverTs.pendingKeywordChoice?.decision?.type ?? 'none'}, controlled=${JSON.stringify(serverTs.controlledPlayerTurn ?? null)}`
+          ? `, serverPrio=${serverTs.prioritySeatId}, serverChoice=${serverTs.pendingKeywordChoice?.kind ?? 'none'}, chooser=${serverTs.pendingKeywordChoice?.chooserSeatId ?? 'none'}, decisionType=${serverTs.pendingKeywordChoice?.decision?.type ?? 'none'}, ward=${serverTs.pendingWardPayment?.payerSeatId ?? 'none'}, inspectSeat=${serverTs.pendingInspectionSeatId ?? 'none'}, seatPending=${sideChannelFlags}, controlled=${JSON.stringify(serverTs.controlledPlayerTurn ?? null)}`
           : ''
         return makeFailure(
           'deadlock-no-legal-actions',

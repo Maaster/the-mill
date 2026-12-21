@@ -116,6 +116,12 @@ export const inspectLibrary = defineOp({
       ctx.events.push(exploreEvent)
     }
     if (response.completed) return undefined
+    const anyClaimed = (ctx.seats ?? []).some((s) => Boolean(s?.resumeToken))
+    if (anyClaimed && !seat.resumeToken) {
+      seat.pendingInspection = null
+      seat.pendingInspectionCount = 0
+      return undefined
+    }
     ctx.turnState.pendingInspectionSeatId = seat.id
     ctx.events.push({
       type: `${step.mode}-choice-created`,

@@ -1042,27 +1042,29 @@ export function getPendingChoiceActions(seats, turnState, seat, rng = createRng(
 
     case 'cascade': {
       const card = pending.payload?.card
-      if (!card) return []
-      const actionKey = `cascade:${card.id}`
+      if (!card && !pending.payload?.avernaOnly) return []
       const actions = []
-      if (!context.failedActionKeys?.has(actionKey) && pending.payload.keywordCascade && card.rulesSpell) {
-        actions.push({
-          kind: 'cast-cascade',
-          event: 'cast-rule-spell',
-          payload: { cardId: card.id, sourceZone: 'cascade', askTargetGroups: true },
-          actionKey,
-          cardId: card.id,
-          cardName: card.name,
-          sourceZone: 'cascade',
-          label: `Cast cascaded ${card.name}`,
-          weight: 8,
-        })
+      if (card?.id) {
+        const actionKey = `cascade:${card.id}`
+        if (!context.failedActionKeys?.has(actionKey) && pending.payload.keywordCascade && card.rulesSpell) {
+          actions.push({
+            kind: 'cast-cascade',
+            event: 'cast-rule-spell',
+            payload: { cardId: card.id, sourceZone: 'cascade', askTargetGroups: true },
+            actionKey,
+            cardId: card.id,
+            cardName: card.name,
+            sourceZone: 'cascade',
+            label: `Cast cascaded ${card.name}`,
+            weight: 8,
+          })
+        }
       }
       actions.push({
         kind: 'resolve-cascade',
         event: 'resolve-cascade',
         payload: 'bottom',
-        label: `Put cascaded ${card.name} on bottom`,
+        label: `Put cascaded ${card?.name ?? 'cards'} on bottom`,
         weight: actions.length > 0 ? 2 : 10,
       })
       return actions

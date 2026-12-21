@@ -215,9 +215,7 @@ export function passPriority(seats, turnState, actorSeatId, triggerDefinitions =
       && !findUnderblockedSubtypeRequirement(seats, priorityState)
       // CW1, CW2: left to advanceCombatStep, which reports them for correction.
       && !blockingRequirementError(seats, priorityState)) {
-      const stepValidationError = validateDeclareAttackersStep(seats, priorityState)
-  if (stepValidationError) return stepValidationError
-  const keywordValueError = validateCombatKeywordValues(seats, priorityState)
+      const keywordValueError = validateCombatKeywordValues(seats, priorityState)
       if (keywordValueError) return { ok: false, error: keywordValueError }
       const events = getCombatTriggerEvents(seats, priorityState)
       const unblockedAttackerSeatIdsThisTurn = priorityState.unblockedAttackerSeatIdsThisTurn ??= []

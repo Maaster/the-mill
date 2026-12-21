@@ -117,6 +117,11 @@ const CARD_NAMES = [
   'Seifer Almasy',
   'Blanchwood Prowler',
   'Coercive Portal',
+  // Wave 5 Colab Run #4 regressions (Vengeful Ancestor + Captain Marvel post-finalization Goad CR 508.1d, empty table-chair exclusion in players:all / opponents)
+  'Vengeful Ancestor',
+  'Captain Marvel, Shooting Star',
+  'Swamp',
+  'Gray Merchant of Asphodel',
 ]
 
 let cards: Map<string, any>
@@ -1275,5 +1280,84 @@ describe('Complex boardstate interactions (#3)', () => {
     expect(game.state.pendingKeywordChoice?.chooserSeatId).toBe(2)
     game.answer(2, { value: homageVal })
     expect(game.state.pendingKeywordChoice).toBeNull()
+  })
+
+  it('17. Wave 5 Run #4 regression: post-finalization Goad in declareAttackers (CR 508.1d) & empty table-chair exclusion in players:all / landSearchOffered', () => {
+    const game = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          life: 20,
+          battlefield: [
+            { name: 'Vengeful Ancestor', id: 'ancestor' },
+            { name: 'Captain Marvel, Shooting Star', id: 'marvel' },
+            { name: 'Swamp', id: 's1' },
+            { name: 'Swamp', id: 's2' },
+            { name: 'Swamp', id: 's3' },
+            { name: 'Swamp', id: 's4' },
+            { name: 'Swamp', id: 's5' },
+          ],
+          hand: [{ name: 'Gray Merchant of Asphodel', id: 'gary' }],
+        },
+        {
+          id: 2,
+          life: 20,
+          battlefield: [{ name: 'Command Tower', id: 'opp-tower' }],
+        },
+        { id: 3, life: 40 },
+        { id: 4, life: 40 },
+      ],
+      turnState: {
+        turnNumber: 4,
+        step: 'precombatMain',
+        activeSeatId: 1,
+        prioritySeatId: 1,
+      },
+    })
+
+    // Simulate a 2-player server.mjs table: Seats 1 & 2 claimed, Seats 3 & 4 empty unoccupied table chairs!
+    game.seat(1).resumeToken = 'claimed-1'
+    game.seat(2).resumeToken = 'claimed-2'
+    for (const s of [game.seat(3), game.seat(4)]) {
+      s.resumeToken = null
+      s.mainDeck = []
+      s.handCards = []
+      s.battlefieldCards = []
+      s.graveyardCards = []
+      s.exileCards = []
+      s.commanderCard = null
+    }
+
+    // (a) Empty table chairs 3 & 4 are excluded from `players: 'opponents'` / `players: 'all'` (seed=1313):
+    // Gray Merchant of Asphodel (devotion to black = 2) drains ONLY Seat 2 for 2 life (Seat 1 gains 2, NOT 6 from chairs 3 & 4!).
+    const castGary = game.castFromHand(1, 'gary')
+    expect(castGary.ok, castGary.error).toBe(true)
+    game.drain()
+    expect(game.seat(2).lifeTotal).toBe(18)
+    expect(game.seat(1).lifeTotal).toBe(22)
+    expect(game.seat(3).lifeTotal).toBe(40)
+    expect(game.seat(4).lifeTotal).toBe(40)
+
+    // (b) CR 508.1d (seed=3533): Vengeful Ancestor attacks while Captain Marvel stays untapped;
+    // Vengeful Ancestor's attack trigger goads Captain Marvel AFTER attackersFinalized === true,
+    // and passing priority out of declareAttackers cleanly advances to declareBlockers!
+    game.advance('beginningOfCombat', 1)
+    expect(game.state.step).toBe('declareAttackers')
+    game.state.attackers = []
+    game.state.blockers = []
+    expect(declareAttacker(game.seats, game.state, 1, 'ancestor', 2).ok).toBe(true)
+    game.pass(1)
+    game.pass(2)
+    expect(game.state.attackersFinalized).toBe(true)
+    // Choose Captain Marvel as the target of Vengeful Ancestor's attack trigger ("goad target creature")
+    if (game.state.pendingKeywordChoice) {
+      game.answer(1, { cardIds: ['marvel'], values: ['marvel'], value: 'marvel' })
+    }
+    game.drain()
+    expect(game.find('marvel')?.goadedBySeatIds).toContain(1)
+    // Leaving declareAttackers -> declareBlockers must succeed because attackers were already finalized (CR 508.1d)!
+    game.pass(1)
+    game.pass(2)
+    expect(game.state.step).toBe('declareBlockers')
   })
 })
