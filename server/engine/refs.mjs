@@ -249,6 +249,12 @@ function liveSeats(ctx) {
   return ctx.seats.filter((seat) => !seat.isEliminated)
 }
 
+export function seatedLiveSeats(ctx) {
+  const seats = ctx?.seats ?? []
+  const anyClaimed = seats.some((seat) => Boolean(seat?.resumeToken))
+  return seats.filter((seat) => seat && !seat.isEliminated && (!anyClaimed || Boolean(seat.resumeToken)))
+}
+
 function sourceOwnerSeatId(ctx) {
   const sourceId = ctx.stackObject.sourceCardId
   // RV43: a source that left is looked up where it went (a dies trigger is its last controller's, not its owner's).

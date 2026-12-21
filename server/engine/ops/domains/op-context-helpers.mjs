@@ -11,7 +11,7 @@ import {
 } from '../../../rules-characteristics.mjs'
 import { ALL_CARD_TYPES } from '../../domains/choices-and-players.mjs'
 import { parsePrintedManaCost } from '../../domains/cost-and-static-modifiers.mjs'
-import { liveSeats } from '../../refs.mjs'
+import { seatedLiveSeats } from '../../refs.mjs'
 import { defineOp as baseDefineOp } from '../define.mjs'
 import { lookupCardAcrossZones } from './op-zone-helpers.mjs'
 import {
@@ -127,7 +127,7 @@ export function adaptP64fDecision(ctx, raw) {
 }
 
 export function apnapSeats(ctx, startSeatId = ctx.turnState?.activeSeatId) {
-  const active = liveSeats(ctx)
+  const active = seatedLiveSeats(ctx)
   if (active.length === 0) return []
   const startIdx = active.findIndex((s) => s.id === startSeatId)
   if (startIdx <= 0) return active
@@ -210,7 +210,7 @@ export function extractCardTypes(typeLine) {
 }
 
 export function getAllOpponents(ctx, seatId) {
-  return liveSeats(ctx).filter((s) => s.id !== seatId)
+  return seatedLiveSeats(ctx).filter((s) => s.id !== seatId)
 }
 
 export function getCardTypesFromLine(typeLine) {
@@ -419,7 +419,7 @@ export function seatCanSearch(ctx, seatId) {
 }
 
 export function seatsInTurnOrder(ctx, startSeatId = ctx.stackObject?.controllerSeatId ?? ctx.turnState?.activeSeatId) {
-  const live = liveSeats(ctx).sort((a, b) => a.id - b.id)
+  const live = seatedLiveSeats(ctx).sort((a, b) => a.id - b.id)
   const idx = live.findIndex((s) => s.id === startSeatId)
   return idx > 0 ? [...live.slice(idx), ...live.slice(0, idx)] : live
 }
