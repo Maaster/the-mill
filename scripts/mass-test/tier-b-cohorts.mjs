@@ -6,6 +6,7 @@ import assert from 'node:assert/strict'
 import { createRng } from '../../server/ai/rng.mjs'
 import { getLandManaOptionsForGame } from '../../server/rules-engine.mjs'
 import { assertBoardInvariants, createMassBoardstate } from './harness.mjs'
+import { buildWave3FullCatalogTierBTasks } from './tier-b-wave3-full-catalog.mjs'
 import { settlePendingWithRng } from './tier-c-fuzzer.mjs'
 
 function stripReminderText(oracle) {
@@ -76,7 +77,7 @@ function wordToCount(word) {
   return Number.isSafeInteger(n) ? n : 1
 }
 
-export function buildTierBTasks(catalog) {
+export function buildTierBTasks(catalog, { tierBWave = 'all' } = {}) {
   const { cardMap, fullCards } = catalog
   const tasks = []
 
@@ -1410,5 +1411,24 @@ export function buildTierBTasks(catalog) {
     }
   }
 
+  for (const t of tasks) {
+    if (!t.cardNames) {
+      const cardName = t.id.split(':').at(-1)
+      if (cardName && catalog.fullSet?.has(cardName)) t.cardNames = [cardName]
+    }
+  }
+
+  if (tierBWave === '1-2') {
+    return tasks
+  }
+
+  const coveredInWaves1And2 = new Set(tasks.flatMap((t) => t.cardNames ?? []))
+  const wave3Tasks = buildWave3FullCatalogTierBTasks(catalog, coveredInWaves1And2)
+
+  if (tierBWave === '3') {
+    return wave3Tasks
+  }
+
+  tasks.push(...wave3Tasks)
   return tasks
 }
