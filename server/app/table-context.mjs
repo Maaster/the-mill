@@ -485,7 +485,27 @@ export function createTableContext({
       return { ok: false, error: 'Resolve the pending Madness choice before passing priority.' }
     }
     const response = passPriority(seats, turnState, seat.id, getBattlefieldTriggeredAbilities)
-    if (!response.ok) return response
+    if (!response.ok) {
+      if (
+        Number.isSafeInteger(response.attackerCorrectionSeatId)
+        && seat.id !== response.attackerCorrectionSeatId
+      ) {
+        turnState = {
+          ...turnState,
+          prioritySeatId: response.attackerCorrectionSeatId,
+          passedPrioritySeatIds: [],
+          attackerCorrectionRequired: true,
+        }
+        if (response.error) log.appendGameLogEntry(response.error, 'card')
+        broadcastTable()
+        return {
+          ok: true,
+          warning: response.error,
+          attackerCorrectionRequired: true,
+        }
+      }
+      return response
+    }
     turnState = response.turnState
     for (let index = 0; index < (response.drawnCount ?? (response.drewCard ? 1 : 0)); index += 1) {
       log.recordCardMove(seat, undefined, 'library', 'hand', true)

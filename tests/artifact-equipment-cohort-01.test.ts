@@ -592,7 +592,8 @@ describe('Commander artifact Equipment and attachment cohort: power/toughness ch
     const bladeResolution = resolveTopOfStack(seats, triggerState, getBattlefieldTriggeredAbilities)
     expect(bladeResolution.ok, bladeResolution.error).toBe(true)
     const characteristics = deriveCardCharacteristics(attacker, triggerState.continuousEffects, seats, triggerState)
-    expect(characteristics.power).toBe(1)
+    // CR 613.4b sets base P/T to 1/1, then CR 613.4c applies Atomic Microsizer's static +1/+0 => 2/1.
+    expect(characteristics.power).toBe(2)
     expect(characteristics.toughness).toBe(1)
     expect(characteristics.keywords).toContain("Can't be blocked")
   })

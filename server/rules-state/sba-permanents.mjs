@@ -56,6 +56,10 @@ import {
 } from './battlefield-leaves.mjs'
 
 function probeSbaDiesReplacementChoices(seats, turnState) {
+  return withDerivationCache(seats, turnState, () => probeSbaDiesReplacementChoicesUncached(seats, turnState))
+}
+
+function probeSbaDiesReplacementChoicesUncached(seats, turnState) {
   const activeSeatIndex = seats.findIndex((seat) => seat.id === turnState.activeSeatId)
   const orderedSeats = activeSeatIndex < 0
     ? seats

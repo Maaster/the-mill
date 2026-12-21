@@ -1,4 +1,4 @@
-import { endTemporaryControl, temporaryControlEnds } from './control-effects.mjs'
+import { endTemporaryControl, exileIfDefaultControllerLeftGame, temporaryControlEnds } from './control-effects.mjs'
 import { expireIgnoredAuraEffects, expireTextChangeEffects } from '../engine/domains/layers-and-text.mjs'
 import { clearRememberedRegenerationShields } from '../engine/regeneration-and-cost-rules.mjs'
 import { endTurnPlayerEffects } from './player-effects.mjs'
@@ -293,6 +293,8 @@ export function expireEndOfTurnEffects(turnState, seats = [], events = []) {
           returnController.battlefieldCards.push(card)
           returnController.battlefieldCount = returnController.battlefieldCards.length
           events.push({ type: 'temporary-control-changed', cardId: card.id, previousSeatId: seat.id, seatId: returnController.id })
+        } else if (exileIfDefaultControllerLeftGame(seats, turnState, card, seat, returnSeatId, events)) {
+          break
         }
       }
     }

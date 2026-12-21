@@ -16,7 +16,7 @@ import { destroyForRules } from '../../../rules-state/rules-destruction.mjs'
 import { createTokensForRules } from '../../../rules-state/rules-tokens.mjs'
 import { createReflexiveTrigger } from '../../delayed.mjs'
 import { getExtraVillainousChoiceCount } from '../../domains/combat-statics.mjs'
-import { BINDING_NAME, OBJECT_SET, resolveObjects } from '../../refs.mjs'
+import { BINDING_NAME, OBJECT_SET, resolveObjects, seatedLiveSeats } from '../../refs.mjs'
 import { defineOp } from '../define.mjs'
 import {
   adaptP64fDecision,
@@ -346,7 +346,7 @@ const p65aEachPlayerChoosesCreatureDestroy = defineOp({
       .filter((p) => isCreature(p, deriveCardCharacteristics(p, ctx.turnState.continuousEffects ?? [], ctx.seats, ctx.turnState)))
       .map((p) => ({ id: p.id, name: p.name, seatId: s.id })))
 
-    const activeSeats = ctx.seats.filter((s) => !s.isEliminated)
+    const activeSeats = seatedLiveSeats(ctx)
     const startIdx = Math.max(0, activeSeats.findIndex((s) => s.id === ctx.stackObject.controllerSeatId))
     const orderedSeats = [...activeSeats.slice(startIdx), ...activeSeats.slice(0, startIdx)]
 
@@ -604,7 +604,7 @@ const p65bCallToArmsEntry = defineOp({
         state,
       }
     }
-    const opps = (ctx.seats ?? []).filter((s) => s.id !== ctx.stackObject.controllerSeatId && !s.isEliminated)
+    const opps = seatedLiveSeats(ctx).filter((s) => s.id !== ctx.stackObject.controllerSeatId)
     if (opps.length === 0) {
       source.chosenColor = state.color
       return undefined
@@ -637,8 +637,8 @@ const p65bDawnbreakReclaimer = defineOp({
 
     if (state.phase === 'oppGy') {
       const oppCreatures = []
-      for (const opp of ctx.seats ?? []) {
-        if (opp.id === seat.id || opp.isEliminated) continue
+      for (const opp of seatedLiveSeats(ctx)) {
+        if (opp.id === seat.id) continue
         for (const c of opp.graveyardCards ?? []) {
           if (/\bCreature\b/i.test(String(c.type_line ?? '').split('//', 1)[0])) {
             oppCreatures.push({ card: c, seat: opp })

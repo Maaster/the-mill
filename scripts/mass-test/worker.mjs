@@ -7,6 +7,7 @@ import { loadCardNamesForSets, loadMassCatalog } from './harness.mjs'
 import { buildTierATasks } from './tier-a-matrices.mjs'
 import { buildTierBTasks } from './tier-b-cohorts.mjs'
 import { buildTierCTasks } from './tier-c-fuzzer.mjs'
+import { buildTierDTasks, closeWorkerTableServer } from './tier-d-ai-selfplay.mjs'
 
 function extractSpecFullNames(spec, fullSet) {
   const names = []
@@ -37,7 +38,11 @@ async function runShard() {
     fuzzSeeds,
     fuzzActions,
     seedOffset,
+    aiGames = 70,
+    aiMaxTurns = 14,
+    aiMaxActions = 450,
     priorTierCVisited = [],
+    priorTierDVisited = [],
   } = workerData
 
   const t0 = performance.now()
@@ -48,6 +53,18 @@ async function runShard() {
   if (tiers.includes('A')) allTasks.push(...buildTierATasks(catalog))
   if (tiers.includes('B')) allTasks.push(...buildTierBTasks(catalog, { tierBWave, setFilterNames }))
   if (tiers.includes('C')) allTasks.push(...buildTierCTasks(catalog, { fuzzSeeds, fuzzActions, seedOffset, priorTierCVisited, setFilterNames }))
+  if (tiers.includes('D') && aiGames > 0) {
+    allTasks.push(
+      ...buildTierDTasks(catalog, {
+        aiGames,
+        aiMaxTurns,
+        aiMaxActions,
+        seedOffset,
+        priorTierDVisited,
+        setFilterNames,
+      }),
+    )
+  }
 
   const myTasks = allTasks.filter((_, idx) => idx % totalWorkers === workerIndex)
   parentPort.postMessage({
@@ -60,20 +77,29 @@ async function runShard() {
     loadMs: Math.round(performance.now() - t0),
   })
 
-  const pendingCoverage = { A: new Set(), B: new Set(), C: new Set() }
+  const pendingCoverage = { A: new Set(), B: new Set(), C: new Set(), D: new Set() }
   let sinceFlush = 0
   const flushCoverage = () => {
-    if (pendingCoverage.A.size === 0 && pendingCoverage.B.size === 0 && pendingCoverage.C.size === 0) return
+    if (
+      pendingCoverage.A.size === 0
+      && pendingCoverage.B.size === 0
+      && pendingCoverage.C.size === 0
+      && pendingCoverage.D.size === 0
+    ) {
+      return
+    }
     parentPort.postMessage({
       type: 'coverage-batch',
       workerIndex,
       A: [...pendingCoverage.A],
       B: [...pendingCoverage.B],
       C: [...pendingCoverage.C],
+      D: [...pendingCoverage.D],
     })
     pendingCoverage.A.clear()
     pendingCoverage.B.clear()
     pendingCoverage.C.clear()
+    pendingCoverage.D.clear()
     sinceFlush = 0
   }
 
@@ -97,7 +123,8 @@ async function runShard() {
     })
 
     try {
-      const returnedNames = task.run()
+      const rawReturn = task.run()
+      const returnedNames = rawReturn && typeof rawReturn.then === 'function' ? await rawReturn : rawReturn
       const tierBucket = pendingCoverage[task.tier]
       if (tierBucket) {
         if (Array.isArray(returnedNames)) {
@@ -145,6 +172,7 @@ async function runShard() {
   }
 
   flushCoverage()
+  await closeWorkerTableServer()
   parentPort.postMessage({
     type: 'done',
     workerIndex,
@@ -153,7 +181,8 @@ async function runShard() {
   process.exit(0)
 }
 
-runShard().catch((err) => {
+runShard().catch(async (err) => {
+  await closeWorkerTableServer()
   parentPort.postMessage({
     type: 'fatal',
     error: err?.stack ?? err?.message ?? String(err),

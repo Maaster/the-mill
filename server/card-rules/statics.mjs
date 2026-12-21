@@ -54,12 +54,25 @@ function areCardRuleEffectsSynced(seats, continuousEffects) {
   return true
 }
 
+function areProvidedEffectsSynced(continuousEffects, providedEffects) {
+  let cachedCount = 0
+  const providedIds = new Set(providedEffects.map((e) => e?.id).filter(Boolean))
+  for (const effect of continuousEffects) {
+    if (effect?.isCardRuleEffect !== true) continue
+    cachedCount += 1
+    if (!effect.id || !providedIds.has(effect.id)) return false
+  }
+  return cachedCount === providedIds.size
+}
+
 export function grantedAbilitiesOf(card, seats = [], turnState = {}, effects = undefined) {
   if (typeof card?.id !== 'string' || !findBattlefieldCard(seats, card.id)) return []
-  const activeCache = effects === undefined ? getActiveDerivationCache(seats, turnState) : null
+  const activeCache = getActiveDerivationCache(seats, turnState)
   if (activeCache && Array.isArray(turnState?.continuousEffects)) {
-    activeCache.root.cardRuleEffectsSynced ??= areCardRuleEffectsSynced(seats, activeCache.root.continuousEffects)
-    if (activeCache.root.cardRuleEffectsSynced) {
+    const synced = Array.isArray(effects)
+      ? areProvidedEffectsSynced(activeCache.root.continuousEffects, effects)
+      : (activeCache.root.cardRuleEffectsSynced ??= areCardRuleEffectsSynced(seats, activeCache.root.continuousEffects))
+    if (synced) {
       if (!turnState.continuousEffects.some((effect) => effect.operation?.type === 'grantAbilities')) return []
       return deriveCardCharacteristics(card, turnState.continuousEffects, seats, turnState).grantedAbilities ?? []
     }

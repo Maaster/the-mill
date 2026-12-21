@@ -572,7 +572,7 @@ export function generateChaosSpec(catalog, seed, { priorTierCVisited = null, set
 
 export function runChaosSeed(catalog, seed, maxActions = 80, options = {}) {
   const rng = createRng(seed ^ 0x9e3779b9)
-  const spec = generateChaosSpec(catalog, seed, options)
+  const spec = options.specOverride ?? generateChaosSpec(catalog, seed, options)
   const game = createMassBoardstate(catalog.cardMap, spec)
 
   game.sba()
@@ -580,6 +580,7 @@ export function runChaosSeed(catalog, seed, maxActions = 80, options = {}) {
   assertBoardInvariants(game, `seed-${seed}:init`)
 
   for (let stepIdx = 0; stepIdx < maxActions; stepIdx += 1) {
+    if (options.onStep) options.onStep(stepIdx, game)
     if (game.state.gameOver) break
     const aliveSeats = game.seats.filter((s) => !s.isEliminated && s.lifeTotal > 0)
     if (aliveSeats.length <= 1) break
@@ -636,20 +637,22 @@ export function runChaosSeed(catalog, seed, maxActions = 80, options = {}) {
       }
     }
 
-    if (step === 'declareAttackers' && !game.state.attackersFinalized && (game.state.attackers?.length ?? 0) === 0) {
+    if (step === 'declareAttackers' && !game.state.attackersFinalized) {
       const activeSeat = game.seat(activeId)
       const defenders = game.seats.filter((s) => s.id !== activeId && !s.isEliminated && s.lifeTotal > 0)
       if (activeSeat && defenders.length > 0) {
-        for (const c of activeSeat.battlefieldCards) {
-          if (rng.next() < 0.5) {
-            const def = rng.pick(defenders)
-            declareAttacker(game.seats, game.state, activeId, c.id, def.id)
+        if ((game.state.attackers?.length ?? 0) === 0) {
+          for (const c of activeSeat.battlefieldCards) {
+            if (rng.next() < 0.5) {
+              const def = rng.pick(defenders)
+              declareAttacker(game.seats, game.state, activeId, c.id, def.id)
+            }
           }
         }
-        // Validate against must-attack / can't-attack-alone restrictions via advanceCombatStep probe!
+        // Validate against must-attack / goad / can't-attack-alone restrictions via advanceCombatStep probe!
         const probe1 = advanceCombatStep(game.seats, structuredClone(game.state), getBattlefieldTriggeredAbilities)
         if (!probe1.ok) {
-          // Try declaring ALL eligible attackers across every living defender (satisfies must-attack & can't-attack-alone)
+          // Try declaring ALL eligible attackers across every living defender (satisfies must-attack, goad & can't-attack-alone)
           for (const c of activeSeat.battlefieldCards) {
             if (!game.state.attackers?.some((a) => a.cardId === c.id)) {
               for (const def of defenders) {
@@ -661,7 +664,7 @@ export function runChaosSeed(catalog, seed, maxActions = 80, options = {}) {
           if (!probe2.ok) {
             // Reset and greedily add only creatures required by "must attack" errors across any legal defender
             game.state.attackers = []
-            for (let attempt = 0; attempt < activeSeat.battlefieldCards.length; attempt += 1) {
+            for (let attempt = 0; attempt < activeSeat.battlefieldCards.length + 4; attempt += 1) {
               const p = advanceCombatStep(game.seats, structuredClone(game.state), getBattlefieldTriggeredAbilities)
               if (p.ok) break
               const errText = String(p.error ?? '')
@@ -683,13 +686,79 @@ export function runChaosSeed(catalog, seed, maxActions = 80, options = {}) {
       }
     }
 
-    if (step === 'declareBlockers' && !game.state.blockersFinalized && (game.state.blockers?.length ?? 0) === 0 && (game.state.attackers?.length ?? 0) > 0) {
+    if (
+      step === 'declareBlockers'
+      && !game.state.blockersFinalized
+      && ((game.state.blockers?.length ?? 0) === 0 || game.state.blockerCorrectionRequired)
+      && (game.state.attackers?.length ?? 0) > 0
+    ) {
+      if (game.state.blockerCorrectionRequired) {
+        game.state.blockers = []
+        game.state.blockerCorrectionRequired = false
+      }
+      // 1. Satisfy explicit Provoke requirements first (CR 702.39)
+      for (const req of game.state.provokeBlockRequirements ?? []) {
+        if (req?.defendingSeatId && req?.blockerCardId && req?.attackerCardId) {
+          declareBlocker(game.seats, game.state, req.defendingSeatId, req.blockerCardId, req.attackerCardId)
+        }
+      }
+      // 2. Randomly declare additional blockers
       for (const atk of game.state.attackers) {
         const defSeat = game.seat(atk.defenderSeatId)
         if (!defSeat) continue
         for (const blk of defSeat.battlefieldCards) {
           if (rng.next() < 0.35) {
             declareBlocker(game.seats, game.state, defSeat.id, blk.id, atk.cardId)
+          }
+        }
+      }
+      // 3. Probe advanceCombatStep to satisfy Lure / "must block if able" / Menace restrictions!
+      const blkProbe1 = advanceCombatStep(game.seats, structuredClone(game.state), getBattlefieldTriggeredAbilities)
+      if (!blkProbe1.ok) {
+        // Try assigning every eligible defender creature to block incoming attackers
+        for (const atk of game.state.attackers) {
+          const defSeat = game.seat(atk.defenderSeatId)
+          if (!defSeat) continue
+          for (const blk of defSeat.battlefieldCards) {
+            declareBlocker(game.seats, game.state, defSeat.id, blk.id, atk.cardId)
+          }
+        }
+        const blkProbe2 = advanceCombatStep(game.seats, structuredClone(game.state), getBattlefieldTriggeredAbilities)
+        if (!blkProbe2.ok) {
+          // Reset and greedily add only blockers required by "must block" errors (leaves Menace unblocked unless 2+ must block)
+          game.state.blockers = []
+          for (const req of game.state.provokeBlockRequirements ?? []) {
+            if (req?.defendingSeatId && req?.blockerCardId && req?.attackerCardId) {
+              declareBlocker(game.seats, game.state, req.defendingSeatId, req.blockerCardId, req.attackerCardId)
+            }
+          }
+          for (let attempt = 0; attempt < 24; attempt += 1) {
+            const p = advanceCombatStep(game.seats, structuredClone(game.state), getBattlefieldTriggeredAbilities)
+            if (p.ok) break
+            const errText = String(p.error ?? '')
+            if (/menace|two or more|cannot be blocked unless/i.test(errText)) {
+              // Remove underblocked non-provoked assignments
+              const provokedPairs = new Set(
+                (game.state.provokeBlockRequirements ?? []).map((r) => `${r.blockerCardId}:${r.attackerCardId}`),
+              )
+              game.state.blockers = (game.state.blockers ?? []).filter((b) => provokedPairs.has(`${b.cardId}:${b.attackerId}`))
+              break
+            }
+            let matched = false
+            for (const atk of game.state.attackers) {
+              const defSeat = game.seat(atk.defenderSeatId)
+              if (!defSeat) continue
+              const mustBlk = defSeat.battlefieldCards.find(
+                (c) =>
+                  !game.state.blockers?.some((b) => b.cardId === c.id && b.attackerId === atk.cardId)
+                  && errText.includes(c.name),
+              )
+              if (mustBlk && declareBlocker(game.seats, game.state, defSeat.id, mustBlk.id, atk.cardId)?.ok) {
+                matched = true
+                break
+              }
+            }
+            if (!matched) break
           }
         }
       }

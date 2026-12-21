@@ -22,7 +22,7 @@ Because `the-mill` compiles every card definition (`server/card-scripts/base/`, 
 
 ---
 
-## 2. The 4-Layer Mass Testing Architecture
+## 2. The 6-Layer Mass Testing Architecture
 
 ### Layer 1 — Tier A: Combinatorial Comprehensive Rules Seam Matrices (`scripts/mass-test/tier-a-matrices.mjs`)
 Deterministic cross-products over notorious Comprehensive Rules judge corner cases where multiple subsystems collide simultaneously.
@@ -42,6 +42,13 @@ Deterministic cross-products over notorious Comprehensive Rules judge corner cas
   - `A9-Planeswalker-And-Battle-Combat` (`32`): Direct combat damage to planeswalkers and Siege battles, trample/deathtouch/lifelink interactions, zero-loyalty/zero-defense SBAs, and Siege defeat → transformed exile cast offers (CR 310.11b).
   - `A10-Linked-Exile-And-Flicker` (`30`): CR 610.3 linked-exile return chains (`Banishing Light`, `Oblivion Ring`, `Ossification`) and flicker/blink (`Cloudshift`, `Ephemerate`), verifying CR 400.7 new-object identity reset and counter/damage clearing.
   - `A11-Counter-And-Token-Chains` (`36`): Token/counter multipliers (`Doubling Season`, `Anointed Procession`, `Hardened Scales`, `Vorinclex, Monstrous Raider`) × `+1/+1` & `-1/-1` counter annihilation (CR 704.5q) × token creation pipelines.
+
+- **Implemented in Wave 5 (`1,531` cases across 17 matrices `A1`–`A16`, 100% green):**
+  - `A12-Mutate-Merge-Piles` (`96`): Merged Mutate creatures (`Vulpikeet`, `Gemrazer`, `Dreamtail Heron`, `Glowstone Recluse` over/under non-Human hosts) × `Humility`, `Clone` (CR 729.2a), `Cloudshift` flicker separation & dual return (CR 731.3c), `Unsummon` bounce, `Murder` death, and double-mutate stacks.
+  - `A13-FaceDown-And-Rooms` (`34`): `Ixidron` mass face-down × `+1/+1` counters × `Bonesplitter` Equipment Layer 7c vs `Humility` Layer 7b (CR 613.4b/c, CR 614.12) + live two-door cast & `unlockDoor` sweep across all catalog `Room` cards (CR 709.5).
+  - `A14-Multiplayer-Control-800-4a` (`24`): 4-player layered control-change chains (`Owner S1 -> Control Magic / Mind Control S2 -> Act of Treason S3`) × eliminating `S3`, `S2`, `S1`, and CR 800.4c exile when the default controller already left the game.
+  - `A15-ExtraTurns-And-EndTheTurn` (`5`): 4-player LIFO extra-turn ordering (`Time Warp`) and `"End the turn"` (`Time Stop`, `Discontinuity`) exiling uncounterable spells (`Supreme Verdict`, `Abrupt Decay`) from the stack (CR 500.7, CR 721).
+  - `A16-Planechase-Full-Sweep` (`257`): Live 4-player `performPlaneswalk`, static continuous-effect derivation, and `triggerChaosEnsues` across all `161` official Planechase Planes & Phenomena + 4-player `Monarch` & `Initiative` elimination heir transfers.
 
 ---
 
@@ -74,12 +81,31 @@ In-process deterministic fuzzer that ranks catalog cards by AST complexity, drop
   - Includes Planeswalker battlefield seeding, permanent activated & loyalty ability probing, Equipment `Equip` activations, graveyard keyword/spell casts (`Flashback`, `Escape`, `Unearth`, `Embalm`, `Eternalize`, `Encore`), all 8 `resolveInspection` library modes, and multi-defender `mustAttack` combat probing.
 - **Implemented in Wave 3 (`500` seeds `751..1250`, 100% green, `15,024 / 32,681 = 46.0%` cumulative Tier C catalog participation):**
   - **Coverage-weighted card sampling & rotating `SEED_OFFSET` (`1251+`):** Persists visited card names across runs (`test-results/mass-test/coverage-ledger.json`), pairs unvisited catalog cards with high-AST-complexity (`>= 6`) multi-system cards in 2P & 4P games, and supports `--set <codes>` to focus Chaos fuzzing on newly imported sets.
+- **Implemented in Wave 5 (`2,500` seeds `1251..3750` × `50` actions, `2,500 / 2,500` 100% green, `30,838 / 32,681 = 94.4%` cumulative Tier C catalog participation):**
+  - Added Provoke & must-block/must-attack `advanceCombatStep` probing, CR 508.1d/509.1c post-finalization progression, CR 701.44a empty-library `Explore`, `damage-dealt` `eventCard` source fallback, and cached `grantAbilities` trigger scans (`20×` speedup).
+- **Planned in Wave 6 (`SEED_OFFSET = 3751+` -> `100%` Tier C participation + skipped-mechanic unlock):**
+  - Unlocks `{X}` / `{X}{X}` spell casting & stack-copy `X` preservation (CR 707.10), `"As ~ enters, choose..."` stack casts (`Clone`, `Pithing Needle`, `Cavern of Souls`, `Roaming Throne`), and multi-zone / multi-step cast mechanics (`Adventure -> onAdventure exile cast`, `Plot`, `Foretell`, `Spree`, `Bargain`, `Gift`, `Offspring`, `Warp`, `Saddle`, `Exhaust`, `The Ring tempts you`, `Max Speed`).
 
 ---
 
-### Layer 4 — Permanent Local Vitest Ratchet (`tests/complex-boardstates.test.ts`)
+### Layer 4 — Tier D: Full-Stack Socket.IO + Redacted `table-view` + Heuristic AI Self-Play (`scripts/mass-test/tier-d-ai-selfplay.mjs`)
+- Synthesizes 100-card color-identity-legal singleton Commander decks drawn from across all `32,681` `full` catalog cards (prioritizing unvisited cards in `coverage-ledger.json`) and plays multi-turn 2-player and 4-player Commander games over real Socket.IO against an isolated per-worker `createTableServer` (`server.mjs`).
+- Exercises the entire production stack end-to-end: Socket.IO event validation (`server/app/sockets/*.mjs`), per-seat hidden-information redaction (`server/table-view.mjs`), `server/client-cast.mjs` & mana auto-tapping, mulligans, commander tax, and `server/ai/bot-core.mjs` mandatory choice/priority invariants.
+- **Implemented in Wave 5 (`70` 2P/4P games × `14` turns / `450` actions, `70 / 70` 100% green, `31,198 / 32,681 = 95.5%` cumulative Tier D catalog participation):**
+  - Uncovered and fixed split-brain Socket.IO state delivery (atomic `table-sync` `stateSeq` consumption), `controlledPlayerTurn` (`Mindslaver`) direct-choice routing, 0-power forced attackers (`Fumiko`), and unoccupied table-chair exclusion in 2-player games.
+- **Planned in Wave 6 (`100%` Tier D participation + Special-Mode Full-Stack Games):**
+  - Completes the remaining ~4.5% unvisited maindeck cards and adds **4P Planechase Socket.IO games** (planar die rolls & Chaos abilities), **15-card Wish / Lesson sideboards**, and **Pregame / Companion** flows (`Leyline`s, `Chancellor`s, `Gemstone Caverns`, `Serum Powder`).
+
+---
+
+### Layer 5 — Tier E: Mid-Game Persistence, Save/Load & Reconnect Round-Trip Fuzzing (`scripts/mass-test/tier-e-persistence.mjs`)
+- **Planned in Wave 6:** Pauses complex mid-turn, mid-combat, mid-stack, and mid-choice games, serializes the live table via `saveTableState` / `loadTableState` (`server/table/seat-persistence.mjs` + `server/table/turn-state-persistence.mjs`), restores into a fresh runtime, verifies bit-for-bit parity across derived P/T, continuous effects, counters, LKI links, tokens, and pending choices, and finishes resolving the turn without error.
+
+---
+
+### Layer 6 — Permanent Local Vitest Ratchet (`tests/complex-boardstates.test.ts`)
 - Every Colab failure emits a self-contained reproduction spec (`test-results/mass-test/repros.test.ts`) and Markdown report.
-- Each uncovered engine bug or card-script defect is fixed at the root (`server/engine/` or `server/card-scripts/authored/cards/`) and distilled into a fast, permanent regression test in [`tests/complex-boardstates.test.ts`](../tests/complex-boardstates.test.ts) using [`tests/support/boardstate-builder.ts`](../tests/support/boardstate-builder.ts).
+- Each uncovered engine bug or card-script defect is fixed at the root (`server/engine/` or `server/card-scripts/authored/cards/`) and distilled into a fast, permanent regression test in [`tests/complex-boardstates.test.ts`](../tests/complex-boardstates.test.ts) using [`tests/support/boardstate-builder.ts`](../tests/support/boardstate-builder.ts) (`17` multi-system regression suites across Waves 1–5).
 - Local `npm run validate` stays fast while monotonically ratcheting rules accuracy upward.
 
 ---
@@ -91,4 +117,6 @@ In-process deterministic fuzzer that ranks catalog cards by AST complexity, drop
 | **Wave 1** | Declarative boardstate builder, 6 Tier A matrices, 10 Tier B cohorts, Tier C 2P/4P Chaos Fuzzer (12 decision types), 7.5× nested-static derivation cache speedup, 7 Vitest regressions | 1,097 | 2m 44s | **Complete (`v0.32.5`)** |
 | **Wave 2** | 12 Tier A matrices (`A1`–`A11`, `1,115` cases), 25 Tier B live cohorts (`3,000` cards), upgraded Tier C fuzzer (activated/loyalty/Equip/graveyard actions, `500` seeds `251..750`), 10 Vitest regressions, activation/mana-ability derivation caching | 4,615 | 4m 53s | **Complete (`v0.33.4`)** |
 | **Wave 3** | 100% live-execution Tier B (`B1`–`B43`, `32,681 / 32,681` `full` cards = `100.0%`) + coverage-guided Tier C sweep (`751..1250`, `coverage-ledger.json`) + 12 permanent Vitest regressions | 34,573 | 5m 54s | **Complete (`v0.34.2`)** |
-| **Wave 4** | Standing new-set & engine-change gate (`--set <codes>`, integrated with [`docs/new-set-workflow.md`](new-set-workflow.md) & [`The Mill Automatic Testing.ipynb`](../The%20Mill%20Automatic%20Testing.ipynb)) + ongoing `SEED_OFFSET = 1251+` Chaos campaigns | Ongoing | ~1–6m / run | **Active (`v0.34.2`)** |
+| **Wave 4** | Standing new-set & engine-change gate (`--set <codes>`, integrated with [`docs/new-set-workflow.md`](new-set-workflow.md) & [`The Mill Automatic Testing.ipynb`](../The%20Mill%20Automatic%20Testing.ipynb)) + ongoing `SEED_OFFSET = 1251+` Chaos campaigns | Ongoing | ~1–6m / run | **Complete (`v0.34.2`)** |
+| **Wave 5** | 17 Tier A matrices (`A1`–`A16`, `1,531` cases incl. Mutate, Rooms, 4P CR 800.4c, all `161` Planechase cards) + `2,500`-seed × `50`-action Tier C campaign (`1251..3750`, `94.4%` cumulative cards) + **Tier D Full-Stack Socket.IO AI Self-Play** (`70` 2P/4P games, `95.5%` cumulative cards) + 17 Vitest regressions | 37,059 | 24m 28s | **Complete (`v0.35.7`)** |
+| **Wave 6** | Close out `100%` Tier C & Tier D card participation (`SEED_OFFSET = 3751+`) + Adversarial Mechanic Arenas (`A17`–`A19`: `{X}` cost/copy LKI, `"As ~ enters"` stack casts, Adventure/Plot/Ring/Speed) + `{X}` & multi-zone Tier C fuzzing + Special-Mode Tier D (Planechase, Pregame, Wishboards) + **Tier E Save/Load Persistence Round-Trip Fuzzing** | ~38,000+ | ~25m / run | **Next (`v0.36.0`)** |

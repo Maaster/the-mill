@@ -15,7 +15,7 @@ import { entryChoiceRecordSteps, renamedEntryChoiceSteps } from '../engine/playe
 import { notYetEntered } from '../engine/damage-history.mjs'
 import { canAuraEnchantCreature } from '../rules-permanents.mjs'
 import { findBattlefieldCard, hasLostAllAbilities } from '../rules-characteristics.mjs'
-import { awaitsEntryCopyChoice } from '../rules-state.mjs'
+import { awaitsEntryCopyChoice, recordEntryCopyChoice } from '../rules-state.mjs'
 import { cardHasRule, getCardRuleDefinition, getCardSpell } from '../card-rules.mjs'
 
 const askedEntries = new WeakSet()
@@ -57,6 +57,10 @@ function startEntryCopyChoices(seats, turnState, events, entered) {
     if (enteredWith.length > 0) Object.defineProperty(event, 'enteredWith', { value: enteredWith, enumerable: false, configurable: true })
     if (!found || found.card.isMorphedFaceDown === true || found.card.isManifestedFaceDown === true
       || found.card.isDisguisedFaceDown === true || found.card.isCloakedFaceDown === true) continue
+    if (hasLostAllAbilities(found.card, seats, turnState)) {
+      recordEntryCopyChoice(found.card)
+      continue
+    }
     const steps = buildCopyChoiceSteps(seats, turnState, found, event, `entry${held.length}`)
     if (!steps || controllerSeatId !== undefined && controllerSeatId !== found.seat.id) continue
     controllerSeatId = found.seat.id
@@ -233,20 +237,22 @@ export function startEntryChoices(seats, turnState, events) {
   for (const event of entered) {
     askedEntries.add(event)
     const found = findBattlefieldCard(seats, event.cardId)
+    const selfLostAbilities = found ? hasLostAllAbilities(found.card, seats, turnState) : false
     // RV42: "As this creature enters, <a program>" (`asEnters`) is for a token too (a copy of the card).
-    const entryPrograms = found ? (getCardSpell(found.card)?.effect ?? []).filter((instruction) => instruction?.type === 'effectProgram' && instruction.asEnters === true) : []
+    const entryPrograms = found && !selfLostAbilities ? (getCardSpell(found.card)?.effect ?? []).filter((instruction) => instruction?.type === 'effectProgram' && instruction.asEnters === true) : []
+    if (selfLostAbilities && found?.card?.entryProgramPending === true) found.card.entryProgramPending = false
     if (!found || found.card.isMorphedFaceDown === true || found.card.isManifestedFaceDown === true
       || found.card.isDisguisedFaceDown === true || found.card.isCloakedFaceDown === true) continue
     // RV43: for a token too (a token copy's choice is its own, 614.12 with 707.2; createCopyToken drops the original's).
-    const choices = (getCardSpell(found.card)?.effect ?? []).filter((instruction) => instruction?.type === 'effectProgram'
+    const choices = selfLostAbilities ? [] : (getCardSpell(found.card)?.effect ?? []).filter((instruction) => instruction?.type === 'effectProgram'
       && instruction.entersAsCopyChoice !== true && instruction.asEnters !== true && entryChoiceRecordSteps(instruction.program).some((step) => step.op === 'recordEntryChoice'
         // A choice recorded for this object already (it never left the battlefield) stands.
         && (found.card.battlefieldExits > 0 || found.card[step.field] === undefined)))
     // DF3: Riot of a creature that wasn't cast (702.136a), plus P6.3B granted Riot instances (702.136b / 614.12).
-    const printedRiot = event.wasCast !== true && getCardSpell(found.card)?.permanent?.riot === true ? 1 : 0
-    const riotCount = printedRiot + grantedRiotCount(seats, turnState, found.card, found.seat)
+    const printedRiot = !selfLostAbilities && event.wasCast !== true && getCardSpell(found.card)?.permanent?.riot === true ? 1 : 0
+    const riotCount = printedRiot + (selfLostAbilities ? 0 : grantedRiotCount(seats, turnState, found.card, found.seat))
     // P6.3B: Devour on a token or non-cast entering permanent (702.82a).
-    const nonCastDevour = event.wasCast !== true ? getDevourSpec(found.card) : null
+    const nonCastDevour = !selfLostAbilities && event.wasCast !== true ? getDevourSpec(found.card) : null
     // AP1: an Aura with "Enchant player" that entered without being cast and
     // isn't attached: its controller chooses a player it can enchant (303.4f);
     // with none, the state-based actions put it into its owner's graveyard.

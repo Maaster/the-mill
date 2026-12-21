@@ -263,12 +263,14 @@ export function redactSeatPendingInteractionsForViewer(seat, {
     pendingCascade: canViewSeat && seat.pendingCascade
       ? {
         ...seat.pendingCascade,
-        card: {
-          ...seat.pendingCascade.card,
-          ...(getCardSpellSummary(seat.pendingCascade.card, seats, turnState, seat.id)
-            ? { rulesSpell: getCardSpellSummary(seat.pendingCascade.card, seats, turnState, seat.id) }
-            : {}),
-        },
+        card: seat.pendingCascade.card
+          ? {
+            ...seat.pendingCascade.card,
+            ...(getCardSpellSummary(seat.pendingCascade.card, seats, turnState, seat.id)
+              ? { rulesSpell: getCardSpellSummary(seat.pendingCascade.card, seats, turnState, seat.id) }
+              : {}),
+          }
+          : null,
       }
       : null,
     pendingMadness: canViewSeat && seat.pendingMadness

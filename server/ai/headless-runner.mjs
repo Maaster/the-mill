@@ -2,6 +2,7 @@
 // Exercises two bots using each seat's redacted `table-state` / `turn-state`,
 // enforces loop/non-progress guards, and writes replayable bug bundles on failure.
 
+import { randomUUID } from 'node:crypto'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
@@ -19,8 +20,21 @@ import {
 
 async function waitForStateSync(clients, prevVersions = null, timeoutMs = 2000) {
   if (prevVersions) {
-    await Promise.all(clients.map((c, idx) =>
-      c.state.waitForUpdate(prevVersions[idx].seatsVersion, prevVersions[idx].turnVersion, 60)))
+    await Promise.all(clients.map((c, idx) => {
+      const targetSeq = (prevVersions[idx].stateSeq ?? 0) > 0 ? prevVersions[idx].stateSeq + 1 : 0
+      return c.state.waitForUpdate(
+        prevVersions[idx].seatsVersion,
+        prevVersions[idx].turnVersion,
+        1500,
+        targetSeq,
+      )
+    }))
+    const maxSeq = Math.max(0, ...clients.map((c) => c.state.stateSeq ?? 0))
+    if (maxSeq > 0 && clients.some((c) => (c.state.stateSeq ?? 0) < maxSeq)) {
+      await Promise.all(
+        clients.map((c) => c.state.waitForUpdate(c.state.seatsVersion, c.state.turnVersion, 1500, maxSeq)),
+      )
+    }
     return true
   }
   const start = Date.now()
@@ -94,7 +108,7 @@ function writeBugBundle(artifactsDir, bundle) {
   return filePath
 }
 
-async function runHeadlessGame({
+export async function runHeadlessGame({
   serverUrl,
   serverRef = null,
   decks = null,
@@ -310,25 +324,41 @@ async function runHeadlessGame({
       }
 
       if (!chosenEntry) {
-        // Brief grace wait in case the other socket's broadcast is 1 tick behind
-        await new Promise((r) => setTimeout(r, 25))
+        // Under heavy multi-worker load, wait up to 1.5s for in-flight per-seat broadcasts to converge
         let retryFound = false
-        for (const client of clients) {
-          const seatCandidates = getCandidateActions(client.state.seats, client.state.turnState, client.seatId, {
-            rng,
-            failedActionKeys,
-            activationCounts,
-            mulligansTaken: mulligansTaken[client.seatId],
-          })
-          if (seatCandidates.length > 0) {
-            retryFound = true
-            break
+        for (let retry = 0; retry < 15 && !retryFound; retry += 1) {
+          await new Promise((r) => setTimeout(r, 100))
+          for (const client of clients) {
+            const seatCandidates = getCandidateActions(client.state.seats, client.state.turnState, client.seatId, {
+              rng,
+              failedActionKeys,
+              activationCounts,
+              mulligansTaken: mulligansTaken[client.seatId],
+            })
+            if (seatCandidates.length > 0) {
+              retryFound = true
+              break
+            }
           }
         }
         if (retryFound) continue
+        const serverTs = serverRef?.getTurnState ? serverRef.getTurnState() : null
+        const serverSeats = Array.isArray(serverRef?.seats) ? serverRef.seats : []
+        const sideChannelFlags = serverSeats
+          .flatMap((s) => [
+            s.pendingDiscover ? `S${s.id}:discover` : null,
+            s.pendingCascade ? `S${s.id}:cascade` : null,
+            s.pendingMadness ? `S${s.id}:madness` : null,
+            s.pendingLandcycling ? `S${s.id}:landcycling` : null,
+            s.pendingInspection ? `S${s.id}:inspect(${s.pendingInspection})` : null,
+          ].filter(Boolean))
+          .join('+') || 'none'
+        const serverDiag = serverTs
+          ? `, serverPrio=${serverTs.prioritySeatId}, serverChoice=${serverTs.pendingKeywordChoice?.kind ?? 'none'}, chooser=${serverTs.pendingKeywordChoice?.chooserSeatId ?? 'none'}, decisionType=${serverTs.pendingKeywordChoice?.decision?.type ?? 'none'}, ward=${serverTs.pendingWardPayment?.payerSeatId ?? 'none'}, inspectSeat=${serverTs.pendingInspectionSeatId ?? 'none'}, seatPending=${sideChannelFlags}, controlled=${JSON.stringify(serverTs.controlledPlayerTurn ?? null)}`
+          : ''
         return makeFailure(
           'deadlock-no-legal-actions',
-          `Neither seat had a legal action (turn ${ts.turnNumber}, step ${ts.step}, priority=${ts.prioritySeatId}, active=${ts.activeSeatId}, stack=${ts.stack?.length ?? 0})`,
+          `Neither seat had a legal action (turn ${ts.turnNumber}, step ${ts.step}, priority=${ts.prioritySeatId}, active=${ts.activeSeatId}, stack=${ts.stack?.length ?? 0}${serverDiag})`,
         )
       }
 
@@ -342,6 +372,7 @@ async function runHeadlessGame({
       }
 
       const prevVersions = clients.map((c) => ({
+        stateSeq: c.state.stateSeq ?? 0,
         seatsVersion: c.state.seatsVersion,
         turnVersion: c.state.turnVersion,
       }))
@@ -389,6 +420,17 @@ async function runHeadlessGame({
 
         if (execRes.response?.timedOut) {
           return makeFailure('socket-timeout', execRes.error, { action })
+        }
+
+        // If pass-priority was rejected during declareAttackers/declareBlockers because a creature must attack/block
+        // (or can't attack/block alone), mark pass-priority as blocked for this state so the bot declares required attackers/blockers!
+        if (
+          action.kind === 'pass-priority'
+          && (ts.step === 'declareAttackers' || ts.step === 'declareBlockers')
+          && /\b(must attack|attack alone|must block|blocked by)\b/i.test(String(execRes.error ?? ''))
+        ) {
+          failedActionKeys.add('pass-priority:combat-decl')
+          continue
         }
 
         // Mandatory action failure (e.g. pending choice rejected or pass-priority rejected) is a real protocol/rules bug
@@ -456,7 +498,7 @@ export async function runHeadlessBatch({
   const playerCount = Math.max(2, Math.min(4, Number(players) || 2))
 
   const batchRng = createRng(seed)
-  const tempDir = join(tmpdir(), `the-mill-ai-selfplay-${process.pid}-${Date.now()}`)
+  const tempDir = join(tmpdir(), `the-mill-ai-selfplay-${process.pid}-${randomUUID().slice(0, 8)}`)
   mkdirSync(tempDir, { recursive: true })
   const tempSavedDecksPath = join(tempDir, 'saved-decks.json')
   const tempTableStatePath = join(tempDir, 'table-state.json')

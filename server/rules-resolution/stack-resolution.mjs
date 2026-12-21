@@ -43,6 +43,7 @@ import {
   targetsPlayerList,
 } from '../rules-targeting.mjs'
 import { isRoomCard } from '../faces/room-rules.mjs'
+import { hasLostAllAbilities } from '../rules-characteristics.mjs'
 import { adjustPermanentCounter } from '../rules-state/rules-counters.mjs'
 import { executeRuleInstruction } from './ward-and-stack-counters.mjs'
 import { countAbilityResolution, drawingSeatIds, endTurnExile, recordCreatureSubtypeEntriesThisTurn, startCopyTargetChoices } from './keyword-cast-triggers.mjs'
@@ -102,7 +103,26 @@ export function resolveTopOfStack(seats, turnState, triggerDefinitions = [], opt
   if (rawAllTargetsIllegal && allowIllegalResolve) stackObject.targetBecameIllegal = true
   const legalTargetIdentities = new Set(legalTargets.map(targetIdentity).filter(Boolean))
   const chosenTargetIdentities = new Set(targets.map(targetIdentity).filter(Boolean))
-  const instructionsToResolve = allTargetsIllegal
+  // CR 614.1c / 614.12: Check whether an entering permanent spell would lose all abilities on the battlefield
+  // under existing continuous effects (e.g. Humility / Dress Down), suppressing self-entry replacement programs.
+  const enteringPermanentLostAbilities = !targetsAlreadyChecked
+    && stackObject.kind === 'spell'
+    && Boolean(stackObject.permanentType)
+    && stackObject.morphCast !== true
+    && stackObject.disguiseCast !== true
+    && (stackObject.instructions ?? []).some((inst) => inst?.asEnters === true || inst?.entersAsCopyChoice === true)
+    && (() => {
+      const probeCard = {
+        ...(stackObject.cardSnapshot ?? {}),
+        id: stackObject.sourceCardId ?? stackObject.cardSnapshot?.id ?? '__entering_probe__',
+        battlefieldTimestamp: stateAfterResolution?.nextEffectTimestamp ?? Number.MAX_SAFE_INTEGER,
+      }
+      const probeSeats = seats.map((s) => (s.id === stackObject.controllerSeatId
+        ? { ...s, battlefieldCards: [...(s.battlefieldCards ?? []), probeCard] }
+        : s))
+      return hasLostAllAbilities(probeCard, probeSeats, stateAfterResolution)
+    })()
+  const baseInstructionsToResolve = allTargetsIllegal
     ? []
     : targets.length === 0 || targetsAlreadyChecked || (rawAllTargetsIllegal && allowIllegalResolve)
       ? stackObject.instructions
@@ -160,6 +180,9 @@ export function resolveTopOfStack(seats, turnState, triggerDefinitions = [], opt
         }
         return instruction
       })
+  const instructionsToResolve = enteringPermanentLostAbilities
+    ? baseInstructionsToResolve.filter((inst) => inst?.asEnters !== true && inst?.entersAsCopyChoice !== true)
+    : baseInstructionsToResolve
   for (const seatId of drawingSeatIds(instructionsToResolve, stackObject, seats)) {
     const seat = seats.find((item) => item.id === seatId)
     if (!seat || !Array.isArray(seat.mainDeck) || !Array.isArray(seat.handCards)) {

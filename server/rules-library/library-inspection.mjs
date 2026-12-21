@@ -9,6 +9,22 @@ export function beginInspection(seat, mode, count = 1, targetCardId) {
   if (!Number.isSafeInteger(count) || count < 1 || count > 100) return { ok: false, error: 'The number of cards to inspect is invalid.' }
   if (!Array.isArray(seat.mainDeck)) return { ok: false, error: 'Your library is unavailable.' }
   if (seat.mainDeck.length === 0) {
+    if (mode === 'explore') {
+      // CR 701.44a / 701.44b: Exploring with an empty library reveals no land card ("Otherwise"),
+      // so the exploring creature gets a +1/+1 counter if still on the battlefield, and the explore completes.
+      if (typeof targetCardId !== 'string') return { ok: false, error: 'Choose the creature that explores.' }
+      const creature = seat.battlefieldCards?.find((item) => item.id === targetCardId
+        && /\bCreature\b/i.test(item.type_line ?? ''))
+      if (creature) {
+        const currentCounters = Number.isSafeInteger(creature.plusOneCounters) && creature.plusOneCounters > 0
+          ? creature.plusOneCounters
+          : 0
+        creature.plusOneCounters = Math.min(999, currentCounters + 1
+          + getAdditionalPlusOneCounters(seat, creature, 1))
+        creature.showPlusOneCounters = true
+      }
+      return { ok: true, mode, completed: true, isLand: false }
+    }
     return mode === 'reorder' || mode === 'fertileThicket' || mode === 'planarAtlas' || mode === 'chooseToHand'
       ? { ok: true, mode, completed: true }
       : { ok: false, error: 'Your library is empty.' }

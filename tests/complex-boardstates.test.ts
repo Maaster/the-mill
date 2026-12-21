@@ -3,7 +3,10 @@
 // and verifies exact Comprehensive Rules behavior across interacting systems.
 import { beforeAll, describe, expect, it } from 'vitest'
 import { getBattlefieldTriggeredAbilities } from '../server/card-rules.mjs'
+import { declareAttacker, declareBlocker, passPriority } from '../server/combat-rules.mjs'
 import { activateKeywordAbility, resolvePendingKeywordChoice } from '../server/rules-engine.mjs'
+import { getActingSeatForSocket } from '../server/table/seat-session.mjs'
+import { serializeSeatsUncached } from '../server/table-view.mjs'
 import { createBoardstate } from './support/boardstate-builder'
 import { loadCommanderCardMap } from './support/game-fixtures'
 
@@ -90,6 +93,35 @@ const CARD_NAMES = [
   'Healing Salve',
   'Commandeer',
   'Opt',
+  // Wave 5 CR regressions (A12 Mutate blink CR 731.3c, A13 Equipment Layer 7c vs Humility & Ixidron CR 614.12, A14 CR 800.4c)
+  'Vulpikeet',
+  'Cloudshift',
+  'Bonesplitter',
+  'Ixidron',
+  'Control Magic',
+  'Naturalize',
+  // Wave 5 Colab Run #1 seed=2258 4-player Provoke blockerCorrectionSeatId regression
+  'Deftblade Elite',
+  'Descendant of Soramaro',
+  // Wave 5 Colab Run #2 regressions (Down for Repairs unchosen optional cardIds slot, Fumiko must-attack pass guard, Bello + Starfield + Jetmir + Life and Limb cache)
+  'Down for Repairs',
+  'Fumiko the Lowblood',
+  'Bello, Bard of the Brambles',
+  'Starfield of Nyx',
+  'Jetmir, Nexus of Revels',
+  'Life and Limb',
+  'Toph, Greatest Earthbender',
+  // Wave 5 Colab Run #3 regressions (Cazur damage-dealt eventCard, CR 701.44a Explore on empty library, Goad passPriority guard, Coercive Portal 2P unoccupied seats)
+  'Cazur, Ruthless Stalker',
+  'Dire Fleet Interloper',
+  'Seifer Almasy',
+  'Blanchwood Prowler',
+  'Coercive Portal',
+  // Wave 5 Colab Run #4 regressions (Vengeful Ancestor + Captain Marvel post-finalization Goad CR 508.1d, empty table-chair exclusion in players:all / opponents)
+  'Vengeful Ancestor',
+  'Captain Marvel, Shooting Star',
+  'Swamp',
+  'Gray Merchant of Asphodel',
 ]
 
 let cards: Map<string, any>
@@ -918,5 +950,418 @@ describe('Complex boardstate interactions (#3)', () => {
     expect(game.state.stack).toHaveLength(0)
     game.advance('precombatMain', 1)
     expect(game.state.activeSeatId).toBe(2)
+  })
+
+  it('13. Wave 5 CR regressions: Cloudshift splits merged Mutate piles (CR 731.3c), Bonesplitter Layer 7c applies after Humility Layer 7b + suppresses Ixidron entry (CR 613.4c / 614.12), and CR 800.4c exiles permanents whose default controller left the game', () => {
+    const game = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          life: 40,
+          battlefield: [
+            { name: 'Serra Angel', id: 'angel-host' },
+            { name: 'Grizzly Bears', id: 'equipped-bear' },
+            { name: 'Bonesplitter', id: 'splitter', attachedTo: 'equipped-bear' },
+          ],
+          hand: [
+            { name: 'Vulpikeet', id: 'vulpikeet' },
+            { name: 'Cloudshift', id: 'cloudshift' },
+            { name: 'Ixidron', id: 'ixidron' },
+          ],
+        },
+        { id: 2, life: 40 },
+        {
+          id: 3,
+          life: 40,
+          hand: [{ name: 'Control Magic', id: 'ctrl-magic' }],
+        },
+        {
+          id: 4,
+          life: 40,
+          hand: [{ name: 'Naturalize', id: 'naturalize' }],
+        },
+      ],
+    })
+
+    for (const sid of [1, 2, 3, 4]) {
+      game.seat(sid).manaCounters = { white: 15, blue: 15, black: 15, red: 15, green: 15, colorless: 15 }
+    }
+
+    // (a) CR 731.3c: Mutate Vulpikeet over Serra Angel, then blink with Cloudshift -> both components return as separate permanents!
+    const mutCast = game.castFromHand(1, 'vulpikeet', { targetCardId: 'angel-host' }, { mutate: true, mutateTop: true })
+    expect(mutCast.ok, mutCast.error).toBe(true)
+    game.drain()
+    expect(game.view('angel-host').name).toBe('Vulpikeet')
+    expect(game.view('angel-host').keywords).toContain('Vigilance')
+    expect(game.view('angel-host').power).toBe(3) // 2/3 Vulpikeet + 1 (+1/+1 counter)
+
+    const blinkCast = game.castFromHand(1, 'cloudshift', { targetCardId: 'angel-host' })
+    expect(blinkCast.ok, blinkCast.error).toBe(true)
+    game.drain()
+    const s1Names = game.seat(1).battlefieldCards.map((c: any) => c.name)
+    expect(s1Names).toContain('Serra Angel')
+    expect(s1Names).toContain('Vulpikeet')
+
+    // (b) CR 613.4b vs 613.4c + CR 614.12: Under Humility, Grizzly Bears + Bonesplitter (+2/+0) is 3/1 (1/1 base + 2/0 Layer 7c),
+    // and Ixidron entering under Humility does NOT turn creatures face down!
+    game.put(2, 'Humility', 'humility')
+    game.sba()
+    expect(game.view('equipped-bear').power).toBe(3)
+    expect(game.view('equipped-bear').toughness).toBe(1)
+
+    const ixCast = game.castFromHand(1, 'ixidron')
+    expect(ixCast.ok, ixCast.error).toBe(true)
+    game.drain()
+    expect(Boolean(game.find('equipped-bear')?.isFaceDown)).toBe(false)
+    expect(game.view('ixidron').power).toBe(1)
+    expect(game.view('ixidron').toughness).toBe(1)
+    game.seat(2).battlefieldCards = game.seat(2).battlefieldCards.filter((c: any) => c.id !== 'humility')
+    game.sba()
+
+    // (c) CR 800.4c: Seat 2 put a creature owned by Seat 1 onto the battlefield under Seat 2's default control (e.g. Bribery);
+    // Seat 3 steals it with Control Magic; Seat 2 is eliminated; Seat 4 destroys Control Magic -> creature is exiled immediately!
+    const bribed = game.put(2, 'Colossal Dreadmaw', 'bribed-dino')
+    bribed.ownerSeatId = 1
+    game.state.activeSeatId = 3
+    game.state.prioritySeatId = 3
+    expect(game.castFromHand(3, 'ctrl-magic', { targetCardId: 'bribed-dino' }).ok).toBe(true)
+    game.drain()
+    expect(game.seat(3).battlefieldCards.some((c: any) => c.id === 'bribed-dino')).toBe(true)
+
+    game.seat(2).lifeTotal = 0
+    game.sba()
+    expect(game.seat(2).isEliminated).toBe(true)
+    expect(game.seat(3).battlefieldCards.some((c: any) => c.id === 'bribed-dino')).toBe(true)
+
+    expect(game.castFromHand(4, 'naturalize', { targetCardId: 'ctrl-magic' }).ok).toBe(true)
+    game.drain()
+    game.sba()
+    expect(game.find('bribed-dino')).toBeUndefined()
+    expect(game.seat(1).exileCards.some((c: any) => c.id === 'bribed-dino')).toBe(true)
+  })
+
+  it('14. Colab Wave 5 seed=2258 4-player Provoke regression: Deftblade Elite provoking tapped Descendant of Soramaro untaps it and returns blockerCorrectionSeatId=2 when Seat 4 passes priority', () => {
+    const game = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          life: 40,
+          battlefield: [{ name: 'Deftblade Elite', id: 'deftblade' }],
+        },
+        {
+          id: 2,
+          life: 40,
+          battlefield: [{ name: 'Descendant of Soramaro', id: 'descendant', tapped: true }],
+        },
+        { id: 3, life: 40 },
+        { id: 4, life: 40 },
+      ],
+    })
+
+    // Advance Seat 1 into declareAttackers and attack Seat 2 with Deftblade Elite (Provoke).
+    game.advance('beginningOfCombat', 1)
+    expect(game.state.step).toBe('declareAttackers')
+    game.state.attackers = []
+    game.state.blockers = []
+    const atk = declareAttacker(game.seats, game.state, 1, 'deftblade', 2)
+    expect(atk.ok, atk.error).toBe(true)
+    Object.assign(game.state, atk.turnState)
+
+    // Pass priority around all 4 seats to finalize attackers -> queues Deftblade Elite's Provoke trigger!
+    for (const sid of [1, 2, 3, 4]) {
+      game.pass(sid)
+    }
+    // Answer Provoke target choice targeting Seat 2's tapped Descendant of Soramaro and resolve the trigger.
+    game.drain(['descendant'])
+    expect(game.find('descendant')?.rotation ?? 0).toBe(0) // untapped by Provoke!
+
+    // Advance into declareBlockers if still in declareAttackers post-trigger priority window.
+    while (game.state.step === 'declareAttackers') {
+      game.pass(game.state.prioritySeatId)
+    }
+    expect(game.state.step).toBe('declareBlockers')
+
+    // Seats 1, 2, 3, and 4 all pass priority without Seat 2 assigning Descendant of Soramaro to block Deftblade Elite:
+    // Seat 4's pass MUST return ok: true with blockerCorrectionRequired=true and prioritySeatId=2 (defending Seat 2)!
+    for (const sid of [1, 2, 3, 4]) {
+      game.pass(sid)
+    }
+    expect(game.state.step).toBe('declareBlockers')
+    expect(game.state.blockerCorrectionRequired).toBe(true)
+    expect(game.state.prioritySeatId).toBe(2)
+
+    // Once Seat 2 declares the required block, priority passes cleanly into combatDamage!
+    const blk = declareBlocker(game.seats, game.state, 2, 'descendant', 'deftblade')
+    expect(blk.ok).toBe(true)
+    if (blk.turnState) Object.assign(game.state, blk.turnState)
+    game.state.blockerCorrectionRequired = false
+    game.state.passedPrioritySeatIds = []
+    for (const sid of [2, 3, 4, 1]) {
+      game.pass(sid)
+    }
+    expect(game.state.step).toBe('combatDamage')
+  })
+
+  it('15. Colab Wave 5 Run #2 regressions: Down for Repairs unchosen optional cardIds slot, Fumiko declareAttackers active-seat pass guard, controlledPlayerTurn pending choice routing, and Bello + Starfield + Life and Limb grantAbilities cache', () => {
+    const game = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          life: 40,
+          battlefield: [
+            { name: 'Grizzly Bears', id: 's1-bear' },
+          ],
+          hand: [
+            { name: 'Down for Repairs', id: 'down-for-repairs' },
+          ],
+        },
+        {
+          id: 2,
+          life: 40,
+          battlefield: [
+            { name: 'Fumiko the Lowblood', id: 'fumiko' },
+            { name: 'Bello, Bard of the Brambles', id: 'bello' },
+            { name: 'Starfield of Nyx', id: 'starfield' },
+          ],
+          hand: [
+            { name: 'Lightning Bolt', id: 's2-bolt' },
+            { name: 'Plains', id: 's2-plains' },
+          ],
+        },
+        {
+          id: 3,
+          life: 40,
+          battlefield: [
+            { name: 'Jetmir, Nexus of Revels', id: 'jetmir' },
+            { name: 'Life and Limb', id: 'life-and-limb' },
+          ],
+        },
+        {
+          id: 4,
+          life: 40,
+          battlefield: [
+            { name: 'Toph, Greatest Earthbender', id: 'toph' },
+          ],
+        },
+      ],
+    })
+
+    for (const sid of [1, 2, 3, 4]) {
+      game.seat(sid).manaCounters = { white: 10, blue: 10, black: 10, red: 10, green: 10, colorless: 10 }
+    }
+
+    // (a) Down for Repairs (seed=1273): cast targeting opponent Seat 2 with 0 Attractions (unchosen optional `targetCardId` inside `exists.cardIds: [{ slot: 'targetCardId' }]`)!
+    const castRepairs = game.castFromHand(1, 'down-for-repairs', { targetGroups: [{ seatId: 2 }, null] })
+    expect(castRepairs.ok, castRepairs.error).toBe(true)
+    game.drain()
+    expect(game.seat(2).graveyardCards.some((c: any) => c.id === 's2-bolt')).toBe(true)
+
+    // (b) Fumiko the Lowblood (seed=1253): Seat 1's Grizzly Bears must attack if able; finalizing declareAttackers across all seats rejects unmet must-attack!
+    game.advance('beginningOfCombat', 1)
+    game.state.attackers = []
+    game.state.blockers = []
+    game.pass(1)
+    game.pass(2)
+    game.pass(3)
+    const illegalPass: any = passPriority(game.seats, game.state, 4, getBattlefieldTriggeredAbilities)
+    expect(illegalPass.ok).toBe(false)
+    expect(illegalPass.error).toMatch(/Grizzly Bears must attack/)
+    expect(illegalPass.attackerCorrectionSeatId).toBe(1)
+
+    // (c) controlledPlayerTurn pending choice routing (seed=1271): when Seat 1 controls Seat 2 during Seat 2's turn and an effect-decision opens for Seat 1 (priority=null), Seat 1's socket still receives its pendingRulesChoice!
+    game.seat(1).ownerSocketId = 'socket-s1'
+    game.seat(2).ownerSocketId = 'socket-s2'
+    game.state.activeSeatId = 2
+    game.state.prioritySeatId = null
+    game.state.controlledPlayerTurn = { controllerSeatId: 1, targetSeatId: 2 }
+    game.state.pendingKeywordChoice = {
+      kind: 'effect-decision',
+      chooserSeatId: 1,
+      sourceCardName: 'Test Decision',
+      instructionIndex: 0,
+      decision: { type: 'yesNo', chooserSeatId: 1, prompt: 'Draw a card?' },
+    }
+    expect(getActingSeatForSocket(game.seats, game.state, 'socket-s1')?.id).toBe(1)
+    const serializedForS1 = serializeSeatsUncached(game.seats, game.state, 'socket-s1')
+    expect(serializedForS1.find((s: any) => s.id === 1)?.pendingRulesChoice?.kind).toBe('effect-decision')
+    game.state.pendingKeywordChoice = null
+    delete game.state.controlledPlayerTurn
+
+    // (d) Bello + Starfield of Nyx + Jetmir + Life and Limb + Toph grantAbilities trigger scan (seed=2510): must reuse activeDerivationCache and complete in < 500ms!
+    game.refresh()
+    const t0 = performance.now()
+    const triggers = getBattlefieldTriggeredAbilities(game.seats, [{ type: 'beginning-of-combat', seatId: 2 }], game.state)
+    expect(Array.isArray(triggers)).toBe(true)
+    expect(performance.now() - t0).toBeLessThan(500)
+  })
+
+  it('16. Colab Wave 5 Run #3 regressions: Cazur combat-damage eventCard counter, CR 701.44a Explore on empty library, Goad declareAttackers finalization guard, and Coercive Portal skipping unoccupied server seats', () => {
+    const game = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          life: 40,
+          battlefield: [
+            { name: 'Cazur, Ruthless Stalker', id: 'cazur' },
+            { name: 'Grizzly Bears', id: 'attacker-bear' },
+            { name: 'Coercive Portal', id: 'portal' },
+          ],
+          hand: [
+            { name: 'Dire Fleet Interloper', id: 'interloper' },
+          ],
+          library: [],
+        },
+        {
+          id: 2,
+          life: 40,
+          battlefield: [
+            { name: 'Seifer Almasy', id: 'seifer' },
+            { name: 'Blanchwood Prowler', id: 'prowler' },
+          ],
+        },
+        // Simulate server.mjs unoccupied table seats 3 & 4 (resumeToken: null, isEliminated: false)
+        { id: 3, life: 40 },
+        { id: 4, life: 40 },
+      ],
+    })
+
+    game.seat(1).resumeToken = 'claimed-1'
+    game.seat(2).resumeToken = 'claimed-2'
+    game.seat(3).resumeToken = null
+    game.seat(4).resumeToken = null
+    for (const sid of [1, 2]) {
+      game.seat(sid).manaCounters = { white: 10, blue: 10, black: 10, red: 10, green: 10, colorless: 10 }
+    }
+
+    // (a) CR 701.44a / 701.44b (seed=3051): Dire Fleet Interloper explores when Seat 1's library is empty -> receives a +1/+1 counter (3/3) without error!
+    expect(game.seat(1).mainDeck).toHaveLength(0)
+    const castInterloper = game.castFromHand(1, 'interloper')
+    expect(castInterloper.ok, castInterloper.error).toBe(true)
+    game.drain()
+    expect(game.view('interloper').power).toBe(3)
+    expect(game.view('interloper').toughness).toBe(3)
+
+    // (b) Cazur, Ruthless Stalker (seed=1628): Grizzly Bears deals combat damage to Seat 2 -> Cazur's `eventCard` trigger puts a +1/+1 counter on Grizzly Bears (3/3)!
+    game.advance('beginningOfCombat', 1)
+    game.state.attackers = []
+    game.state.blockers = []
+    expect(declareAttacker(game.seats, game.state, 1, 'attacker-bear', 2).ok).toBe(true)
+    game.pass(1)
+    game.pass(2)
+    game.pass(1)
+    game.pass(2)
+    expect(game.state.step).toBe('combatDamage')
+    game.dealCombatDamage()
+    game.drain()
+    expect(game.view('attacker-bear').power).toBe(3)
+    expect(game.view('attacker-bear').toughness).toBe(3)
+
+    // (c) Goad declareAttackers finalization guard (seed=3099): on Seat 2's turn, Blanchwood Prowler is goaded by Seat 1;
+    // Seat 2 attacking with ONLY Seifer Almasy cannot pass priority to finalize attackers without declaring Blanchwood Prowler!
+    const prowler = game.find('prowler')!
+    prowler.goadedBySeatIds = [1]
+    game.state.turnNumber = 2
+    game.advance('beginningOfCombat', 2)
+    game.state.attackers = []
+    game.state.blockers = []
+    expect(declareAttacker(game.seats, game.state, 2, 'seifer', 1).ok).toBe(true)
+    game.pass(2)
+    const goadPass = passPriority(game.seats, game.state, 1, getBattlefieldTriggeredAbilities)
+    expect(goadPass.ok).toBe(false)
+    expect(goadPass.error).toMatch(/Blanchwood Prowler must attack/)
+
+    // (d) Coercive Portal in a 2-player game with unoccupied Seats 3 & 4 (seed=1311): upkeep vote ONLY asks occupied Seats 1 and 2 (never chooserSeatId 3 or 4)!
+    game.state.turnNumber = 3
+    // Put 1 card in Seat 1's library so Homage's draw doesn't lose the game
+    game.put(1, 'Plains', 'portal-draw-card', 'mainDeck')
+    game.advance('untap', 1)
+    expect(game.state.step).toBe('upkeep')
+    game.resolve()
+    expect(game.state.pendingKeywordChoice?.chooserSeatId).toBe(1)
+    const homageVal = game.state.pendingKeywordChoice.decision.options.find((o: any) => /homage/i.test(o.label ?? o.value))?.value
+      ?? game.state.pendingKeywordChoice.decision.options[0].value
+    game.answer(1, { value: homageVal })
+    expect(game.state.pendingKeywordChoice?.chooserSeatId).toBe(2)
+    game.answer(2, { value: homageVal })
+    expect(game.state.pendingKeywordChoice).toBeNull()
+  })
+
+  it('17. Wave 5 Run #4 regression: post-finalization Goad in declareAttackers (CR 508.1d) & empty table-chair exclusion in players:all / landSearchOffered', () => {
+    const game = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          life: 20,
+          battlefield: [
+            { name: 'Vengeful Ancestor', id: 'ancestor' },
+            { name: 'Captain Marvel, Shooting Star', id: 'marvel' },
+            { name: 'Swamp', id: 's1' },
+            { name: 'Swamp', id: 's2' },
+            { name: 'Swamp', id: 's3' },
+            { name: 'Swamp', id: 's4' },
+            { name: 'Swamp', id: 's5' },
+          ],
+          hand: [{ name: 'Gray Merchant of Asphodel', id: 'gary' }],
+        },
+        {
+          id: 2,
+          life: 20,
+          battlefield: [{ name: 'Command Tower', id: 'opp-tower' }],
+        },
+        { id: 3, life: 40 },
+        { id: 4, life: 40 },
+      ],
+      turnState: {
+        turnNumber: 4,
+        step: 'precombatMain',
+        activeSeatId: 1,
+        prioritySeatId: 1,
+      },
+    })
+
+    // Simulate a 2-player server.mjs table: Seats 1 & 2 claimed, Seats 3 & 4 empty unoccupied table chairs!
+    game.seat(1).resumeToken = 'claimed-1'
+    game.seat(2).resumeToken = 'claimed-2'
+    for (const s of [game.seat(3), game.seat(4)]) {
+      s.resumeToken = null
+      s.mainDeck = []
+      s.handCards = []
+      s.battlefieldCards = []
+      s.graveyardCards = []
+      s.exileCards = []
+      s.commanderCard = null
+    }
+
+    // (a) Empty table chairs 3 & 4 are excluded from `players: 'opponents'` / `players: 'all'` (seed=1313):
+    // Gray Merchant of Asphodel (devotion to black = 2) drains ONLY Seat 2 for 2 life (Seat 1 gains 2, NOT 6 from chairs 3 & 4!).
+    const castGary = game.castFromHand(1, 'gary')
+    expect(castGary.ok, castGary.error).toBe(true)
+    game.drain()
+    expect(game.seat(2).lifeTotal).toBe(18)
+    expect(game.seat(1).lifeTotal).toBe(22)
+    expect(game.seat(3).lifeTotal).toBe(40)
+    expect(game.seat(4).lifeTotal).toBe(40)
+
+    // (b) CR 508.1d (seed=3533): Vengeful Ancestor attacks while Captain Marvel stays untapped;
+    // Vengeful Ancestor's attack trigger goads Captain Marvel AFTER attackersFinalized === true,
+    // and passing priority out of declareAttackers cleanly advances to declareBlockers!
+    game.advance('beginningOfCombat', 1)
+    expect(game.state.step).toBe('declareAttackers')
+    game.state.attackers = []
+    game.state.blockers = []
+    expect(declareAttacker(game.seats, game.state, 1, 'ancestor', 2).ok).toBe(true)
+    game.pass(1)
+    game.pass(2)
+    expect(game.state.attackersFinalized).toBe(true)
+    // Choose Captain Marvel as the target of Vengeful Ancestor's attack trigger ("goad target creature")
+    if (game.state.pendingKeywordChoice) {
+      game.answer(1, { cardIds: ['marvel'], values: ['marvel'], value: 'marvel' })
+    }
+    game.drain()
+    expect(game.find('marvel')?.goadedBySeatIds).toContain(1)
+    // Leaving declareAttackers -> declareBlockers must succeed because attackers were already finalized (CR 508.1d)!
+    game.pass(1)
+    game.pass(2)
+    expect(game.state.step).toBe('declareBlockers')
   })
 })

@@ -10,7 +10,7 @@ import {
   clearPutIntoGraveyardThisCombat,
   recordLastCombatAttackedOpponent,
 } from '../engine/domains/choices-and-players.mjs'
-import { endTemporaryControl } from '../rules-state/control-effects.mjs'
+import { endTemporaryControl, exileIfDefaultControllerLeftGame } from '../rules-state/control-effects.mjs'
 import { isAttractionCard } from '../engine/attractions.mjs'
 import { performRollToVisitAttractions } from '../engine/ops/attractions.mjs'
 import { isContraptionCard, performCrankUpkeep } from '../engine/contraptions.mjs'
@@ -142,7 +142,7 @@ export function advanceCombatStep(seats, turnState, triggerDefinitions = [], kee
     if (untapError) return untapError
   }
 
-  if (turnState.step === 'declareAttackers') {
+  if (turnState.step === 'declareAttackers' && !turnState.attackersFinalized) {
     const attackError = validateDeclareAttackersStep(seats, turnState)
     if (attackError) return attackError
   }
@@ -183,8 +183,10 @@ export function advanceCombatStep(seats, turnState, triggerDefinitions = [], kee
     additionalCombatAfterPostcombat = false
   }
   if (turnState.step === 'declareBlockers') {
-    const blockerError = validateDeclareBlockersStep(seats, turnState)
-    if (blockerError) return blockerError
+    if (!turnState.blockersFinalized) {
+      const blockerError = validateDeclareBlockersStep(seats, turnState)
+      if (blockerError) return blockerError
+    }
     nextStep = hasFirstStrikeCombatant(seats, turnState) ? 'firstStrikeDamage' : 'combatDamage'
   } else if (turnState.step === 'firstStrikeDamage') {
     nextStep = 'combatDamage'
@@ -514,6 +516,8 @@ export function advanceCombatStep(seats, turnState, triggerDefinitions = [], kee
               dest.battlefieldCards.push(c)
               dest.battlefieldCount = dest.battlefieldCards.length
             }
+          } else {
+            exileIfDefaultControllerLeftGame(seats, nextState, c, s, returnToSeatId)
           }
         }
       }

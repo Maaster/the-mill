@@ -8,6 +8,8 @@ import { existsSync, readdirSync, readFileSync } from 'node:fs'
 import { basename, extname, join } from 'node:path'
 import { isValidCardImageUrl } from '../decks/card-images.mjs'
 import { loadSavedDecks } from '../decks/saved-decks.mjs'
+import { isValidKeywordCosts, isValidKeywordValues } from '../rules-characteristics.mjs'
+import { isValidCardTokens, sanitizeCardTokens } from '../table/card-movement.mjs'
 
 const SYNTHETIC_IMAGE_PREFIX = 'https://cards.scryfall.io/normal/front/0/0/ai-placeholder.jpg'
 const SYNTHETIC_URI_PREFIX = 'https://scryfall.com/card/ai/'
@@ -138,21 +140,48 @@ function getCardScryfallUri(card) {
   return `${SYNTHETIC_URI_PREFIX}${slug}`
 }
 
-function toImportedDeckCard(localCard, quantity = undefined) {
+export function toImportedDeckCard(localCard, quantity = undefined) {
   const backImageUrl = getCardBackImageUrl(localCard)
+  const rawTokens = Array.isArray(localCard.tokens)
+    ? localCard.tokens
+      .filter((tok) => typeof tok?.id === 'string' && typeof tok?.name === 'string' && tok.name.trim().length > 0 && typeof tok?.type_line === 'string')
+      .slice(0, 32)
+      .map((tok) => ({
+        id: tok.id.slice(0, 64),
+        name: tok.name.trim().slice(0, 120),
+        type_line: tok.type_line.slice(0, 120),
+        imageUrl: isValidCardImageUrl(tok.imageUrl) ? tok.imageUrl : getCardImageUrl(tok),
+        scryfall_uri: getCardScryfallUri(tok),
+        mana_cost: typeof tok.mana_cost === 'string' && tok.mana_cost.length <= 120 ? tok.mana_cost : undefined,
+        power: typeof tok.power === 'string' && tok.power.length <= 24 ? tok.power : undefined,
+        toughness: typeof tok.toughness === 'string' && tok.toughness.length <= 24 ? tok.toughness : undefined,
+        loyalty: typeof tok.loyalty === 'string' && tok.loyalty.length <= 24 ? tok.loyalty : undefined,
+        oracle_text: typeof tok.oracle_text === 'string' && tok.oracle_text.length <= 4000 ? tok.oracle_text : undefined,
+        colors: Array.isArray(tok.colors) ? tok.colors.filter((c) => ['W', 'U', 'B', 'R', 'G'].includes(c)).slice(0, 5) : [],
+        keywords: Array.isArray(tok.keywords) ? tok.keywords.filter((k) => typeof k === 'string' && k.length > 0 && k.length <= 80).slice(0, 64) : [],
+        keywordValues: isValidKeywordValues(tok.keywordValues) ? tok.keywordValues : undefined,
+        keywordCosts: isValidKeywordCosts(tok.keywordCosts) ? tok.keywordCosts : undefined,
+      }))
+    : undefined
+  const candidateTokens = rawTokens && rawTokens.length > 0 ? sanitizeCardTokens(rawTokens) : undefined
+  const sanitizedTokens = candidateTokens && isValidCardTokens(candidateTokens) ? candidateTokens : undefined
+  const cmcVal = typeof localCard.cmc === 'number' && Number.isFinite(localCard.cmc) && localCard.cmc >= 0 ? localCard.cmc : 0
+  const keywords = Array.isArray(localCard.keywords)
+    ? localCard.keywords.filter((k) => typeof k === 'string' && k.length > 0 && k.length <= 80).slice(0, 64)
+    : undefined
   const card = {
     name: String(localCard.name).trim(),
     type_line: String(localCard.type_line ?? ''),
-    cmc: typeof localCard.cmc === 'number' ? localCard.cmc : 0,
-    ...(typeof localCard.mana_cost === 'string' ? { mana_cost: localCard.mana_cost } : {}),
-    ...(Array.isArray(localCard.keywords) ? { keywords: localCard.keywords } : {}),
-    ...(localCard.keywordValues && typeof localCard.keywordValues === 'object' ? { keywordValues: localCard.keywordValues } : {}),
-    ...(Array.isArray(localCard.tokens) ? { tokens: localCard.tokens } : {}),
-    ...(typeof localCard.power === 'string' ? { power: localCard.power } : {}),
-    ...(typeof localCard.toughness === 'string' ? { toughness: localCard.toughness } : {}),
-    ...(typeof localCard.loyalty === 'string' ? { loyalty: localCard.loyalty } : {}),
-    ...(typeof localCard.defense === 'string' ? { defense: localCard.defense } : {}),
-    ...(typeof localCard.oracle_text === 'string' ? { oracle_text: localCard.oracle_text } : {}),
+    cmc: cmcVal,
+    ...(typeof localCard.mana_cost === 'string' && localCard.mana_cost.length <= 120 ? { mana_cost: localCard.mana_cost } : {}),
+    ...(keywords ? { keywords } : {}),
+    ...(isValidKeywordValues(localCard.keywordValues) ? { keywordValues: localCard.keywordValues } : {}),
+    ...(sanitizedTokens && sanitizedTokens.length > 0 ? { tokens: sanitizedTokens } : {}),
+    ...(typeof localCard.power === 'string' && localCard.power.length <= 24 ? { power: localCard.power } : {}),
+    ...(typeof localCard.toughness === 'string' && localCard.toughness.length <= 24 ? { toughness: localCard.toughness } : {}),
+    ...(typeof localCard.loyalty === 'string' && localCard.loyalty.length <= 24 ? { loyalty: localCard.loyalty } : {}),
+    ...(typeof localCard.defense === 'string' && localCard.defense.length <= 24 ? { defense: localCard.defense } : {}),
+    ...(typeof localCard.oracle_text === 'string' && localCard.oracle_text.length <= 10000 ? { oracle_text: localCard.oracle_text } : {}),
     imageUrl: getCardImageUrl(localCard),
     ...(backImageUrl ? { backImageUrl } : {}),
     scryfall_uri: getCardScryfallUri(localCard),

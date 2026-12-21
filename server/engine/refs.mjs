@@ -245,8 +245,26 @@ function grantingEquipmentCard(ctx, { name, attachedFirst = false }) {
   return host?.seat.battlefieldCards.find((item) => item.name === name && item.attachedToCardId === host.card.id) ?? null
 }
 
+function seatHasAnyCards(seat) {
+  return (seat.battlefieldCards?.length ?? 0) > 0
+    || (seat.handCards?.length ?? 0) > 0
+    || (seat.graveyardCards?.length ?? 0) > 0
+    || (seat.exileCards?.length ?? 0) > 0
+    || (seat.mainDeck?.length ?? 0) > 0
+    || Boolean(seat.commanderCard || seat.partnerCommanderCard)
+}
+
 function liveSeats(ctx) {
-  return ctx.seats.filter((seat) => !seat.isEliminated)
+  const seats = ctx?.seats ?? []
+  const anyClaimed = seats.some((seat) => Boolean(seat?.resumeToken))
+  return seats.filter((seat) =>
+    seat && !seat.isEliminated && (!anyClaimed || Boolean(seat.resumeToken) || seatHasAnyCards(seat)))
+}
+
+export function seatedLiveSeats(ctx) {
+  const seats = ctx?.seats ?? []
+  const anyClaimed = seats.some((seat) => Boolean(seat?.resumeToken))
+  return seats.filter((seat) => seat && !seat.isEliminated && (!anyClaimed || Boolean(seat.resumeToken)))
 }
 
 function sourceOwnerSeatId(ctx) {

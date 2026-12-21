@@ -9,7 +9,7 @@ import { phaseOutPermanent } from '../../../rules-state/rules-phasing.mjs'
 import { opponentsProhibitSacrificeOnly } from '../../domains/choices-and-players.mjs'
 import { opponentsProhibitDiscardOrSacrifice } from '../../domains/planeswalkers-and-loyalty.mjs'
 import { randomInt } from '../../random.mjs'
-import { BINDING_NAME, PLAYER_REF, resolvePlayer } from '../../refs.mjs'
+import { BINDING_NAME, PLAYER_REF, resolvePlayer, seatedLiveSeats } from '../../refs.mjs'
 import { runResumableDamageBatch, runResumableDrawBatch } from '../../resumable-events.mjs'
 import { arrayOf, literal, optional, string } from '../../schema.mjs'
 import { defineOp } from '../define.mjs'
@@ -159,7 +159,7 @@ const p64eHawkeyeResolveModes = defineOp({
           }
         }
       } else if (mode === 'explosive') {
-        const players = ctx.seats.filter((s) => !s.isEliminated)
+        const players = seatedLiveSeats(ctx)
         if (players.length > 0) {
           return {
             decision: {

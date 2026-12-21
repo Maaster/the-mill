@@ -24,7 +24,7 @@ import {
 import { cardTypeLineInZone } from '../../object-characteristics.mjs'
 import { evaluateQuantity, QUANTITY } from '../../quantities.mjs'
 import { randomInt } from '../../random.mjs'
-import { BINDING_NAME, PLAYER_REF, resolvePlayer } from '../../refs.mjs'
+import { BINDING_NAME, PLAYER_REF, resolvePlayer, seatedLiveSeats } from '../../refs.mjs'
 import { literal, optional, string } from '../../schema.mjs'
 import { defineOp } from '../define.mjs'
 import { pickedIds, readBoundCardIds } from './op-context-helpers.mjs'
@@ -61,8 +61,7 @@ export const chooseCreatureOrPlayer = defineOp({
     const chooser = resolvePlayer(ctx, step.chooser)
     if (!chooser) return undefined
     const options = []
-    for (const seat of ctx.seats ?? []) {
-      if (seat.isEliminated) continue
+    for (const seat of seatedLiveSeats(ctx)) {
       options.push({ value: `seat:${seat.id}`, label: seat.name ?? `Player ${seat.id}` })
     }
     for (const seat of ctx.seats ?? []) {
@@ -108,7 +107,7 @@ export const chooseFromPlayerToLeft = defineOp({
     bind: BINDING_NAME,
   },
   execute(ctx, step, resume = {}) {
-    const activeSeats = ctx.seats.filter((s) => s && !s.isEliminated)
+    const activeSeats = seatedLiveSeats(ctx)
     if (activeSeats.length < 2) {
       ctx.bindings[step.bind] = []
       return undefined
