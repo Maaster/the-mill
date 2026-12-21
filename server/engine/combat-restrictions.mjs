@@ -454,23 +454,43 @@ export function blockDeclarationRestrictionError(
   return null
 }
 
+function copyOwnSymbols(source, target) {
+  if (!source || typeof source !== 'object' || !target || typeof target !== 'object') return target
+  for (const sym of Object.getOwnPropertySymbols(source)) {
+    const desc = Object.getOwnPropertyDescriptor(source, sym)
+    if (!desc || !('value' in desc) || desc.value === undefined) continue
+    let clonedValue = desc.value
+    if (clonedValue && typeof clonedValue === 'object') {
+      try {
+        clonedValue = structuredClone(clonedValue)
+      } catch {
+        // Preserve reference if non-cloneable
+      }
+    }
+    Object.defineProperty(target, sym, {
+      value: clonedValue,
+      writable: desc.writable !== false,
+      enumerable: desc.enumerable === true,
+      configurable: desc.configurable !== false,
+    })
+  }
+  return target
+}
+
 // Helper to probe whether a creature can legally attack a given defender (or any defender).
 function canProbeAttack(seats, turnState, actorSeatId, cardId, defenderSeatId, declareAttackerFn, defenderCardId = undefined) {
   const probeSeats = structuredClone(seats)
-  const probeState = {
+  const probeState = copyOwnSymbols(turnState, {
     ...structuredClone(turnState),
     attackersFinalized: false,
     prioritySeatId: actorSeatId,
     passedPrioritySeatIds: [],
     attackers: (turnState.attackers ?? []).filter((a) => a.cardId !== cardId).map((a) => ({ ...a })),
-    // RV42: a clone leaves the Symbol keys out; the restrictions read by the probe need them.
-    ...(turnState[ATTACKED_TARGETS_SYM] ? { [ATTACKED_TARGETS_SYM]: structuredClone(turnState[ATTACKED_TARGETS_SYM]) } : {}),
-  }
+  })
   for (const [index, seat] of seats.entries()) {
-    for (const symbol of [SEAT_ATTACKED_LAST_TURN_SYM, SEAT_ACTION_LAST_TURN_SYM]) {
-      if (seat[symbol] !== undefined) {
-        Object.defineProperty(probeSeats[index], symbol, { value: structuredClone(seat[symbol]), writable: true, enumerable: false, configurable: true })
-      }
+    copyOwnSymbols(seat, probeSeats[index])
+    for (const [cardIdx, card] of (seat.battlefieldCards ?? []).entries()) {
+      copyOwnSymbols(card, probeSeats[index]?.battlefieldCards?.[cardIdx])
     }
   }
   const existing = (turnState.attackers ?? []).find((a) => a.cardId === cardId)

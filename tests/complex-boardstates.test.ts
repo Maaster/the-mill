@@ -4,6 +4,7 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { getBattlefieldTriggeredAbilities, refreshBattlefieldRuleEffects } from '../server/card-rules.mjs'
 import { declareAttacker, declareBlocker, passPriority } from '../server/combat-rules.mjs'
+import { setChaosDragonCantAttackSeats } from '../server/engine/domains/combat-statics.mjs'
 import { deriveCardCharacteristics, isValidKeywordValues, withDerivationCache } from '../server/rules-characteristics.mjs'
 import { activateKeywordAbility, resolvePendingKeywordChoice } from '../server/rules-engine.mjs'
 import { beginInspection, resolveInspection } from '../server/rules-library/library-inspection.mjs'
@@ -133,6 +134,9 @@ const CARD_NAMES = [
   'Encroaching Mycosynth',
   'Deadly Wanderings',
   'Goblin Skycutter',
+  // Wave 7 Colab Run #1 regressions (Chaos Dragon CR 508.1d Symbol combat probe; Sword Coast Serpent spellsCastThisTurn mid-turn persistence)
+  'Chaos Dragon',
+  'Sword Coast Serpent // Capsizing Wave',
 ]
 
 let cards: Map<string, any>
@@ -1527,5 +1531,85 @@ describe('Complex boardstate interactions (#3)', () => {
       }
     })
     expect(performance.now() - t0).toBeLessThan(250)
+  })
+
+  it('20. Wave 7 regressions: Chaos Dragon CR 508.1d Symbol combat probe when all opponents roll higher + Sword Coast Serpent spellsCastThisTurn persistence round-trip', () => {
+    // (a) Chaos Dragon ("This creature attacks each combat if able", plus d20 beginning-of-combat restriction
+    // stored under Symbol.for('mtg.p64d.chaosDragonCantAttack')): when the sole opponent in 2P rolled highest,
+    // Chaos Dragon cannot attack Seat 2 AND must NOT soft-lock declareAttackers with "must attack this combat if able".
+    const dragonGame = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          battlefield: [{ name: 'Chaos Dragon', id: 'dragon' }],
+        },
+        {
+          id: 2,
+          battlefield: [{ name: 'Grizzly Bears', id: 'bear' }],
+        },
+      ],
+      turnState: {
+        turnNumber: 3,
+        step: 'declareAttackers',
+        activeSeatId: 1,
+        prioritySeatId: 1,
+      },
+    })
+    setChaosDragonCantAttackSeats(dragonGame.state, 'dragon', 0, [2])
+    const illegalAtk = declareAttacker(dragonGame.seats, dragonGame.state, 1, 'dragon', 2)
+    expect(illegalAtk.ok).toBe(false)
+    // Advancing out of declareAttackers with 0 attackers must succeed under CR 508.1d ("if able")!
+    dragonGame.advance('declareAttackers', 1)
+    expect(dragonGame.state.step).not.toBe('declareAttackers')
+
+    // (b) Sword Coast Serpent // Capsizing Wave ("can't be blocked as long as you've cast a noncreature spell this turn")
+    // must retain its derived "Can't be blocked" keyword across mid-turn table save/load round-trips!
+    const serpentGame = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          battlefield: [
+            { name: 'Sword Coast Serpent // Capsizing Wave', id: 'serpent' },
+            { name: 'Grizzly Bears', id: 'pump-target' },
+          ],
+          hand: [
+            { name: 'Giant Growth', id: 'growth' },
+          ],
+        },
+        {
+          id: 2,
+          battlefield: [{ name: 'Hill Giant', id: 'blocker' }],
+        },
+      ],
+      turnState: {
+        turnNumber: 4,
+        step: 'precombatMain',
+        activeSeatId: 1,
+        prioritySeatId: 1,
+      },
+    })
+    expect(serpentGame.view('serpent').keywords).not.toContain("Can't be blocked")
+    expect(serpentGame.castFromHand(1, 'growth', { targetCardId: 'pump-target' }).ok).toBe(true)
+    serpentGame.drain()
+    expect(serpentGame.view('serpent').keywords).toContain("Can't be blocked")
+
+    // Round-trip through serializeSeatsForSave + hydrateSavedSeats + hydrateSavedTurnState:
+    const savedPayload = JSON.parse(JSON.stringify({
+      seats: serializeSeatsForSave(serpentGame.seats),
+      turnState: serpentGame.state,
+    }))
+    const defaultSeats = Array.from({ length: serpentGame.seats.length }, (_, idx) => createDefaultSeat(idx + 1))
+    const loadedSeats = hydrateSavedSeats(savedPayload.seats, defaultSeats)
+    const loadedTurnState = hydrateSavedTurnState(savedPayload.turnState, loadedSeats)
+    refreshBattlefieldRuleEffects(loadedSeats, loadedTurnState)
+
+    const restoredSerpent = loadedSeats[0].battlefieldCards.find((c: any) => c.id === 'serpent')
+    const restoredDerived = deriveCardCharacteristics(
+      restoredSerpent,
+      loadedTurnState.continuousEffects,
+      loadedSeats,
+      loadedTurnState,
+    )
+    expect(restoredDerived.keywords).toContain("Can't be blocked")
   })
 })

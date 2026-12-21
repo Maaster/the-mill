@@ -725,6 +725,29 @@ export function generateChaosSpec(catalog, seed, { priorTierCVisited = null, set
   }
 }
 
+function cloneTurnStatePreservingSymbols(turnState) {
+  const cloned = structuredClone(turnState)
+  for (const sym of Object.getOwnPropertySymbols(turnState)) {
+    const desc = Object.getOwnPropertyDescriptor(turnState, sym)
+    if (!desc || !('value' in desc) || desc.value === undefined) continue
+    let val = desc.value
+    if (val && typeof val === 'object') {
+      try {
+        val = structuredClone(val)
+      } catch {
+        // Keep reference if non-cloneable
+      }
+    }
+    Object.defineProperty(cloned, sym, {
+      value: val,
+      writable: desc.writable !== false,
+      enumerable: desc.enumerable === true,
+      configurable: desc.configurable !== false,
+    })
+  }
+  return cloned
+}
+
 export function runChaosSeed(catalog, seed, maxActions = 80, options = {}) {
   const rng = createRng(seed ^ 0x9e3779b9)
   const spec = options.specOverride ?? generateChaosSpec(catalog, seed, options)
@@ -820,7 +843,7 @@ export function runChaosSeed(catalog, seed, maxActions = 80, options = {}) {
           }
         }
         // Validate against must-attack / goad / can't-attack-alone restrictions via advanceCombatStep probe!
-        const probe1 = advanceCombatStep(game.seats, structuredClone(game.state), getBattlefieldTriggeredAbilities)
+        const probe1 = advanceCombatStep(game.seats, cloneTurnStatePreservingSymbols(game.state), getBattlefieldTriggeredAbilities)
         if (!probe1.ok) {
           // Try declaring ALL eligible attackers across every living defender (satisfies must-attack, goad & can't-attack-alone)
           for (const c of activeSeat.battlefieldCards) {
@@ -830,12 +853,12 @@ export function runChaosSeed(catalog, seed, maxActions = 80, options = {}) {
               }
             }
           }
-          const probe2 = advanceCombatStep(game.seats, structuredClone(game.state), getBattlefieldTriggeredAbilities)
+          const probe2 = advanceCombatStep(game.seats, cloneTurnStatePreservingSymbols(game.state), getBattlefieldTriggeredAbilities)
           if (!probe2.ok) {
             // Reset and greedily add only creatures required by "must attack" errors across any legal defender
             game.state.attackers = []
             for (let attempt = 0; attempt < activeSeat.battlefieldCards.length + 4; attempt += 1) {
-              const p = advanceCombatStep(game.seats, structuredClone(game.state), getBattlefieldTriggeredAbilities)
+              const p = advanceCombatStep(game.seats, cloneTurnStatePreservingSymbols(game.state), getBattlefieldTriggeredAbilities)
               if (p.ok) break
               const errText = String(p.error ?? '')
               const mustCard = activeSeat.battlefieldCards.find(
@@ -883,7 +906,7 @@ export function runChaosSeed(catalog, seed, maxActions = 80, options = {}) {
         }
       }
       // 3. Probe advanceCombatStep to satisfy Lure / "must block if able" / Menace restrictions!
-      const blkProbe1 = advanceCombatStep(game.seats, structuredClone(game.state), getBattlefieldTriggeredAbilities)
+      const blkProbe1 = advanceCombatStep(game.seats, cloneTurnStatePreservingSymbols(game.state), getBattlefieldTriggeredAbilities)
       if (!blkProbe1.ok) {
         // Try assigning every eligible defender creature to block incoming attackers
         for (const atk of game.state.attackers) {
@@ -893,7 +916,7 @@ export function runChaosSeed(catalog, seed, maxActions = 80, options = {}) {
             declareBlocker(game.seats, game.state, defSeat.id, blk.id, atk.cardId)
           }
         }
-        const blkProbe2 = advanceCombatStep(game.seats, structuredClone(game.state), getBattlefieldTriggeredAbilities)
+        const blkProbe2 = advanceCombatStep(game.seats, cloneTurnStatePreservingSymbols(game.state), getBattlefieldTriggeredAbilities)
         if (!blkProbe2.ok) {
           // Reset and greedily add only blockers required by "must block" errors (leaves Menace unblocked unless 2+ must block)
           game.state.blockers = []
@@ -903,7 +926,7 @@ export function runChaosSeed(catalog, seed, maxActions = 80, options = {}) {
             }
           }
           for (let attempt = 0; attempt < 24; attempt += 1) {
-            const p = advanceCombatStep(game.seats, structuredClone(game.state), getBattlefieldTriggeredAbilities)
+            const p = advanceCombatStep(game.seats, cloneTurnStatePreservingSymbols(game.state), getBattlefieldTriggeredAbilities)
             if (p.ok) break
             const errText = String(p.error ?? '')
             if (/menace|two or more|cannot be blocked unless/i.test(errText)) {
