@@ -285,6 +285,16 @@ export function getLandManaAbilityOptions(card, seats = [], turnState) {
     return getIntrinsicLandManaColors(card, seats, turnState).map((color) => ({ colors: [color] }))
   }
   const definition = normalizeLand(getLandRulesDefinition(card))
+  if (!definition) {
+    const face = getActiveCardFace(card)
+    const printedIsLand = typeof face?.type_line === 'string'
+      && card?.isFlipped !== true
+      && /\bLand\b/i.test(face.type_line.split(/\s+[—-]\s+/, 2)[0])
+    if (!printedIsLand) {
+      const derived = deriveCardCharacteristics(card, turnState?.continuousEffects ?? [], seats, turnState ?? {})
+      if (!/\bLand\b/i.test((derived.typeLine ?? '').split(/\s+[—-]\s+/, 2)[0])) return []
+    }
+  }
   if (definition?.requiresSagaGrant
     && !card.sagaGrantedLandAbilities?.includes(definition.requiresSagaGrant)) return []
   if (definition?.producesCircledColors === true) {

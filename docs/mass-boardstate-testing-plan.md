@@ -35,23 +35,24 @@ Deterministic cross-products over notorious Comprehensive Rules judge corner cas
   - `A4-Combat-Keyword-Collisions` (`20`): First Strike / Double Strike + Deathtouch + Trample + Lifelink vs multi-blockers including `Indestructible` blockers (`Darksteel Myr`).
   - `A5-Stax-Lock-Pathways` (`12`): Multi-lock enforcement (`Rule of Law`, `Drannith Magistrate`, `Grafdigger's Cage`) and clean unlock upon removal.
 
-- **Planned Wave 2+ Seam Matrices (~2,500–4,000 cases):**
-  - `A6-Copy-Clone-Layer-Chains`: CR 707 copy chains (`Clone` → animated Vehicle/manland/Mutate stack → `Sculpting Steel` → `Humility` / `Dress Down`), verifying copiable values vs non-copiable layer effects.
-  - `A7-Cost-Calculation-Pipeline`: CR 601.2f ordering across alternative costs (`Fist of Suns`, `Omniscience`) × additional costs × cost increasers (`Thalia, Guardian of Thraben`) × cost reducers (`Goblin Electromancer`, `The Fire Crystal`) × `Trinisphere` 3-mana floor.
-  - `A8-Stack-Copy-Redirect-Ward-Wars`: Spell copies (`Fork`, `Veyran`) × target redirection (`Deflecting Swat`, `Bolt Bend`) × Ward payment/decline × `"can't be countered"` vs `Counterspell` and summary-exile counters.
-  - `A9-Planeswalker-And-Battle-Combat`: Trample over planeswalkers, deathtouch/lifelink damage to battles, zero-loyalty/zero-defense SBAs, and Siege defeat → transformed cast offers (CR 310.11b).
-  - `A10-Linked-Exile-Flicker-And-Commander-Zones`: CR 610.3 linked-exile return chains (`Banishing Light`, `Fiend Hunter`, `Astral Drift`, `Ephemerate`), CR 400.7 new-object memory reset, and Commander zone-change replacements + tax tracking.
-  - `A11-Counter-And-Token-Replacement-Chains`: Doubling Season / Vorinclex / Hardened Scales / Winding Constrictor × Proliferate × `-1/-1` counter annihilation (CR 704.5q) × finality/shield counters.
+- **Implemented in Wave 2 (`1,115` cases across 12 matrices, 100% green):**
+  - `A6-Copy-Clone-Layer-Chains` (`96`): CR 707 copy chains (`Clone`, `Clever Impersonator`, `Sculpting Steel`, `Mirage Mirror` → animated Vehicle/creature/anthem targets × `Humility` / `Dress Down` / `+1/+1` counters), verifying copiable values vs non-copiable layer effects.
+  - `A7-Cost-Calculation-Pipeline` (`192`): CR 601.2f ordering across alternative costs (`Omniscience`, `Fist of Suns`, none) × cost increasers (`Thalia, Guardian of Thraben`, `Sphere of Resistance`, none) × cost reducers (`Goblin Electromancer`, `Baral, Chief of Compliance`, `The Fire Crystal`, none) × `Trinisphere` 3-mana floor.
+  - `A8-Stack-Copy-And-Ward-Wars` (`33`): Spell copies (`Fork`, `Twincast`, `Reverberate`) × Ward payment/decline × `"can't be countered"` spells (`Abrupt Decay`, `Supreme Verdict`) vs `Counterspell` and summary-exile stack interactions.
+  - `A9-Planeswalker-And-Battle-Combat` (`32`): Direct combat damage to planeswalkers and Siege battles, trample/deathtouch/lifelink interactions, zero-loyalty/zero-defense SBAs, and Siege defeat → transformed exile cast offers (CR 310.11b).
+  - `A10-Linked-Exile-And-Flicker` (`30`): CR 610.3 linked-exile return chains (`Banishing Light`, `Oblivion Ring`, `Ossification`) and flicker/blink (`Cloudshift`, `Ephemerate`), verifying CR 400.7 new-object identity reset and counter/damage clearing.
+  - `A11-Counter-And-Token-Chains` (`36`): Token/counter multipliers (`Doubling Season`, `Anointed Procession`, `Hardened Scales`, `Vorinclex, Monstrous Raider`) × `+1/+1` & `-1/-1` counter annihilation (CR 704.5q) × token creation pipelines.
 
 ---
 
 ### Layer 2 — Tier B: Exhaustive `A → B → C` Live Catalog Sweeps (`scripts/mass-test/tier-b-cohorts.mjs`)
 Auto-mines stored card definitions across all ~32,000 `full` catalog cards and executes every matching card in a live 3-phase `A → B → C` boardstate lifecycle (**A:** baseline board → **B:** card enters/applies and affects legal objects without leaking onto excluded objects → **C:** card leaves and board state reverts cleanly).
 
-- **Implemented in Wave 1 (`151` cards across 10 cohorts, 100% green):**
-  - `B1` Cast limiters, `B2` No-lifegain locks, `B3` Enters-tapped locks, `B4` ETB suppressors, `B5` Token doublers, `B6` `+1/+1` counter enhancers, `B7` Team anthems, `B8` Team keyword grants, `B9` Graveyard-exile replacements, and `B10` Unconditional ETB-draw creatures × `Torpor Orb`.
+- **Implemented in Wave 1 (`151` cards across 10 cohorts, 100% green) & Wave 2 (`3,000` cards across 25 cohorts, 100% green):**
+  - Wave 1 (`B1`–`B10`): Cast limiters, no-lifegain locks, enters-tapped locks, ETB suppressors, token doublers, `+1/+1` counter enhancers, team anthems, team keyword grants, graveyard-exile replacements, and unconditional ETB-draw creatures × `Torpor Orb`.
+  - Wave 2 (`B11`–`B13`, `B16`–`B27`): Subtype lord anthems (`B11`), subtype lord keyword grants (`B12`), ETB-lifegain permanents (`B13`), tap mana rocks & dorks (`B16`, `128` cards), tap activated life/draw permanents (`B17`), draw/life spells (`B18`), removal & burn spells (`B19`), spell cost reducers (`B20`), keyword creatures × `Humility` (`B21`, `504` cards), pump spells (`B22`), Equipment `Equip` lifecycle (`B23`), Aura enchant & SBA detach (`B24`), nonbasic lands × `Blood Moon` (`B25`), AST-mined self-ETB creatures × `Torpor Orb` (`B26`, `1,430` cards), and AST-mined self-dies creatures × `Rest in Peace` & `Teysa Karlov` (`B27`, `382` cards).
 
-- **Planned Wave 2–3 Expansion → 100% Live Execution of All ~32,000 `full` Cards (~20,000–35,000 cases):**
+- **Planned Wave 3 Expansion → 100% Live Execution of All ~32,000 `full` Cards (~20,000–35,000 cases):**
   - **All static continuous-effect cards (~3,500 cards):** Lord/subtype anthems (`"Other <subtype> creatures you control..."`), conditional statics, cost reducers/taxers, untap locks, mana doublers, and protection/ward grants tested for exact positive target match, negative self/opponent exclusion, and removal cleanup.
   - **All triggered-ability cards (~12,000 cards):** ETB, dies, LTB, attack, combat-damage, spell-cast, upkeep/end-step, lifegain, and landfall triggers fired by synthetic harness events and cross-checked against `Torpor Orb` / `Rest in Peace` suppression and `Panharmonicon` / `Teysa Karlov` doubling.
   - **All activated-ability & planeswalker-loyalty cards (~8,000 cards):** Cost payment, activation restrictions (`oncePerTurn`, sorcery speed, `Pithing Needle` / `Linvala` suppression), stack resolution, and post-resolution board invariants.
@@ -62,10 +63,10 @@ Auto-mines stored card definitions across all ~32,000 `full` catalog cards and e
 ### Layer 3 — Tier C: Coverage-Guided "Turn-5 Chaos Commander" Fuzzer (`scripts/mass-test/tier-c-fuzzer.mjs`)
 In-process deterministic fuzzer that ranks catalog cards by AST complexity, drops seeded 2-player and 4-player mid-game boardstates directly into memory, drives multi-turn gameplay across all 12 engine decision types and 8 pending interaction channels, and verifies strict invariants (`assertBoardInvariants`: finite life/mana/counters/P&T, unique card IDs across all zones, valid chooser seats) after every action.
 
-- **Implemented in Wave 1 (`250` seeds × `30` actions, 100% green in `2m 44s` combined with Tiers A & B).**
-- **Planned Wave 2–3 Enhancements:**
-  - **Expanded fuzzer action repertoire:** Permanent activated abilities, planeswalker loyalty activations, Equipment `Equip` / Aura attachments, graveyard casts (`Flashback`, `Unearth`, `Escape`, `Disturb`), and multi-target spell probing.
-  - **Coverage-weighted card sampling & rotating `SEED_OFFSET`:** Track visited card names across runs (`test-results/mass-test/coverage-ledger.json`) and weight future seed generation toward unvisited cards until every complex card in the catalog has participated in multi-turn 4-player chaos games.
+- **Implemented in Wave 1 (`250` seeds `1..250`, 100% green) & Wave 2 (`500` fresh seeds `251..750`, 100% green in `4m 53s` combined with Tiers A & B):**
+  - Includes Planeswalker battlefield seeding, permanent activated & loyalty ability probing, Equipment `Equip` activations, graveyard keyword/spell casts (`Flashback`, `Escape`, `Unearth`, `Embalm`, `Eternalize`, `Encore`), all 8 `resolveInspection` library modes, and multi-defender `mustAttack` combat probing.
+- **Planned Wave 3 Enhancements:**
+  - **Coverage-weighted card sampling & rotating `SEED_OFFSET` (`751+`):** Track visited card names across runs (`test-results/mass-test/coverage-ledger.json`) and weight future seed generation toward unvisited cards until every complex card in the catalog has participated in multi-turn 4-player chaos games.
 
 ---
 
@@ -80,7 +81,7 @@ In-process deterministic fuzzer that ranks catalog cards by AST complexity, drop
 
 | Wave | Scope | Target Cases | Est. Colab Wall Time (8 vCPUs) | Status |
 | :--- | :--- | ---: | ---: | :--- |
-| **Wave 1** | Declarative boardstate builder, 6 Tier A matrices, 10 Tier B cohorts, Tier C 2P/4P Chaos Fuzzer (12 decision types), 7.5× nested-static derivation cache speedup, 7 Vitest regressions | ~1,100 | ~2m 45s | **Complete (`v0.32.5`)** |
-| **Wave 2** | Add Tier A matrices `A6`–`A11` (Copy/Clone, Cost Pipeline, Stack Wars, PW/Battle Combat, Flicker/Commander, Counter/Token chains), expand Tier B miners to ~3,000–5,000 cards, add activated/loyalty/graveyard actions to Tier C, sweep `SEED_OFFSET` 251–2,000 | ~6,000–8,000 | ~8–12m | Next |
-| **Wave 3** | 100% live-execution Tier B + coverage-guided Tier C sweep across all ~32,000 `full` catalog cards with coverage tracking | ~30,000–40,000 | ~20–35m | Planned |
+| **Wave 1** | Declarative boardstate builder, 6 Tier A matrices, 10 Tier B cohorts, Tier C 2P/4P Chaos Fuzzer (12 decision types), 7.5× nested-static derivation cache speedup, 7 Vitest regressions | 1,097 | 2m 44s | **Complete (`v0.32.5`)** |
+| **Wave 2** | 12 Tier A matrices (`A1`–`A11`, `1,115` cases), 25 Tier B live cohorts (`3,000` cards), upgraded Tier C fuzzer (activated/loyalty/Equip/graveyard actions, `500` seeds `251..750`), 10 Vitest regressions, activation/mana-ability derivation caching | 4,615 | 4m 53s | **Complete (`v0.33.4`)** |
+| **Wave 3** | 100% live-execution Tier B + coverage-guided Tier C sweep (`SEED_OFFSET = 751+`) across all ~32,000 `full` catalog cards with coverage tracking | ~30,000–40,000 | ~20–35m | Next |
 | **Wave 4** | Standing new-set & engine-change gate (integrated with [`docs/new-set-workflow.md`](new-set-workflow.md)): run full Tier A + new-set Tier B/C sweep on Colab for every new set release | Ongoing | ~3–5m / set | Ongoing |

@@ -33,13 +33,36 @@ import { cardHasRule, getCardRuleDefinition, isPermanentActiveFaceUp, storedSurf
 // effects are applied with turnState's other continuous effects, as
 // rules-characteristics orders them (a later "loses all abilities" removes
 // them). `effects`: the battlefield's card-rule effects, when the caller has them.
+function areCardRuleEffectsSynced(seats, continuousEffects) {
+  let syncedSourceIds = null
+  for (const seat of seats ?? []) {
+    for (const perm of seat.battlefieldCards ?? []) {
+      if (!perm || !isPermanentActiveFaceUp(perm) || perm.isPhasedOut === true) continue
+      const ce = storedSurfaces(perm).rule?.continuousEffects
+      if (!Array.isArray(ce) || ce.length === 0) continue
+      if (!syncedSourceIds) {
+        syncedSourceIds = new Set()
+        for (const effect of continuousEffects) {
+          if (effect?.isCardRuleEffect === true && typeof effect.sourceCardId === 'string') {
+            syncedSourceIds.add(effect.sourceCardId)
+          }
+        }
+      }
+      if (!syncedSourceIds.has(perm.id)) return false
+    }
+  }
+  return true
+}
+
 export function grantedAbilitiesOf(card, seats = [], turnState = {}, effects = undefined) {
   if (typeof card?.id !== 'string' || !findBattlefieldCard(seats, card.id)) return []
-  const activeCache = getActiveDerivationCache(seats, turnState)
-  if (activeCache && Array.isArray(turnState?.continuousEffects)
-    && (effects === undefined || turnState.continuousEffects.some((e) => e.isCardRuleEffect === true))) {
-    if (!turnState.continuousEffects.some((effect) => effect.operation?.type === 'grantAbilities')) return []
-    return deriveCardCharacteristics(card, turnState.continuousEffects, seats, turnState).grantedAbilities ?? []
+  const activeCache = effects === undefined ? getActiveDerivationCache(seats, turnState) : null
+  if (activeCache && Array.isArray(turnState?.continuousEffects)) {
+    activeCache.root.cardRuleEffectsSynced ??= areCardRuleEffectsSynced(seats, activeCache.root.continuousEffects)
+    if (activeCache.root.cardRuleEffectsSynced) {
+      if (!turnState.continuousEffects.some((effect) => effect.operation?.type === 'grantAbilities')) return []
+      return deriveCardCharacteristics(card, turnState.continuousEffects, seats, turnState).grantedAbilities ?? []
+    }
   }
   const cardRuleEffects = effects ?? getBattlefieldContinuousEffects(seats)
   const runtimeEffects = (turnState?.continuousEffects ?? []).filter((effect) => effect.isCardRuleEffect !== true)

@@ -33,6 +33,7 @@ export const state = {
   // S3F: set by card-rules.mjs (the player statics read the battlefield): the static that forbids this source's activation, if any.
   activationLockOf: null,
   evaluatingBasePtQuantity: false,
+  hasManaAbilityAskingIds: new Set(),
   probeDepth: 0,
 }
 

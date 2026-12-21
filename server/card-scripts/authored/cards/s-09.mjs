@@ -556,7 +556,7 @@ export default [
   {
     name: "Starbreach Whale",
     oracleText: "Flying\nWhen this creature enters, surveil 2. (Look at the top two cards of your library, then put any number of them into your graveyard and the rest on top of your library in any order.)\nWarp {1}{U} (You may cast this card from your hand for its warp cost. Exile this creature at the beginning of the next end step, then you may cast it from exile on a later turn.)",
-    spellCastOptions: {"warpCost":{"generic":1,"blue":1}},
+    face: {"permanentSpell":{"permanentType":"creature","manaCost":{"generic":4,"blue":1},"warp":{"generic":1,"blue":1}},"abilities":[{"kind":"triggered","trigger":"selfEnters","effect":[{"type":"effectProgram","label":"When this creature enters, surveil 2.","program":[{"op":"inspectLibrary","player":"you","mode":"surveil","count":2}]}]}]},
   },
   {
     name: "Starfall Invocation",

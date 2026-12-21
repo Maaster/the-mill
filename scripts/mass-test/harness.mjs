@@ -168,7 +168,30 @@ export function createMassBoardstate(cardMap, spec) {
         if (typeof s.plusOneCounters === 'number') card.plusOneCounters = s.plusOneCounters
         if (typeof s.minusOneCounters === 'number') card.minusOneCounters = s.minusOneCounters
         if (s.counters) card.counters = { ...(card.counters ?? {}), ...s.counters }
-        if (typeof s.loyalty === 'number') card.loyalty = s.loyalty
+        if (typeof s.loyalty === 'number') {
+          card.loyalty = String(s.loyalty)
+          card.numberCounter = s.loyalty
+          card.showNumberCounter = true
+        } else if (/\bPlaneswalker\b/i.test(card.type_line ?? '') && zoneName === 'battlefieldCards') {
+          const parsedLoyalty = Number.parseInt(card.loyalty ?? card.card_faces?.[0]?.loyalty ?? '', 10)
+          if (Number.isSafeInteger(parsedLoyalty)) {
+            card.numberCounter = parsedLoyalty
+            card.showNumberCounter = true
+          }
+        }
+        if (typeof s.defenseCounters === 'number') {
+          card.defenseCounters = s.defenseCounters
+          card.showDefenseCounters = true
+        } else if (/\bBattle\b/i.test(card.type_line ?? '') && zoneName === 'battlefieldCards') {
+          const parsedDefense = Number.parseInt(card.defense ?? card.card_faces?.[0]?.defense ?? '', 10)
+          if (Number.isSafeInteger(parsedDefense)) {
+            card.defenseCounters = parsedDefense
+            card.showDefenseCounters = true
+          }
+        }
+        if (typeof s.battleProtectorSeatId === 'number') {
+          card.battleProtectorSeatId = s.battleProtectorSeatId
+        }
         if (s.attachedTo) card.attachedToCardId = s.attachedTo
         if (s.namedCard) card.namedCard = s.namedCard
         if (typeof s.enteredTurnNumber === 'number') card.enteredTurnNumber = s.enteredTurnNumber
@@ -478,13 +501,13 @@ export function createMassBoardstate(cardMap, spec) {
     return next
   }
 
-  const attack = (attackerIds, activeSeatId = 1, defenderSeatId = 2) => {
+  const attack = (attackerIds, activeSeatId = 1, defenderSeatId = 2, defenderCardId = undefined) => {
     advance('beginningOfCombat', activeSeatId)
     assert.equal(state.step, 'declareAttackers')
     state.attackers = []
     state.blockers = []
     for (const id of attackerIds) {
-      const res = declareAttacker(seats, state, activeSeatId, id, defenderSeatId)
+      const res = declareAttacker(seats, state, activeSeatId, id, defenderSeatId, undefined, undefined, defenderCardId)
       assert.equal(res.ok, true, res.error ?? `declareAttacker failed for ${id}`)
       replaceState(res.turnState)
     }
@@ -542,7 +565,16 @@ export function createMassBoardstate(cardMap, spec) {
     castFromHand,
     activate,
     activateKeyword: (seatId, cardId, keyword, extra) =>
-      activateKeywordAbility(seats, state, seatId, cardId, keyword, getBattlefieldTriggeredAbilities, extra),
+      activateKeywordAbility(
+        seats,
+        state,
+        seatId,
+        cardId,
+        keyword,
+        typeof extra === 'string' ? extra : extra?.targetCardId,
+        getBattlefieldTriggeredAbilities,
+        extra?.crewCardIds,
+      ),
     trigger,
     resolve,
     answer,
@@ -577,17 +609,17 @@ export function assertBoardInvariants(game, label = 'invariant-check') {
   }
 
   const zones = ['battlefieldCards', 'handCards', 'graveyardCards', 'exileCards', 'mainDeck']
-  for (const s of game.seats) {
-    for (const zone of zones) {
-      for (const c of s[zone] ?? []) {
-        assert.ok(typeof c.id === 'string' && c.id.length > 0, `[${label}] Card missing id in seat ${s.id}.${zone}`)
-        const prev = seenCardIds.get(c.id)
-        assert.ok(!prev, `[${label}] Duplicate card id "${c.id}" (${c.name}) in ${prev} and seat ${s.id}.${zone}`)
-        seenCardIds.set(c.id, `seat ${s.id}.${zone}`)
+  withDerivationCache(game.seats, game.state, () => {
+    for (const s of game.seats) {
+      for (const zone of zones) {
+        for (const c of s[zone] ?? []) {
+          assert.ok(typeof c.id === 'string' && c.id.length > 0, `[${label}] Card missing id in seat ${s.id}.${zone}`)
+          const prev = seenCardIds.get(c.id)
+          assert.ok(!prev, `[${label}] Duplicate card id "${c.id}" (${c.name}) in ${prev} and seat ${s.id}.${zone}`)
+          seenCardIds.set(c.id, `seat ${s.id}.${zone}`)
+        }
       }
-    }
 
-    withDerivationCache(game.seats, game.state, () => {
       for (const c of s.battlefieldCards ?? []) {
         if (c.plusOneCounters !== undefined) {
           assert.ok(Number.isFinite(c.plusOneCounters) && c.plusOneCounters >= 0, `[${label}] Invalid +1/+1 counters on ${c.name}`)
@@ -604,8 +636,8 @@ export function assertBoardInvariants(game, label = 'invariant-check') {
           assert.ok(Number.isFinite(derived.toughness), `[${label}] Non-finite derived toughness on creature ${c.name}: ${derived.toughness}`)
         }
       }
-    })
-  }
+    }
+  })
 
   if (game.state.pendingKeywordChoice) {
     const chooser = game.state.pendingKeywordChoice.chooserSeatId

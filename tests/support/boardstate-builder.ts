@@ -7,7 +7,7 @@ import { deriveCardCharacteristics } from '../../server/rules-characteristics.mj
 import { performStateBasedActions } from '../../server/rules-state.mjs'
 import { attachEquipmentToTarget } from '../../server/rules-permanents/attachments-and-mutations.mjs'
 import { familyTable, type Answer } from './family-table'
-import { block, settleBlocks, settleToEndOfCombat, toBlockers } from './combat-table'
+import { advance, block, settleBlocks, settleToEndOfCombat, toBlockers } from './combat-table'
 
 export type BoardCardSpec = string | {
   name: string
@@ -195,6 +195,7 @@ export function createBoardstate(cards: Map<string, any>, spec: BoardstateSpec) 
     view: viewById,
     sba,
     castFromHand,
+    advance: (fromStep: string, activeSeatId = 1) => advance(game, fromStep, activeSeatId),
     toBlockers: () => toBlockers(game),
     block: (blockerId: string, attackerId: string, seatId = 2) => block(game, blockerId, attackerId, seatId),
     settleBlocks: (answers: string[] = []) => settleBlocks(game, answers),

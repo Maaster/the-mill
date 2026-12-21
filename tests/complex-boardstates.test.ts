@@ -60,6 +60,26 @@ const CARD_NAMES = [
   'Maskwood Nexus',
   'Gemcutter Buccaneer',
   'Alpine Moon',
+  // Colab Wave 2 (Run #5) regressions
+  'Alacrian Armory',
+  "Smuggler's Copter",
+  'Germinating Wurm',
+  'Knight Luminary',
+  'Drix Fatemaker',
+  // Colab Wave 2 (Run #6) seed=276 regressions
+  'Forest',
+  'Prismatic Omen',
+  'Chromatic Lantern',
+  'Raggadragga, Goreguts Boss',
+  'Sachi, Daughter of Seshiro',
+  'Tocasia, Dig Site Mentor',
+  'Flood the Engine',
+  'Ashaya, Soul of the Wild',
+  // Colab Wave 2 (Run #7) seed=558 regressions
+  "Titania's Song",
+  "Nature's Revolt",
+  'Arcane Adaptation',
+  'Firewake Sliver',
 ]
 
 let cards: Map<string, any>
@@ -563,5 +583,172 @@ describe('Complex boardstate interactions (#3)', () => {
     // Opponent's Command Tower loses its printed land types/abilities while controller's Command Tower is unaffected.
     expect(game.view('tower-2').abilitiesRemoved).toBe(true)
     expect(game.view('tower-1').abilitiesRemoved).not.toBe(true)
+  })
+
+  it('8. Colab Wave 2 regressions: Alacrian Armory unchosen optional target slot substitution & restored EOE Warp creature abilities', () => {
+    // A) Alacrian Armory beginning-of-combat trigger with 0 Mounts/Vehicles (unchosen optionalTarget must not fail schema validation).
+    const armoryGame = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          battlefield: [
+            { name: 'Alacrian Armory', id: 'armory' },
+            { name: 'Grizzly Bears', id: 'bears' },
+          ],
+        },
+        { id: 2 },
+      ],
+    })
+    // Static buff: +0/+1 and Vigilance on controlled creatures
+    expect(armoryGame.view('bears').toughness).toBe(3)
+    expect(armoryGame.view('bears').keywords).toContain('Vigilance')
+
+    // Advance into beginningOfCombat with ZERO Mounts or Vehicles on board -> trigger resolves cleanly with unchosen target!
+    armoryGame.advance('precombatMain', 1)
+    expect(armoryGame.state.step).toBe('beginningOfCombat')
+    armoryGame.drain()
+
+    // Now put Smuggler's Copter (3/3 Vehicle) on board and trigger beginningOfCombat on next turn -> animates into 3/4 Vigilance artifact creature!
+    armoryGame.put(1, "Smuggler's Copter", 'copter')
+    armoryGame.state.turnNumber = 3
+    armoryGame.advance('precombatMain', 1)
+    armoryGame.drain([['copter']])
+    const copterView = armoryGame.view('copter')
+    expect(copterView.typeLine).toMatch(/Creature/)
+    expect(copterView.power).toBe(3)
+    expect(copterView.toughness).toBe(4) // 3 base + 1 from Alacrian Armory
+    expect(copterView.keywords).toContain('Vigilance')
+
+    // B) Restored EOE Warp creatures (Germinating Wurm ETB +2 life, Knight Luminary ETB 1/1 token, Drix Fatemaker ETB +1/+1 counter & Trample grant).
+    const warpGame = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          life: 20,
+          hand: [
+            { name: 'Germinating Wurm', id: 'wurm' },
+            { name: 'Knight Luminary', id: 'luminary' },
+            { name: 'Drix Fatemaker', id: 'fatemaker' },
+          ],
+        },
+        { id: 2, life: 20 },
+      ],
+    })
+    expect(warpGame.castFromHand(1, 'wurm', {}, { warp: true }).ok).toBe(true)
+    warpGame.drain()
+    expect(warpGame.lifeOf(1)).toBe(22)
+
+    expect(warpGame.castFromHand(1, 'luminary').ok).toBe(true)
+    warpGame.drain()
+    expect(warpGame.tokens(1, 'Human Soldier')).toHaveLength(1)
+
+    expect(warpGame.castFromHand(1, 'fatemaker', {}, { warp: true }).ok).toBe(true)
+    warpGame.drain(['wurm'])
+    expect(warpGame.find('wurm').plusOneCounters).toBe(1)
+    expect(warpGame.view('wurm').keywords).toContain('Trample')
+  })
+
+  it('9. Colab Wave 2 seed=276 regression: Raggadragga + Sachi + Tocasia + Prismatic Omen + Chromatic Lantern + Flood the Engine + Ashaya (Layers 4, 6, 7a, 7c)', () => {
+    const game = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          life: 40,
+          battlefield: [
+            { name: 'Forest', id: 'f1' },
+            { name: 'Command Tower', id: 'ct1' },
+            { name: 'Prismatic Omen', id: 'omen' },
+            { name: 'Chromatic Lantern', id: 'lantern' },
+            { name: 'Raggadragga, Goreguts Boss', id: 'raggadragga' },
+            { name: 'Sachi, Daughter of Seshiro', id: 'sachi' },
+            { name: 'Tocasia, Dig Site Mentor', id: 'tocasia' },
+            { name: 'Grizzly Bears', id: 'bears' },
+          ],
+          hand: [
+            { name: 'Flood the Engine', id: 'flood' },
+            { name: 'Ashaya, Soul of the Wild', id: 'ashaya' },
+          ],
+        },
+        { id: 2, life: 40 },
+      ],
+    })
+
+    // Sachi (1/3 Shaman) grants "{T}: Add {G}{G}" to Shamans -> Raggadragga buffs Sachi to 3/5!
+    expect(game.view('sachi').power).toBe(3)
+    expect(game.view('sachi').toughness).toBe(5)
+    expect(game.view('sachi').keywords).toContain('Vigilance') // from Tocasia
+
+    // Chromatic Lantern only grants mana abilities to Lands, NOT non-land creatures -> Grizzly Bears stays 2/2 (no Raggadragga buff).
+    expect(game.view('bears').power).toBe(2)
+    expect(game.view('bears').toughness).toBe(2)
+
+    // Cast Flood the Engine targeting Sachi -> Sachi loses all abilities in Layer 6, losing its Shaman mana grant -> Sachi drops back to 1/3!
+    const castFlood = game.castFromHand(1, 'flood', { targetCardId: 'sachi' })
+    expect(castFlood.ok, castFlood.error).toBe(true)
+    game.drain()
+    expect(game.view('sachi').abilitiesRemoved).toBe(true)
+    expect(game.view('sachi').power).toBe(1)
+    expect(game.view('sachi').toughness).toBe(3)
+
+    // Cast Ashaya, Soul of the Wild -> Layer 4 turns nontoken creatures you control into Forest lands -> intrinsic "{T}: Add {G}" triggers Raggadragga (+2/+2) on Grizzly Bears (4/4)!
+    const castAshaya = game.castFromHand(1, 'ashaya')
+    expect(castAshaya.ok, castAshaya.error).toBe(true)
+    game.drain()
+    expect(game.view('bears').typeLine).toMatch(/Land/)
+    expect(game.view('bears').typeLine).toMatch(/Forest/)
+    expect(game.view('bears').power).toBe(4)
+    expect(game.view('bears').toughness).toBe(4)
+  })
+
+  it("10. Colab Wave 2 seed=558 regression: Titania's Song + Nature's Revolt + Arcane Adaptation (Sliver) + Firewake Sliver granted sacrifice activation", () => {
+    const game = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          life: 40,
+          battlefield: [
+            { name: 'Command Tower', id: 'ct1' },
+            { name: 'Chromatic Lantern', id: 'lantern' }, // {3} noncreature Artifact
+            { name: "Titania's Song", id: 'titania' },
+            { name: "Nature's Revolt", id: 'revolt' },
+          ],
+          hand: [
+            { name: 'Arcane Adaptation', id: 'adaptation' },
+            { name: 'Firewake Sliver', id: 'firewake' },
+          ],
+        },
+        { id: 2, life: 40 },
+      ],
+    })
+
+    // Titania's Song turns Chromatic Lantern (MV 3) into a 3/3 Artifact Creature with its printed abilities removed.
+    expect(game.view('lantern').typeLine).toMatch(/Creature/)
+    expect(game.view('lantern').power).toBe(3)
+    expect(game.view('lantern').toughness).toBe(3)
+    expect(game.view('lantern').abilitiesRemoved).toBe(true)
+
+    // Nature's Revolt turns Command Tower into a 2/2 Land Creature.
+    expect(game.view('ct1').typeLine).toMatch(/Creature/)
+    expect(game.view('ct1').power).toBe(2)
+    expect(game.view('ct1').toughness).toBe(2)
+
+    // Cast Arcane Adaptation choosing "Sliver", then cast Firewake Sliver (newer timestamp than Titania's Song).
+    expect(game.castFromHand(1, 'adaptation').ok).toBe(true)
+    game.drain(['Sliver'])
+    expect(game.castFromHand(1, 'firewake').ok).toBe(true)
+    game.drain()
+
+    // Both animated Command Tower and animated Chromatic Lantern are now Sliver creatures with Haste!
+    expect(game.view('ct1').typeLine).toMatch(/Sliver/)
+    expect(game.view('ct1').keywords).toContain('Haste')
+    expect(game.view('lantern').typeLine).toMatch(/Sliver/)
+    expect(game.view('lantern').keywords).toContain('Haste')
+
+    // Activate Command Tower's Firewake-granted "{1}, Sacrifice this permanent: Target Sliver creature gets +2/+2" targeting Chromatic Lantern!
+    game.act('ct1', { index: 0, targetCardId: 'lantern' })
+    game.drain()
+    expect(game.find('ct1')).toBeUndefined()
+    expect(game.view('lantern').power).toBe(5)
+    expect(game.view('lantern').toughness).toBe(5)
   })
 })

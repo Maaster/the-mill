@@ -17,7 +17,7 @@ function parseArgs(argv) {
   const opts = {
     workers: defaultWorkers,
     tiers: ['A', 'B', 'C'],
-    fuzzSeeds: 200,
+    fuzzSeeds: 500,
     fuzzActions: 30,
     seedOffset: 1,
     taskTimeoutMs: 60_000,

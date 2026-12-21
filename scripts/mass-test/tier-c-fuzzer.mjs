@@ -5,7 +5,7 @@
 
 import assert from 'node:assert/strict'
 import { createRng } from '../../server/ai/rng.mjs'
-import { getBattlefieldTriggeredAbilities, getCardSpellDefinition } from '../../server/card-rules.mjs'
+import { getBattlefieldTriggeredAbilities, getCardActivatedAbilities, getCardSpellDefinition } from '../../server/card-rules.mjs'
 import { advanceCombatStep, declareAttacker, declareBlocker, passPriority, resolveCombatDamage } from '../../server/combat-rules.mjs'
 import { castSpell, resolveMadness, resolvePendingKeywordChoice, resolveWardPayment } from '../../server/rules-engine.mjs'
 import { resolveCascade, resolveDiscover } from '../../server/rules-library/cascade-discover.mjs'
@@ -14,11 +14,15 @@ import { assertBoardInvariants, createMassBoardstate } from './harness.mjs'
 
 function isSafeMidgameBattlefieldSeed(card) {
   const tl = String(card.type_line ?? '').split('//')[0]
-  if (!/\b(Creature|Enchantment|Artifact)\b/i.test(tl)) return false
+  if (!/\b(Creature|Enchantment|Artifact|Planeswalker)\b/i.test(tl)) return false
   if (/\b(Aura|Room|Battle|Saga|Class|Case|Contraption|Attraction|Plane|Phenomenon|Scheme|Conspiracy|Vanguard)\b/i.test(tl)) return false
   if (/\bCreature\b/i.test(tl)) {
     const t = Number(card.toughness)
     if (!Number.isFinite(t) || t <= 0) return false
+  }
+  if (/\bPlaneswalker\b/i.test(tl)) {
+    const l = Number(card.loyalty ?? card.card_faces?.[0]?.loyalty)
+    if (!Number.isFinite(l) || l <= 0) return false
   }
   const oracle = String(card.oracle_text ?? '')
   // Avoid cards requiring pre-existing "as ~ enters, choose..." state when dropped raw onto battlefield without entering
@@ -157,7 +161,7 @@ function tryFulfillMustCastOffer(game, ch, decision, rng) {
   return false
 }
 
-function settlePendingWithRng(game, rng, maxGuard = 60) {
+export function settlePendingWithRng(game, rng, maxGuard = 60) {
   let guard = 0
   while (
     guard < maxGuard
@@ -195,12 +199,24 @@ function settlePendingWithRng(game, rng, maxGuard = 60) {
         assert.equal(res.ok, true, res.error ?? 'Fuzzer resolveLandcycling failed')
       }
       if (s.pendingInspection) {
+        const mode = s.pendingInspection
         const count = s.pendingInspectionCount ?? 1
-        const altDest = s.pendingInspection === 'surveil' ? 'graveyard' : 'bottom'
-        const placements = Array.from({ length: count }, () => (rng.next() < 0.5 ? 'top' : altDest))
+        let placements
+        if (mode === 'reorder') {
+          placements = Array.from({ length: count }, () => 'top')
+        } else if (mode === 'chooseToHand') {
+          placements = Array.from({ length: count }, (_, idx) => (idx === 0 ? 'hand' : 'bottom'))
+        } else if (mode === 'aladdinsLamp') {
+          placements = Array.from({ length: count }, (_, idx) => (idx === 0 ? 'top' : 'bottom'))
+        } else if (mode === 'fertileThicket' || mode === 'planarAtlas') {
+          placements = Array.from({ length: count }, () => 'bottom')
+        } else {
+          const altDest = mode === 'surveil' ? 'graveyard' : 'bottom'
+          placements = Array.from({ length: count }, () => (rng.next() < 0.5 ? 'top' : altDest))
+        }
         const order = Array.from({ length: count }, (_, idx) => idx)
         const res = resolveInspection(s, placements, order)
-        assert.equal(res.ok, true, res.error ?? 'Fuzzer resolveInspection failed')
+        assert.equal(res.ok, true, res.error ?? `Fuzzer resolveInspection(${mode}) failed`)
         delete game.state.pendingInspectionSeatId
       }
     }
@@ -339,6 +355,101 @@ function tryRandomCast(game, seatId, rng) {
   return false
 }
 
+function tryRandomBattlefieldActivation(game, seatId, rng) {
+  const s = game.seat(seatId)
+  if (!s) return false
+  const candidates = s.battlefieldCards.filter((c) => !/\bLand\b/i.test(c.type_line ?? ''))
+  if (candidates.length === 0) return false
+  const perm = rng.pick(candidates)
+
+  game.refresh()
+
+  // 1. Equipment Equip keyword activation onto a controlled creature
+  if (/\bEquipment\b/i.test(perm.type_line ?? '')) {
+    const creatures = s.battlefieldCards.filter((c) => c.id !== perm.id && /\bCreature\b/i.test(c.type_line ?? ''))
+    if (creatures.length > 0) {
+      const host = rng.pick(creatures)
+      const eqRes = game.activateKeyword(seatId, perm.id, 'equip', { targetCardId: host.id })
+      if (eqRes?.ok) {
+        if (eqRes.events?.length) game.trigger(eqRes.events)
+        return true
+      }
+    }
+  }
+
+  // 2. Activated or Planeswalker loyalty ability (skip permanents with 0 activated abilities)
+  const abilities = getCardActivatedAbilities(perm, game.seats, { turnState: game.state })
+  if (!Array.isArray(abilities) || abilities.length === 0) return false
+
+  const allBf = game.seats.flatMap((st) => st.battlefieldCards)
+  const oppSeats = game.seats.filter((st) => st.id !== seatId && !st.isEliminated)
+  const targetCardId = allBf.length > 0 ? rng.pick(allBf).id : undefined
+  const targetSeatId = oppSeats.length > 0 ? rng.pick(oppSeats).id : seatId
+  const indices = abilities.length > 1
+    ? (rng.next() < 0.7 ? [0, 1] : [1, 0])
+    : [0]
+
+  for (const index of indices) {
+    for (const extra of [{}, { targetCardId }, { targetSeatId }]) {
+      const res = game.activate(perm.id, { seatId, index, ...extra })
+      if (res?.ok) {
+        if (res.events?.length) game.trigger(res.events)
+        return true
+      }
+    }
+  }
+  return false
+}
+
+function tryRandomGraveyardAction(game, seatId, rng) {
+  const s = game.seat(seatId)
+  if (!s || s.graveyardCards.length === 0) return false
+  const card = rng.pick(s.graveyardCards)
+
+  game.refresh()
+  game.state.prioritySeatId = seatId
+
+  // 1. Try graveyard keyword activations (Unearth, Embalm, Eternalize, Encore)
+  for (const kw of ['unearth', 'embalm', 'eternalize', 'encore']) {
+    if ((card.keywords ?? []).some((k) => String(k).toLowerCase() === kw)) {
+      const kwRes = game.activateKeyword(seatId, card.id, kw)
+      if (kwRes?.ok) {
+        if (kwRes.events?.length) game.trigger(kwRes.events)
+        return true
+      }
+    }
+  }
+
+  // 2. Try graveyard spell cast (Flashback, Escape, Disturb, Mayhem, or static graveyard permission)
+  const allBf = game.seats.flatMap((st) => st.battlefieldCards)
+  const oppSeats = game.seats.filter((st) => st.id !== seatId && !st.isEliminated)
+  const targetAttempts = [
+    {},
+    ...(allBf.length > 0 ? [{ targetCardId: rng.pick(allBf).id }] : []),
+    ...(oppSeats.length > 0 ? [{ targetSeatId: rng.pick(oppSeats).id }] : []),
+  ]
+  const spellDef = getCardSpellDefinition(card)
+  if (!spellDef) return false
+  for (const targets of targetAttempts) {
+    game.state.prioritySeatId = seatId
+    const res = castSpell(
+      game.seats,
+      game.state,
+      seatId,
+      card.id,
+      spellDef,
+      targets,
+      getBattlefieldTriggeredAbilities,
+      { sourceZone: 'graveyard' },
+    )
+    if (res?.ok) {
+      if (res.events?.length) game.trigger(res.events)
+      return true
+    }
+  }
+  return false
+}
+
 export function generateChaosSpec(catalog, seed) {
   const rng = createRng(seed)
   const { permanents, handPool } = getComplexFuzzPools(catalog)
@@ -415,13 +526,36 @@ export function runChaosSeed(catalog, seed, maxActions = 80) {
     const activeId = game.state.activeSeatId ?? 1
     const step = game.state.step
 
-    if ((step === 'precombatMain' || step === 'postcombatMain') && rng.next() < 0.7) {
-      game.refillMana()
-      if (tryRandomCast(game, activeId, rng)) {
-        game.sba()
-        settlePendingWithRng(game, rng)
-        assertBoardInvariants(game, `seed-${seed}:cast-${stepIdx}`)
-        continue
+    if (
+      (step === 'precombatMain' || step === 'postcombatMain')
+      && (game.state.prioritySeatId ?? activeId) === activeId
+      && (game.state.passedPrioritySeatIds?.length ?? 0) === 0
+    ) {
+      const roll = rng.next()
+      if (roll < 0.55) {
+        game.refillMana()
+        if (tryRandomCast(game, activeId, rng)) {
+          game.sba()
+          settlePendingWithRng(game, rng)
+          assertBoardInvariants(game, `seed-${seed}:cast-${stepIdx}`)
+          continue
+        }
+      } else if (roll < 0.78) {
+        game.refillMana()
+        if (tryRandomBattlefieldActivation(game, activeId, rng)) {
+          game.sba()
+          settlePendingWithRng(game, rng)
+          assertBoardInvariants(game, `seed-${seed}:activate-${stepIdx}`)
+          continue
+        }
+      } else if (roll < 0.88) {
+        game.refillMana()
+        if (tryRandomGraveyardAction(game, activeId, rng)) {
+          game.sba()
+          settlePendingWithRng(game, rng)
+          assertBoardInvariants(game, `seed-${seed}:gy-${stepIdx}`)
+          continue
+        }
       }
     }
 
@@ -438,16 +572,35 @@ export function runChaosSeed(catalog, seed, maxActions = 80) {
         // Validate against must-attack / can't-attack-alone restrictions via advanceCombatStep probe!
         const probe1 = advanceCombatStep(game.seats, structuredClone(game.state), getBattlefieldTriggeredAbilities)
         if (!probe1.ok) {
-          // Try declaring ALL eligible attackers (satisfies must-attack & can't-attack-alone)
+          // Try declaring ALL eligible attackers across every living defender (satisfies must-attack & can't-attack-alone)
           for (const c of activeSeat.battlefieldCards) {
             if (!game.state.attackers?.some((a) => a.cardId === c.id)) {
-              declareAttacker(game.seats, game.state, activeId, c.id, defenders[0].id)
+              for (const def of defenders) {
+                if (declareAttacker(game.seats, game.state, activeId, c.id, def.id)?.ok) break
+              }
             }
           }
           const probe2 = advanceCombatStep(game.seats, structuredClone(game.state), getBattlefieldTriggeredAbilities)
           if (!probe2.ok) {
-            // If a lone creature has can't-attack-alone and no second attacker exists, clear attackers
+            // Reset and greedily add only creatures required by "must attack" errors across any legal defender
             game.state.attackers = []
+            for (let attempt = 0; attempt < activeSeat.battlefieldCards.length; attempt += 1) {
+              const p = advanceCombatStep(game.seats, structuredClone(game.state), getBattlefieldTriggeredAbilities)
+              if (p.ok) break
+              const errText = String(p.error ?? '')
+              const mustCard = activeSeat.battlefieldCards.find(
+                (c) => !game.state.attackers?.some((a) => a.cardId === c.id) && errText.includes(c.name),
+              ) ?? activeSeat.battlefieldCards.find((c) => !game.state.attackers?.some((a) => a.cardId === c.id))
+              if (!mustCard) break
+              let added = false
+              for (const def of defenders) {
+                if (declareAttacker(game.seats, game.state, activeId, mustCard.id, def.id)?.ok) {
+                  added = true
+                  break
+                }
+              }
+              if (!added) break
+            }
           }
         }
       }

@@ -78,7 +78,7 @@ export default [
   {
     name: "Rayblade Trooper",
     oracleText: "When this creature enters, put a +1/+1 counter on target creature you control.\nWhenever a nontoken creature you control with a +1/+1 counter on it dies, create a 1/1 white Human Soldier creature token.\nWarp {1}{W} (You may cast this card from your hand for its warp cost. Exile this creature at the beginning of the next end step, then you may cast it from exile on a later turn.)",
-    spellCastOptions: {"warpCost":{"generic":1,"white":1}},
+    face: {"permanentSpell":{"permanentType":"creature","manaCost":{"generic":2,"white":1},"warp":{"generic":1,"white":1}},"abilities":[{"kind":"triggered","trigger":"selfEnters","targets":[{"cardId":"targetCard","requireCreature":true,"requireController":true}],"effect":[{"type":"effectProgram","label":"When this creature enters, put a +1/+1 counter on target creature you control.","targets":[{"cardId":"targetCard","requireCreature":true,"requireController":true}],"targetCardId":"targetCard","program":[{"op":"addCounters","objects":{"card":{"slot":"targetCardId"}},"counterType":"+1/+1","amount":1}]}]},{"kind":"triggered","trigger":"permanentLeaves","leaves":{"destination":"graveyard","where":{"counters":{"type":"+1/+1","count":{"gte":1}},"controller":"you","token":false,"types":["Creature"]}},"effect":[{"type":"effectProgram","label":"Whenever a nontoken creature you control with a +1/+1 counter on it dies, create a 1/1 white Human Soldier creature token.","program":[{"op":"createTokens","amount":1,"token":{"name":"Human Soldier","typeLine":"Creature — Human Soldier","colors":["W"],"power":1,"toughness":1,"keywords":[]}}]}]}]},
   },
   {
     name: "Rayne, Academy Chancellor",

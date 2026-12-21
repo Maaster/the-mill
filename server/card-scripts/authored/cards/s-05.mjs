@@ -746,7 +746,7 @@ export default [
   {
     name: "Sinister Cryologist",
     oracleText: "When this creature enters, target creature an opponent controls gets -3/-0 until end of turn.\nWarp {U} (You may cast this card from your hand for its warp cost. Exile this creature at the beginning of the next end step, then you may cast it from exile on a later turn.)",
-    spellCastOptions: {"warpCost":{"blue":1}},
+    face: {"permanentSpell":{"permanentType":"creature","manaCost":{"generic":2,"blue":1},"warp":{"blue":1}},"abilities":[{"kind":"triggered","trigger":"selfEnters","targets":[{"cardId":"targetCard","requireCreature":true,"requireOpponentControlled":true}],"effect":[{"type":"effectProgram","label":"When this creature enters, target creature an opponent controls gets -3/-0 until end of turn.","targets":[{"cardId":"targetCard","requireCreature":true,"requireOpponentControlled":true}],"targetCardId":"targetCard","program":[{"op":"modify","objects":{"card":{"slot":"targetCardId"}},"duration":"untilEndOfTurn","power":-3,"toughness":0}]}]}]},
   },
   {
     name: "Sinister Gnarlbark",
