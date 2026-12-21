@@ -111,11 +111,17 @@ function buildTierDPools(catalog, setFilterNames = null) {
   const commanders = []
   const nonlandPool = []
   const landPool = []
+  const extraDeckNames = []
 
   for (const item of catalog.fullCards) {
     const card = item.card ?? item
     const tl = card.type_line ?? ''
-    if (!tl || NON_MAINDECK_TYPE_RE.test(tl)) continue
+    if (!tl) continue
+    if (/\b(Attraction|Contraption)\b/i.test(tl)) {
+      extraDeckNames.push(card.name)
+      continue
+    }
+    if (NON_MAINDECK_TYPE_RE.test(tl)) continue
     if (SUBGAME_ORACLE_RE.test(card.oracle_text ?? '')) continue
     if (/\bBasic\b/i.test(tl)) continue
 
@@ -167,14 +173,14 @@ function buildTierDPools(catalog, setFilterNames = null) {
     }
   }
 
-  const pools = { commanders, nonlandPool, landPool }
+  const pools = { commanders, nonlandPool, landPool, extraDeckNames }
   if (!setFilterNames) catalog._tierDPools = pools
   return pools
 }
 
-export function synthesizeCommanderDeck(catalog, seed, { setFilterNames = null, priorVisitedSet = null } = {}) {
+export function synthesizeCommanderDeck(catalog, seed, { setFilterNames = null, priorVisitedSet = null, extraDecks = false } = {}) {
   const rng = createRng(seed)
-  const { commanders, nonlandPool, landPool } = buildTierDPools(catalog, setFilterNames)
+  const { commanders, nonlandPool, landPool, extraDeckNames } = buildTierDPools(catalog, setFilterNames)
   const unvisitedCommanders = priorVisitedSet
     ? commanders.filter((e) => !priorVisitedSet.has(e.card.name))
     : []
@@ -285,6 +291,7 @@ export function synthesizeCommanderDeck(catalog, seed, { setFilterNames = null, 
     cmdEntry.card.name,
     ...new Set(mainCards.map((c) => c.name)),
     ...new Set(sideboardCards.map((c) => c.name)),
+    ...(extraDecks ? extraDeckNames : []),
   ]
 
   return {
@@ -293,6 +300,7 @@ export function synthesizeCommanderDeck(catalog, seed, { setFilterNames = null, 
       commanderCards: [toImportedDeckCard(cmdEntry.card)],
       mainDeck: mainCards.map((c) => toImportedDeckCard(c)),
       sideboard: sideboardCards.map((c) => ({ ...toImportedDeckCard(c), quantity: 1 })),
+      ...(extraDecks ? { attraction: true, contraption: true } : {}),
     },
     cardNames,
   }
@@ -301,10 +309,10 @@ export function synthesizeCommanderDeck(catalog, seed, { setFilterNames = null, 
 export function buildTierDTasks(
   catalog,
   {
-    aiGames = 70,
+    aiGames = 80,
     aiMaxTurns = 14,
     aiMaxActions = 450,
-    seedOffset = 3751,
+    seedOffset = 6251,
     priorTierDVisited = [],
     setFilterNames = null,
   } = {},
@@ -314,15 +322,20 @@ export function buildTierDTasks(
 
   for (let idx = 0; idx < aiGames; idx += 1) {
     const seed = seedOffset + idx
-    // Alternate 2P duel Commander, 4P multiplayer Commander, and Special-Mode Planechase + Wishboard Commander!
-    const players = idx % 2 === 0 ? 2 : 4
-    const planechase = idx % 3 === 2
-    const suite = planechase
-      ? 'D3-SocketIO-Planechase-And-Wishboards'
-      : players === 2
-        ? 'D1-SocketIO-AI-SelfPlay-2P'
-        : 'D2-SocketIO-AI-SelfPlay-4P'
-    const title = `Full-Stack Socket.IO AI Commander (${players}P${planechase ? ' + Planechase' : ''}, seed=${seed}, maxTurns=${aiMaxTurns}, maxActions=${aiMaxActions})`
+    // Rotate evenly across D1 (2P duel), D2 (4P multiplayer), D3 (Planechase + Wishboards), and D4 (Attractions & Contraptions extra decks)!
+    const modeSlot = idx % 4
+    const players = modeSlot === 0 || modeSlot === 3 ? 2 : 4
+    const planechase = modeSlot === 2
+    const extraDecks = modeSlot === 3
+    const suite = extraDecks
+      ? 'D4-SocketIO-Attractions-Contraptions-ExtraDecks'
+      : planechase
+        ? 'D3-SocketIO-Planechase-And-Wishboards'
+        : players === 2
+          ? 'D1-SocketIO-AI-SelfPlay-2P'
+          : 'D2-SocketIO-AI-SelfPlay-4P'
+    const modeTag = extraDecks ? ' + Attractions/Contraptions' : planechase ? ' + Planechase' : ''
+    const title = `Full-Stack Socket.IO AI Commander (${players}P${modeTag}, seed=${seed}, maxTurns=${aiMaxTurns}, maxActions=${aiMaxActions})`
 
     const buildGameDecks = () => {
       const seatBundles = []
@@ -331,6 +344,7 @@ export function buildTierDTasks(
           synthesizeCommanderDeck(catalog, seed * 31 + p * 7 + 1, {
             setFilterNames,
             priorVisitedSet,
+            extraDecks,
           }),
         )
       }

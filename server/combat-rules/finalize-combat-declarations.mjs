@@ -144,6 +144,10 @@ export function finalizeUntapStep(seats, turnState, keepTappedCardIds) {
 }
 
 export function validateDeclareAttackersStep(seats, turnState) {
+  return withDerivationCache(seats, turnState, () => validateDeclareAttackersStepUncached(seats, turnState))
+}
+
+function validateDeclareAttackersStepUncached(seats, turnState) {
   const activeSeat = seats.find((seat) => seat.id === turnState.activeSeatId)
   const attackerIds = new Set(getAttackers(turnState).map((attack) => attack.cardId))
   // CW2: "can't attack alone" / "can only attack alone" (506.5).

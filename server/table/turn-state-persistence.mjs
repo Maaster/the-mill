@@ -1,5 +1,6 @@
 import { attackedKey } from '../../shared/attacked-key.ts'
 import { TURN_STEPS } from '../combat-rules.mjs'
+import { sanitizeSpellsCastThisTurn } from '../engine/cast-history.mjs'
 import { sanitizeRulesRuntimeState } from '../rules-engine.mjs'
 
 export function buildNormalizedTurnState(overrides = {}) {
@@ -227,6 +228,41 @@ export function hydrateSavedTurnState(savedTurnState, seats) {
         && Number.isSafeInteger(count) && count >= 0 && count <= 10000)
       .map(([seatId, count]) => [Number(seatId), count]),
   )
+  const artifactsEnteredThisTurnBySeatId = sanitizeSeatSpellCounts(savedTurnState?.artifactsEnteredThisTurnBySeatId)
+  const noncreatureSpellCastCountsBySeatThisTurn =
+    sanitizeSeatSpellCounts(savedTurnState?.noncreatureSpellCastCountsBySeatThisTurn)
+  const cardsDrawnThisTurnBySeatId = sanitizeSeatSpellCounts(savedTurnState?.cardsDrawnThisTurnBySeatId)
+  const dilemmasFacedThisTurnBySeatId = sanitizeSeatSpellCounts(savedTurnState?.dilemmasFacedThisTurnBySeatId)
+  const spellsCastThisTurn = sanitizeSpellsCastThisTurn(savedTurnState?.spellsCastThisTurn)
+    .filter((entry) => seats.some((seat) => seat.id === entry.seatId))
+  const sanitizeSeatTurnNumbers = (value) => value && typeof value === 'object' && !Array.isArray(value)
+    ? Object.fromEntries(Object.entries(value).flatMap(([seatId, turnNum]) =>
+      Number.isSafeInteger(Number(seatId))
+        && seats.some((seat) => seat.id === Number(seatId))
+        && Number.isSafeInteger(turnNum) && turnNum >= 0 && turnNum <= 100000
+        ? [[Number(seatId), turnNum]]
+        : []))
+    : {}
+  const crimeCommittedTurnBySeatId = sanitizeSeatTurnNumbers(savedTurnState?.crimeCommittedTurnBySeatId)
+  const permanentLeftBattlefieldTurnBySeatId =
+    sanitizeSeatTurnNumbers(savedTurnState?.permanentLeftBattlefieldTurnBySeatId)
+  const scriedOrSurveilledTurnBySeatId = sanitizeSeatTurnNumbers(savedTurnState?.scriedOrSurveilledTurnBySeatId)
+  const cardLeftOwnGraveyardThisTurnBySeatId =
+    sanitizeSeatTurnNumbers(savedTurnState?.cardLeftOwnGraveyardThisTurnBySeatId)
+  const creatureCardIntoGraveyardTurnBySeatId =
+    sanitizeSeatTurnNumbers(savedTurnState?.creatureCardIntoGraveyardTurnBySeatId)
+  const descendedTurnBySeatId = sanitizeSeatTurnNumbers(savedTurnState?.descendedTurnBySeatId)
+  const blockedCardIdsThisTurn = trackedCardIds(savedTurnState?.blockedCardIdsThisTurn)
+  const combatPhaseNumber = Number.isSafeInteger(savedTurnState?.combatPhaseNumber)
+    && savedTurnState.combatPhaseNumber > 0
+    ? Math.min(100, savedTurnState.combatPhaseNumber)
+    : 0
+  const additionalCombatPhasesPending = Number.isSafeInteger(savedTurnState?.additionalCombatPhasesPending)
+    && savedTurnState.additionalCombatPhasesPending > 0
+    ? Math.min(20, savedTurnState.additionalCombatPhasesPending)
+    : 0
+  const nonlandPermanentLeftBattlefieldThisTurn = savedTurnState?.nonlandPermanentLeftBattlefieldThisTurn === true
+  const spellWarpedThisTurn = savedTurnState?.spellWarpedThisTurn === true
   const rulesEnabled = savedTurnState?.rulesEnabled === true
   const camouflageActiveThisTurn = savedTurnState?.camouflageActiveThisTurn === true
   const camouflageSubmittedDefenderSeatIds = camouflageActiveThisTurn
@@ -234,8 +270,26 @@ export function hydrateSavedTurnState(savedTurnState, seats) {
     : []
   const planechaseAndSubgameState = sanitizePlanechaseAndSubgameTurnState(savedTurnState, seats)
   const optionalEntryCounts = {
+    ...(spellsCastThisTurn.length > 0 ? { spellsCastThisTurn } : {}),
+    ...(Object.keys(noncreatureSpellCastCountsBySeatThisTurn).length > 0
+      ? { noncreatureSpellCastCountsBySeatThisTurn }
+      : {}),
+    ...(Object.keys(cardsDrawnThisTurnBySeatId).length > 0 ? { cardsDrawnThisTurnBySeatId } : {}),
+    ...(Object.keys(dilemmasFacedThisTurnBySeatId).length > 0 ? { dilemmasFacedThisTurnBySeatId } : {}),
     ...(Object.keys(creaturesEnteredThisTurnBySeatId).length > 0 ? { creaturesEnteredThisTurnBySeatId } : {}),
     ...(Object.keys(nonlandPermanentsEnteredThisTurnBySeatId).length > 0 ? { nonlandPermanentsEnteredThisTurnBySeatId } : {}),
+    ...(Object.keys(artifactsEnteredThisTurnBySeatId).length > 0 ? { artifactsEnteredThisTurnBySeatId } : {}),
+    ...(Object.keys(crimeCommittedTurnBySeatId).length > 0 ? { crimeCommittedTurnBySeatId } : {}),
+    ...(Object.keys(permanentLeftBattlefieldTurnBySeatId).length > 0 ? { permanentLeftBattlefieldTurnBySeatId } : {}),
+    ...(Object.keys(scriedOrSurveilledTurnBySeatId).length > 0 ? { scriedOrSurveilledTurnBySeatId } : {}),
+    ...(Object.keys(cardLeftOwnGraveyardThisTurnBySeatId).length > 0 ? { cardLeftOwnGraveyardThisTurnBySeatId } : {}),
+    ...(Object.keys(creatureCardIntoGraveyardTurnBySeatId).length > 0 ? { creatureCardIntoGraveyardTurnBySeatId } : {}),
+    ...(Object.keys(descendedTurnBySeatId).length > 0 ? { descendedTurnBySeatId } : {}),
+    ...(blockedCardIdsThisTurn.length > 0 ? { blockedCardIdsThisTurn } : {}),
+    ...(combatPhaseNumber > 0 ? { combatPhaseNumber } : {}),
+    ...(additionalCombatPhasesPending > 0 ? { additionalCombatPhasesPending } : {}),
+    ...(nonlandPermanentLeftBattlefieldThisTurn ? { nonlandPermanentLeftBattlefieldThisTurn: true } : {}),
+    ...(spellWarpedThisTurn ? { spellWarpedThisTurn: true } : {}),
   }
   const sharedTurnTracking = {
     landPlayedSeatIdsThisTurn,

@@ -21,6 +21,7 @@ import {
   isCreature,
   isProtectedFromCard,
   maximumBlockCount,
+  withDerivationCache,
 } from '../rules-characteristics.mjs'
 import { getSectorBlockingError, isBlockedByCantBlockParity } from '../engine/domains/tokens-and-counters.mjs'
 import { currentBlockRequirements, blockDeclarationRestrictionError, blockerFinalizationError, extraBlockTaxAmount } from '../engine/combat-restrictions.mjs'
@@ -292,6 +293,31 @@ export function assignCamouflagePiles(seats, turnState, defendingSeatId, piles) 
 }
 
 export function declareBlocker(seats, turnState, actorSeatId, blockerId, attackerId, { probe = false, tapCreatureCardId } = {}) {
+  const check = withDerivationCache(seats, turnState, () =>
+    validateDeclareBlockerReadOnly(seats, turnState, actorSeatId, blockerId, attackerId, { probe, tapCreatureCardId }))
+  if (!check.ok) return check
+  const { blocker, attack, blockers, blockPayment, blockLifeTax, blockTapHelper } = check
+  if (blockPayment) spendManaPayment(blocker.seat, blockPayment)
+  const blockLifeEvents = []
+  if (blockLifeTax > 0) {
+    payLifeWithReplacement(seats, turnState, blocker.seat, blockLifeTax, blockLifeEvents, markSeatLostLifeThisTurn)
+  }
+  if (blockTapHelper) {
+    blockTapHelper.card.rotation = 90
+  }
+  if (!Array.isArray(turnState.menaceAttackerIds)) {
+    turnState.menaceAttackerIds = getMenaceAttackerIds(seats, turnState)
+  }
+  blockers.push({ cardId: blockerId, attackerId })
+  recordBlockedPairThisTurn(turnState, blockerId, attackerId)
+  recordAttackerBlockerThisCombat(turnState, attackerId, blockerId)
+  attack.blockerOrder ??= []
+  attack.blockerOrder.push(blockerId)
+  if (turnState.blockerCorrectionRequired) updateBlockerCorrectionState(seats, turnState)
+  return { ok: true, ...(blockLifeEvents.length > 0 ? { events: blockLifeEvents } : {}) }
+}
+
+function validateDeclareBlockerReadOnly(seats, turnState, actorSeatId, blockerId, attackerId, { probe = false, tapCreatureCardId } = {}) {
   if (!turnState.rulesEnabled || turnState.step !== 'declareBlockers') {
     return { ok: false, error: 'Blockers can only be declared during the declare blockers step.' }
   }
@@ -601,24 +627,7 @@ export function declareBlocker(seats, turnState, actorSeatId, blockerId, attacke
   if (blockLifeTax > 0 && !canPayLifeWithReplacement(seats, turnState, blocker.seat, blockLifeTax)) {
     return { ok: false, error: `You cannot pay ${blockLifeTax} life to block with that creature.` }
   }
-  if (blockPayment) spendManaPayment(blocker.seat, blockPayment)
-  const blockLifeEvents = []
-  if (blockLifeTax > 0) {
-    payLifeWithReplacement(seats, turnState, blocker.seat, blockLifeTax, blockLifeEvents, markSeatLostLifeThisTurn)
-  }
-  if (blockTapHelper) {
-    blockTapHelper.card.rotation = 90
-  }
-  if (!Array.isArray(turnState.menaceAttackerIds)) {
-    turnState.menaceAttackerIds = getMenaceAttackerIds(seats, turnState)
-  }
-  blockers.push({ cardId: blockerId, attackerId })
-  recordBlockedPairThisTurn(turnState, blockerId, attackerId)
-  recordAttackerBlockerThisCombat(turnState, attackerId, blockerId)
-  attack.blockerOrder ??= []
-  attack.blockerOrder.push(blockerId)
-  if (turnState.blockerCorrectionRequired) updateBlockerCorrectionState(seats, turnState)
-  return { ok: true, ...(blockLifeEvents.length > 0 ? { events: blockLifeEvents } : {}) }
+  return { ok: true, blocker, attack, blockers, blockPayment, blockLifeTax, blockTapHelper }
 }
 
 export function unassignBlocker(seats, turnState, actorSeatId, blockerId) {

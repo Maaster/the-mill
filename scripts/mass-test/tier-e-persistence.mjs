@@ -6,16 +6,85 @@
 
 import assert from 'node:assert/strict'
 import { createRng } from '../../server/ai/rng.mjs'
-import { getBattlefieldTriggeredAbilities, refreshBattlefieldRuleEffects } from '../../server/card-rules.mjs'
+import { getBattlefieldTriggeredAbilities, getCardLandRulesDefinitions, refreshBattlefieldRuleEffects } from '../../server/card-rules.mjs'
 import { advanceCombatStep, declareAttacker, declareBlocker } from '../../server/combat-rules.mjs'
 import { deriveCardCharacteristics } from '../../server/rules-characteristics.mjs'
 import { beginInspection } from '../../server/rules-library/library-inspection.mjs'
+import { BOARDSTATE_EXPORT_FORMAT, buildBoardstateExport, importBoardstateIntoContext } from '../../server/table/boardstate-export.mjs'
 import { resolveInspection } from '../../server/table/library-actions.mjs'
 import { hydrateSavedSeats, serializeSeatsForSave } from '../../server/table/seat-persistence.mjs'
 import { createDefaultSeat } from '../../server/table/seat-session.mjs'
-import { hydrateSavedTurnState } from '../../server/table/turn-state-persistence.mjs'
+import { buildNormalizedTurnState, hydrateSavedTurnState } from '../../server/table/turn-state-persistence.mjs'
 import { assertBoardInvariants, createMassBoardstate } from './harness.mjs'
 import { generateChaosSpec, runChaosSeed, settlePendingWithRng } from './tier-c-fuzzer.mjs'
+
+function getInMemoryCardCatalog(catalog) {
+  if (catalog._exportCatalogAdapter) return catalog._exportCatalogAdapter
+  const byId = new Map()
+  for (const card of catalog.cardMap.values()) {
+    if (typeof card?.id === 'string' && card.id.length > 0) byId.set(card.id, card)
+    if (typeof card?.catalogId === 'string' && card.catalogId.length > 0) byId.set(card.catalogId, card)
+  }
+  const adapter = {
+    findPlayableCardByName: (name) => catalog.cardMap.get(name) ?? null,
+    findCardById: (id) => byId.get(id) ?? null,
+  }
+  catalog._exportCatalogAdapter = adapter
+  return adapter
+}
+
+function roundTripBoardstateExport(catalog, seats, turnState) {
+  const cardCatalog = getInMemoryCardCatalog(catalog)
+  const hydrateLandRules = (card) => {
+    if (!card || typeof card !== 'object') return
+    const defs = getCardLandRulesDefinitions(card)
+    card.landRulesDefinitions = defs
+    card.landRulesDefinition = defs[0] ?? null
+  }
+  const exportCtx = {
+    seats,
+    getTurnState: () => turnState,
+    cardCatalog,
+    backendVersion: '0.37.0',
+    log: { gameLog: [] },
+  }
+  const exported = buildBoardstateExport(exportCtx, { frontendVersion: '0.37.0' })
+  assert.equal(exported.format, BOARDSTATE_EXPORT_FORMAT)
+  for (const bfEntry of exported.derived?.battlefield ?? []) {
+    assert.equal(bfEntry.derivationError, undefined, `Boardstate export derivationError on ${bfEntry.name}: ${bfEntry.derivationError}`)
+  }
+  // Verify #404 hidden-zone obfuscation: raw exported handCards & mainDeck must set `hidden: true` and omit `name`!
+  for (const expSeat of exported.seats ?? []) {
+    for (const hiddenCard of [...(expSeat.handCards ?? []), ...(expSeat.mainDeck ?? [])]) {
+      assert.equal(hiddenCard.hidden, true, 'Exported hidden hand/library card must set hidden=true')
+      assert.equal(hiddenCard.name, undefined, 'Exported hidden hand/library card leaked raw card name')
+    }
+  }
+
+  const wireJson = JSON.parse(JSON.stringify(exported))
+  let importedTurnState = buildNormalizedTurnState({ rulesEnabled: true, gameStarted: true, mulliganWindowOpen: false })
+  const importedSeats = Array.from({ length: Math.max(4, seats.length) }, (_, idx) => createDefaultSeat(idx + 1))
+    .slice(0, seats.length)
+  const importCtx = {
+    seats: importedSeats,
+    cardCatalog,
+    hydrateLandRules,
+    getTurnState: () => importedTurnState,
+    setTurnState: (next) => { importedTurnState = next },
+    resetTableState: () => {
+      for (let i = 0; i < importedSeats.length; i += 1) {
+        Object.assign(importedSeats[i], createDefaultSeat(i + 1))
+      }
+      importedTurnState = buildNormalizedTurnState({ rulesEnabled: true, gameStarted: true, mulliganWindowOpen: false })
+    },
+    syncKnownBattlefieldCardIds: () => {},
+    broadcastTable: () => {},
+    log: { gameLog: [], appendGameLogEntry: () => {} },
+  }
+  const impRes = importBoardstateIntoContext(importCtx, wireJson, { preserveClaims: false })
+  assert.equal(impRes.ok, true)
+  return { importedSeats, importedTurnState }
+}
 
 function roundTripPersistence(seats, turnState) {
   const savedPayload = JSON.parse(
@@ -67,15 +136,15 @@ function captureDerivedBoardDigest(seats, turnState) {
 export function buildTierETasks(
   catalog,
   {
-    persistenceCases = 150,
-    seedOffset = 3751,
+    persistenceCases = 240,
+    seedOffset = 6251,
     priorTierCVisited = null,
     setFilterNames = null,
   } = {},
 ) {
   const visitedSet = Array.isArray(priorTierCVisited) ? new Set(priorTierCVisited) : priorTierCVisited
   const tasks = []
-  const perSuite = Math.max(1, Math.floor(persistenceCases / 3))
+  const perSuite = Math.max(1, Math.floor(persistenceCases / 4))
 
   // ============================================================================
   // E1: Mid-Turn Continuous-Effect Layers, Counters & Tokens Save/Load Round-Trip
@@ -199,8 +268,7 @@ export function buildTierETasks(
   // ============================================================================
   // E3: Mid-Stack & Mid-Inspection (`Explore` / `Scry` / `Surveil` / Stack Item) Save/Load Round-Trip
   // ============================================================================
-  const remaining = Math.max(1, persistenceCases - perSuite * 2)
-  for (let i = 0; i < remaining; i += 1) {
+  for (let i = 0; i < perSuite; i += 1) {
     const seed = seedOffset + perSuite * 2 + i
     const modes = ['explore', 'scry', 'surveil', 'reorder', 'chooseToHand']
     const mode = modes[i % modes.length]
@@ -280,6 +348,51 @@ export function buildTierETasks(
         assert.equal(game.seat(2).lifeTotal, 22)
         assertBoardInvariants(game, `${title}:completed`)
         return ['Grizzly Bears', 'Glorious Anthem', 'Lightning Bolt', 'Giant Growth', 'Hill Giant']
+      },
+    })
+  }
+
+  // ============================================================================
+  // E4: Full Boardstate JSON Export/Import Snapshot Round-Trips (`buildBoardstateExport` -> `importBoardstateIntoContext`)
+  // ============================================================================
+  const e4Count = Math.max(1, persistenceCases - perSuite * 3)
+  for (let i = 0; i < e4Count; i += 1) {
+    const seed = seedOffset + perSuite * 3 + i
+    const numPlayers = seed % 2 === 0 ? 4 : 2
+    const title = `Boardstate JSON Export/Import Round-Trip (${numPlayers}P, seed=${seed})`
+    tasks.push({
+      id: `E4:seed-${seed}`,
+      tier: 'E',
+      suite: 'E4-Boardstate-Export-Import-RoundTrips',
+      title,
+      reproSeed: seed,
+      run: () => {
+        const spec = generateChaosSpec(catalog, seed, { priorTierCVisited: visitedSet, setFilterNames })
+        let exportedMidGame = false
+        const visited = runChaosSeed(catalog, seed, 22, {
+          specOverride: spec,
+          onStep: (stepIdx, game) => {
+            if (stepIdx >= 6 && !exportedMidGame && !game.state.gameOver && game.state.stack.length === 0 && !game.state.pendingKeywordChoice) {
+              exportedMidGame = true
+              const beforeDigest = captureDerivedBoardDigest(game.seats, game.state)
+              const { importedSeats, importedTurnState } = roundTripBoardstateExport(catalog, game.seats, game.state)
+              const afterDigest = captureDerivedBoardDigest(importedSeats, importedTurnState)
+              assert.deepEqual(afterDigest, beforeDigest, `${title}: post-import derived board digest diverged from pre-export board`)
+              // Verify hidden hand cards rehydrated full card names from catalogId!
+              for (const impSeat of importedSeats) {
+                for (const hc of impSeat.handCards ?? []) {
+                  assert.equal(typeof hc.name, 'string', `${title}: rehydrated hand card missing name`)
+                  assert.equal(hc.hidden, undefined, `${title}: rehydrated hand card retained hidden=true`)
+                }
+              }
+              game.seats.splice(0, game.seats.length, ...importedSeats)
+              for (const k of Object.keys(game.state)) delete game.state[k]
+              Object.assign(game.state, importedTurnState)
+              assertBoardInvariants(game, `${title}:post-import`)
+            }
+          },
+        })
+        return visited
       },
     })
   }

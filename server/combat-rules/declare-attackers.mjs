@@ -2,7 +2,7 @@ import { getImmortalObligationSeatId, isBlockedByFightOrFlight } from '../engine
 import { getPerCounterAttackTax } from '../engine/domains/mana-rules.mjs'
 import { getWhipgrassClericTax } from '../engine/domains/zone-and-target-rules.mjs'
 import { isPeaceTalksBlockingAttack } from '../engine/domains/ability-grants-and-emblems.mjs'
-import { getLandRulesDefinition, hasLostAllAbilities } from '../rules-characteristics.mjs'
+import { getLandRulesDefinition, hasLostAllAbilities, withDerivationCache } from '../rules-characteristics.mjs'
 import { cardMatchesBandsWithOther, parseBandsWithOtherRestrictions } from '../engine/domains/tokens-and-counters.mjs'
 import { noteAttacked } from '../../shared/attacked-key.ts'
 import { extraLifeAttackTaxFromPlayerEffects } from '../engine/domains/planeswalkers-and-loyalty.mjs'
@@ -53,6 +53,93 @@ import {
 } from './shared.mjs'
 
 export function declareAttacker(
+  seats,
+  turnState,
+  actorSeatId,
+  cardId,
+  defenderSeatId,
+  enlistedCardId,
+  bandWithCardId,
+  defenderCardId,
+  attackTaxPayments,
+  exert,
+) {
+  const check = withDerivationCache(seats, turnState, () =>
+    validateDeclareAttackerReadOnly(
+      seats,
+      turnState,
+      actorSeatId,
+      cardId,
+      defenderSeatId,
+      enlistedCardId,
+      bandWithCardId,
+      defenderCardId,
+      attackTaxPayments,
+      exert,
+    ))
+  if (!check.ok) return check
+  const {
+    attacker,
+    attackers,
+    isDefendingBattle,
+    payments,
+    lifeAttackTax,
+    combatTapHelper,
+    taxPayment,
+    attackSacrifices,
+    enlistedCreature,
+    enlistedPower,
+    bandMembers,
+    bandId,
+  } = check
+  for (const payment of payments) {
+    if (payment.kind === 'mana') attacker.seat.manaCounters[payment.color] -= 1
+    else attacker.seat.lifeTotal -= payment.amount
+  }
+  if (lifeAttackTax > 0) {
+    attacker.seat.lifeTotal -= lifeAttackTax
+  }
+  if (combatTapHelper) {
+    combatTapHelper.card.rotation = 90
+  }
+  if (taxPayment) spendManaPayment(attacker.seat, taxPayment)
+  const attackSacrificeEvents = []
+  for (const sacrificeId of attackSacrifices.cardIds) {
+    const sacrificed = sacrificePermanentForRules(seats, turnState, sacrificeId)
+    if (sacrificed?.event) attackSacrificeEvents.push(sacrificed.event)
+  }
+  if (exert === true) attacker.card.exertedTurnNumber = turnState.turnNumber
+  if (exert === true) attacker.card.doesNotUntapNextTurn = true
+  if (enlistedCreature) {
+    enlistedCreature.card.rotation = 90
+    attacker.card.enlistPowerBonus = (attacker.card.enlistPowerBonus ?? 0) + enlistedPower
+  }
+  for (const member of bandMembers) member.bandId = bandId
+  attackers.push({
+    cardId,
+    defenderSeatId,
+    ...(defenderCardId ? { defenderCardId } : {}),
+    ...(bandId ? { bandId } : {}),
+    ...(exert === true ? { exerted: true } : {}),
+    ...(enlistedCreature ? { enlistedCardId: enlistedCreature.card.id } : {}),
+  })
+  noteAttacked(turnState, attacker.card)
+  recordCreatureAttackThisTurn(turnState, cardId)
+  if (isDefendingBattle) attacker.card.attackedBattleTurnNumber = turnState.turnNumber
+  const attackedCreatureEntries = turnState.attackedCreatureEntriesThisTurn ??= []
+  if (isCreatureWithEffects(attacker.card, seats, turnState)
+    && !attackedCreatureEntries.some((entry) => entry.cardId === cardId)) {
+    attackedCreatureEntries.push({ cardId, seatId: actorSeatId })
+  }
+  attacker.card.hallsMistAttackedThisTurn = true
+  if (defenderCardId === undefined) recordAttackerTargetThisTurn(turnState, cardId, defenderSeatId, attacker.card.battlefieldExits ?? 0)
+  recordSeatAttackedSeatThisTurn(seats, turnState, actorSeatId, defenderSeatId)
+  if (!hasKeyword(attacker.card, 'Vigilance', seats, turnState) && !attackingDoesntTapCreature(seats, turnState, actorSeatId)) attacker.card.rotation = 90
+  delete turnState.attackerCorrectionRequired
+  return attackSacrificeEvents.length ? { ok: true, events: attackSacrificeEvents } : { ok: true }
+}
+
+function validateDeclareAttackerReadOnly(
   seats,
   turnState,
   actorSeatId,
@@ -402,54 +489,21 @@ export function declareAttacker(
       return { ok: false, error: `Pay ${lifeAttackTax} life to attack with this creature.` }
     }
   }
-  for (const payment of payments) {
-    if (payment.kind === 'mana') attacker.seat.manaCounters[payment.color] -= 1
-    else attacker.seat.lifeTotal -= payment.amount
+  return {
+    ok: true,
+    attacker,
+    attackers,
+    isDefendingBattle,
+    payments,
+    lifeAttackTax,
+    combatTapHelper,
+    taxPayment,
+    attackSacrifices,
+    enlistedCreature,
+    enlistedPower,
+    bandMembers,
+    bandId,
   }
-  if (lifeAttackTax > 0) {
-    attacker.seat.lifeTotal -= lifeAttackTax
-  }
-  if (combatTapHelper) {
-    combatTapHelper.card.rotation = 90
-  }
-  if (taxPayment) spendManaPayment(attacker.seat, taxPayment)
-  const attackSacrificeEvents = []
-  for (const sacrificeId of attackSacrifices.cardIds) {
-    const sacrificed = sacrificePermanentForRules(seats, turnState, sacrificeId)
-    if (sacrificed?.event) attackSacrificeEvents.push(sacrificed.event)
-  }
-  // EX2: "You may exert this creature as it attacks" (701.43): exerted, it
-  // won't untap during its controller's next untap step; finishing the
-  // declaration reports it (`creature-exerted`, its "when you do" triggers).
-  if (exert === true) attacker.card.exertedTurnNumber = turnState.turnNumber
-  if (exert === true) attacker.card.doesNotUntapNextTurn = true
-  if (enlistedCreature) {
-    enlistedCreature.card.rotation = 90
-    attacker.card.enlistPowerBonus = (attacker.card.enlistPowerBonus ?? 0) + enlistedPower
-  }
-  for (const member of bandMembers) member.bandId = bandId
-  attackers.push({
-    cardId,
-    defenderSeatId,
-    ...(defenderCardId ? { defenderCardId } : {}),
-    ...(bandId ? { bandId } : {}),
-    ...(exert === true ? { exerted: true } : {}),
-    ...(enlistedCreature ? { enlistedCardId: enlistedCreature.card.id } : {}),
-  })
-  noteAttacked(turnState, attacker.card)
-  recordCreatureAttackThisTurn(turnState, cardId)
-  if (isDefendingBattle) attacker.card.attackedBattleTurnNumber = turnState.turnNumber
-  const attackedCreatureEntries = turnState.attackedCreatureEntriesThisTurn ??= []
-  if (isCreatureWithEffects(attacker.card, seats, turnState)
-    && !attackedCreatureEntries.some((entry) => entry.cardId === cardId)) {
-    attackedCreatureEntries.push({ cardId, seatId: actorSeatId })
-  }
-  attacker.card.hallsMistAttackedThisTurn = true
-  if (defenderCardId === undefined) recordAttackerTargetThisTurn(turnState, cardId, defenderSeatId, attacker.card.battlefieldExits ?? 0)
-  recordSeatAttackedSeatThisTurn(seats, turnState, actorSeatId, defenderSeatId)
-  if (!hasKeyword(attacker.card, 'Vigilance', seats, turnState) && !attackingDoesntTapCreature(seats, turnState, actorSeatId)) attacker.card.rotation = 90
-  delete turnState.attackerCorrectionRequired
-  return attackSacrificeEvents.length ? { ok: true, events: attackSacrificeEvents } : { ok: true }
 }
 
 // CW2: "can't attack alone" / "can only attack alone" (506.5): an error
