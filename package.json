@@ -1,7 +1,7 @@
 {
   "name": "the-mill",
   "private": true,
-  "version": "0.33.4",
+  "version": "0.33.5",
   "type": "module",
   "scripts": {
     "dev": "concurrently -k -s first \"node --watch server.mjs\" \"vite --host 0.0.0.0\"",
@@ -14,8 +14,9 @@
     "ai:selfplay:ui": "node scripts/ai-ui-selfplay.mjs",
     "mass-test": "node scripts/mass-test/run.mjs",
     "build": "tsc && vite build",
-    "validate": "npm test && npm run build",
-    "validate:fast": "node scripts/test-quiet.mjs tests/effect-migration-snapshot.test.ts tests/full-catalog-integrity.test.ts && npm run build",
+    "typecheck:test": "tsc -p tsconfig.test.json --noEmit",
+    "validate": "npm test && npm run build && npm run typecheck:test",
+    "validate:fast": "node scripts/test-quiet.mjs tests/effect-migration-snapshot.test.ts tests/full-catalog-integrity.test.ts && npm run build && npm run typecheck:test",
     "cards:generate": "node scripts/generate-card-definitions.mjs",
     "cards:sweeps": "node scripts/cards/sweeps.mjs",
     "docs:batches": "node scripts/docs-batches.mjs",

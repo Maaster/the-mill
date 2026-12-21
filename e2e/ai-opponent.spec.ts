@@ -100,9 +100,19 @@ test.describe('AI Phase 4: Playable AI Opponent in Table UI', () => {
       await page.waitForTimeout(150)
     }
 
-    // 7. End the game (remove-ai-seat is intentionally blocked mid-game per #414), then remove AI opponent cleanly
+    // 7. Return to pre-game lobby (remove-ai-seat is intentionally blocked mid-game per #414, and gameOver archives the table as read-only), then remove AI opponent cleanly
     await request.post('/api/test/seed-state', {
-      data: { reset: false, turnState: { gameOver: true, winnerSeatId: 1 } },
+      data: {
+        reset: false,
+        turnState: {
+          gameStarted: false,
+          turnNumber: 0,
+          gameOver: false,
+          winnerSeatId: null,
+          step: null,
+          prioritySeatId: null,
+        },
+      },
     })
     await page.locator('[data-testid="remove-ai-seat-2"]').click()
     await expect(page.locator('[data-testid="remove-ai-seat-2"]')).toBeHidden({ timeout: 10_000 })

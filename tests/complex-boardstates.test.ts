@@ -2,9 +2,7 @@
 // Each test constructs a realistic, rules-dense boardstate via `createBoardstate`
 // and verifies exact Comprehensive Rules behavior across interacting systems.
 import { beforeAll, describe, expect, it } from 'vitest'
-// @ts-expect-error .mjs engine module
 import { getBattlefieldTriggeredAbilities } from '../server/card-rules.mjs'
-// @ts-expect-error .mjs engine module
 import { resolvePendingKeywordChoice } from '../server/rules-engine.mjs'
 import { createBoardstate } from './support/boardstate-builder'
 import { loadCommanderCardMap } from './support/game-fixtures'
@@ -449,7 +447,7 @@ describe('Complex boardstate interactions (#3)', () => {
       seats: [
         {
           id: 1,
-          mana: { red: 1, generic: 0, white: 0, blue: 0, black: 0, green: 0, colorless: 1 },
+          mana: { red: 1, white: 0, blue: 0, black: 0, green: 0, colorless: 1 },
           battlefield: [
             { name: 'The Fire Crystal', id: 'crystal' },
             { name: 'Grizzly Bears', id: 'bear' },

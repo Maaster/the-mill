@@ -133,6 +133,7 @@ export function createHandAndZonesRenderer(deps: HandAndZonesRendererDeps) {
 
     const opponentSeat = tableSeats.find((seat) => seat.id === resolved.topSeatId)
     renderOpponentHandFan(opponentHandFan, opponentSeat)
+    const isReadOnly = store.isTableReadOnly()
     renderPlayerSwitcher(playerSwitcher, resolved.switcherSeats, {
       connected: socket.connected,
       hasOwnedSeat: Boolean(store.ownedSeat()),
@@ -149,8 +150,8 @@ export function createHandAndZonesRenderer(deps: HandAndZonesRendererDeps) {
           applyTwoPlayerFocusView()
         },
         onClaimOrLeaveSeat: claimOrLeaveSeat,
-        onAddAiSeat: (seatId) => { void openAiSeatDialog(seatId) },
-        onRemoveAiSeat: removeAiSeat,
+        onAddAiSeat: isReadOnly ? undefined : (seatId) => { void openAiSeatDialog(seatId) },
+        onRemoveAiSeat: isReadOnly ? undefined : removeAiSeat,
         onAdjustLife: adjustSeatLife,
         onOpenSeatDetails: () => setToolsDrawerOpen(Boolean(toolsDrawer.hidden)),
       },

@@ -160,7 +160,9 @@ export function createTableManager({
     meta.turnNumber = Number.isSafeInteger(ts?.turnNumber) ? ts.turnNumber : 0
     meta.gameStarted = ts?.gameStarted === true
     meta.gameOver = ts?.gameOver === true
-    meta.winnerSeatId = Number.isSafeInteger(ts?.winnerSeatId) ? ts.winnerSeatId : meta.winnerSeatId
+    meta.winnerSeatId = Number.isSafeInteger(ts?.winnerSeatId)
+      ? ts.winnerSeatId
+      : (ts?.gameOver === true ? meta.winnerSeatId : null)
     meta.winnerName = resolveWinnerName(ctx.seats, meta.winnerSeatId)
     meta.seats = extractSeatSummaries(ctx.seats)
     if (touchUpdatedAt) {
@@ -181,8 +183,39 @@ export function createTableManager({
         return meta ? { ...meta, seats: meta.seats.map((s) => ({ ...s })) } : null
       },
       onTableMutated: () => {
+        const meta = tableMetas.get(tableId)
+        const ts = ctx.getTurnState()
+        const reactivated = Boolean(meta && meta.status === 'completed' && ts?.gameOver !== true)
+        if (reactivated) {
+          meta.status = 'active'
+          meta.pausedAt = null
+          meta.completedAt = null
+          meta.winnerSeatId = null
+          meta.winnerName = null
+        }
         syncMetaFromContext(tableId, ctx, { touchUpdatedAt: true })
+        if (reactivated) {
+          persistIndexImmediate()
+          ctx.emitToTable('table-meta', getTableMeta(tableId))
+        }
         broadcastTablesList()
+      },
+      onTableReset: () => {
+        const meta = tableMetas.get(tableId)
+        if (meta) {
+          const wasNonActive = meta.status !== 'active'
+          meta.status = 'active'
+          meta.pausedAt = null
+          meta.completedAt = null
+          meta.winnerSeatId = null
+          meta.winnerName = null
+          syncMetaFromContext(tableId, ctx, { touchUpdatedAt: true })
+          if (wasNonActive) {
+            persistIndexImmediate()
+            ctx.emitToTable('table-meta', getTableMeta(tableId))
+          }
+          broadcastTablesList()
+        }
       },
       onGameOver: () => {
         const meta = tableMetas.get(tableId)

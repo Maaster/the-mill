@@ -70,6 +70,7 @@ export function createTableContext({
   tableId = 'default',
   getTableMeta = null,
   onTableMutated = null,
+  onTableReset = null,
   onGameOver = null,
   releasePersistedAiSeatsOnLoad = false,
   backendVersion,
@@ -371,6 +372,11 @@ export function createTableContext({
     if (clearZoneViewers) {
       zoneViewers.clear()
       emitToTable('zone-viewers', zoneViewers.list())
+    }
+    try {
+      onTableReset?.()
+    } catch (error) {
+      console.error('Unable to reset table lifecycle metadata:', error)
     }
   }
 
