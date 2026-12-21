@@ -3,7 +3,7 @@
 // and verifies exact Comprehensive Rules behavior across interacting systems.
 import { beforeAll, describe, expect, it } from 'vitest'
 import { getBattlefieldTriggeredAbilities } from '../server/card-rules.mjs'
-import { resolvePendingKeywordChoice } from '../server/rules-engine.mjs'
+import { activateKeywordAbility, resolvePendingKeywordChoice } from '../server/rules-engine.mjs'
 import { createBoardstate } from './support/boardstate-builder'
 import { loadCommanderCardMap } from './support/game-fixtures'
 
@@ -78,6 +78,18 @@ const CARD_NAMES = [
   "Nature's Revolt",
   'Arcane Adaptation',
   'Firewake Sliver',
+  // Colab Wave 3 full-catalog & seed=932 regressions
+  'Smoldering Stagecoach',
+  'Lumbering Worldwagon',
+  'Rolling Hamsphere',
+  'The Earth Crystal',
+  'Esoteric Duplicator',
+  "Cenn's Enlistment",
+  "Mastermind's Acquisition",
+  'Transcendence',
+  'Healing Salve',
+  'Commandeer',
+  'Opt',
 ]
 
 let cards: Map<string, any>
@@ -748,5 +760,163 @@ describe('Complex boardstate interactions (#3)', () => {
     expect(game.find('ct1')).toBeUndefined()
     expect(game.view('lantern').power).toBe(5)
     expect(game.view('lantern').toughness).toBe(5)
+  })
+
+  it("11. Colab Wave 3 Tier B full-catalog regressions: scalingBonus * Vehicles, The Earth Crystal multi-target distribution, Esoteric Duplicator LKI snapshot, Cenn's Enlistment & Mastermind's Acquisition", () => {
+    const game = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          life: 30,
+          battlefield: [
+            { name: 'Forest', id: 'f1' },
+            { name: 'Island', id: 'i1' },
+            { name: 'Grizzly Bears', id: 'bear1' },
+            { name: 'Grizzly Bears', id: 'bear2' },
+            { name: 'Colossal Dreadmaw', id: 'crew6' },
+            { name: 'Smoldering Stagecoach', id: 'stagecoach' },
+            { name: 'Lumbering Worldwagon', id: 'worldwagon' },
+            { name: 'The Earth Crystal', id: 'earth-crystal' },
+            { name: 'Esoteric Duplicator', id: 'duplicator' },
+          ],
+          hand: [
+            { name: "Cenn's Enlistment", id: 'enlistment' },
+            { name: "Mastermind's Acquisition", id: 'acquisition' },
+          ],
+          graveyard: [
+            { name: 'Opt', id: 'gy-opt' },
+            { name: 'Lightning Bolt', id: 'gy-bolt' },
+            { name: 'Divination', id: 'gy-div' },
+          ],
+          library: [
+            { name: 'Serra Angel', id: 'lib-angel' },
+            { name: 'Plains', id: 'lib-plains' },
+          ],
+        },
+        { id: 2, life: 30 },
+      ],
+    })
+
+    // (a) Smoldering Stagecoach (*/5: Instant/Sorcery count in graveyard = 3) & Lumbering Worldwagon (*/4: Land count = 2)
+    const crewStagecoach = activateKeywordAbility(
+      game.seats,
+      game.state,
+      1,
+      'stagecoach',
+      'crew',
+      undefined,
+      getBattlefieldTriggeredAbilities,
+      ['bear1'],
+    )
+    expect(crewStagecoach.ok).toBe(true)
+    const crewWagon = activateKeywordAbility(
+      game.seats,
+      game.state,
+      1,
+      'worldwagon',
+      'crew',
+      undefined,
+      getBattlefieldTriggeredAbilities,
+      ['crew6'],
+    )
+    expect(crewWagon.ok).toBe(true)
+    game.drain()
+    expect(game.view('stagecoach').power).toBe(3)
+    expect(game.view('stagecoach').toughness).toBe(5)
+    expect(game.view('worldwagon').power).toBe(2)
+    expect(game.view('worldwagon').toughness).toBe(4)
+    expect(game.view('crew6').power).toBe(6)
+
+    // (b) The Earth Crystal: {4}{G}{G}, {T}: Distribute two +1/+1 counters among 1..2 target creatures you control (doubled by its own replacement effect!)
+    game.act('earth-crystal', { index: 0, targetCardId: 'bear1' }, [['bear1', 'bear2']])
+    // 1 counter distributed to each bear, doubled to 2 +1/+1 counters each -> 4/4!
+    expect(game.view('bear1').power).toBe(4)
+    expect(game.view('bear2').power).toBe(4)
+
+    // (c) Cenn's Enlistment: creates two 1/1 white Kithkin Soldier tokens from catalog subtype match
+    game.seat(1).manaCounters = { white: 5, blue: 10, black: 10, red: 5, green: 5, colorless: 10 }
+    expect(game.castFromHand(1, 'enlistment').ok).toBe(true)
+    game.drain()
+    const kithkinSoldiers = game.seat(1).battlefieldCards.filter((c: any) => c.isToken && /Soldier/.test(c.type_line ?? ''))
+    expect(kithkinSoldiers).toHaveLength(2)
+
+    // (d) Mastermind's Acquisition (mode 0: library search without explicit searchLabel)
+    expect(game.castFromHand(1, 'acquisition', {}, { modeIndexes: [0] }).ok).toBe(true)
+    game.resolve()
+    expect(game.seat(1).pendingLandcycling).toBeTruthy()
+    game.drain(['lib-angel'])
+    expect(game.seat(1).handCards.some((c: any) => c.id === 'lib-angel')).toBe(true)
+
+    // (e) Esoteric Duplicator: sacrifice itself to draw, pay {2} on its LKI trigger, and create a token copy at beginning of endStep!
+    game.seat(1).manaCounters = { white: 5, blue: 10, black: 10, red: 5, green: 5, colorless: 10 }
+    game.act('duplicator', { index: 0 }, ['pay'])
+    expect(game.find('duplicator')).toBeUndefined()
+    game.runTo('endStep')
+    game.drain()
+    const duplicatorTokenCopy = game.seat(1).battlefieldCards.find((c: any) => c.name === 'Esoteric Duplicator' && c.isToken === true)
+    expect(duplicatorTokenCopy).toBeDefined()
+  })
+
+  it('12. Colab Wave 3 seed=932 4-player CR 800.4a elimination regression: stack cleanup, stolen spell reversion & active-turn handoff', () => {
+    const game = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          life: 18,
+          battlefield: [
+            { name: 'Transcendence', id: 'transcendence' },
+          ],
+          hand: [
+            { name: 'Grizzly Bears', id: 's1-bear-spell' },
+            { name: 'Healing Salve', id: 's1-salve' },
+            { name: 'Commandeer', id: 's1-commandeer' },
+            { name: 'Opt', id: 's1-pitch-1' },
+            { name: 'Island', id: 's1-pitch-2' },
+          ],
+        },
+        {
+          id: 2,
+          life: 30,
+          hand: [
+            { name: 'Opt', id: 's2-opt' },
+          ],
+        },
+        { id: 3, life: 30 },
+        { id: 4, life: 30 },
+      ],
+    })
+
+    for (const sid of [1, 2, 3, 4]) {
+      game.seat(sid).manaCounters = { white: 10, blue: 10, black: 10, red: 10, green: 10, colorless: 10 }
+    }
+
+    // Seat 1 (active player) casts permanent spell Grizzly Bears onto the stack.
+    expect(game.castFromHand(1, 's1-bear-spell').ok).toBe(true)
+    // Seat 2 responds with Opt (Instant); Seat 1 steals control of Seat 2's Opt on the stack via Commandeer!
+    expect(game.castFromHand(2, 's2-opt').ok).toBe(true)
+    const optStackId = game.state.stack.at(-1).id
+    expect(game.castFromHand(1, 's1-commandeer', { stackObjectId: optStackId }).ok).toBe(true)
+    // Resolve Commandeer so Seat 1 now controls Seat 2's Opt on the stack (with controlHistory = [2]).
+    game.resolve()
+    const stolenOpt = game.state.stack.find((item: any) => item.id === optStackId)
+    expect(stolenOpt?.controllerSeatId).toBe(1)
+
+    // Seat 1 responds with Healing Salve (mode 0: gain 3 life -> 21 life), triggering Transcendence's "lose the game" trigger!
+    expect(game.castFromHand(1, 's1-salve', { targetSeatId: 1 }, { modeIndexes: [0] }).ok).toBe(true)
+    game.resolve() // resolves Healing Salve -> Seat 1 reaches 21 life -> queues Transcendence game-loss trigger
+    game.resolve() // resolves Transcendence trigger -> Seat 1 loses the game!
+
+    expect(game.seat(1).isEliminated).toBe(true)
+    expect(Boolean(game.state.gameOver)).toBe(false)
+    // CR 800.4a: Seat 1's Grizzly Bears spell left the game, while Seat 2's stolen Opt reverted control back to Seat 2!
+    expect(game.state.stack.some((item: any) => item.ownerSeatId === 1)).toBe(false)
+    const revertedOpt = game.state.stack.find((item: any) => item.id === optStackId)
+    expect(revertedOpt?.controllerSeatId).toBe(2)
+
+    // Seat 2's Opt resolves cleanly under Seat 2's control, and advancing steps hands the turn cleanly to Seat 2!
+    game.drain()
+    expect(game.state.stack).toHaveLength(0)
+    game.advance('precombatMain', 1)
+    expect(game.state.activeSeatId).toBe(2)
   })
 })

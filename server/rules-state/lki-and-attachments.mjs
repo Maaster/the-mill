@@ -463,6 +463,12 @@ export function returnCardsLinkedToDepartedSources(seats) {
 // a Mutant") still counts for a trigger that looks back at it.
 export function lookBackEventFields(card, characteristics) {
   const cardSnapshot = structuredClone(card)
+  delete cardSnapshot.all_parts
+  if (Array.isArray(cardSnapshot.tokens)) {
+    for (const token of cardSnapshot.tokens) {
+      if (token && typeof token === 'object') delete token.all_parts
+    }
+  }
   if (typeof characteristics?.typeLine === 'string' && characteristics.typeLine) cardSnapshot.type_line = characteristics.typeLine
   return { leftBattlefield: true, oracleText: card.oracle_text, cardSnapshot }
 }

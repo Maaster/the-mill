@@ -308,7 +308,7 @@ export function validStackObject(object) {
     && (object.targetKind === undefined
       || (object.kind === 'triggeredAbility' && TRIGGER_TARGET_KINDS.has(object.targetKind))
       || (object.kind === 'activatedAbility' && object.multipleTargets === true
-        && ['graveyardCard', 'handCard'].includes(object.targetKind)))
+        && (TRIGGER_TARGET_KINDS.has(object.targetKind) || object.targetKind === 'handCard')))
     && (object.multipleTargets === undefined || typeof object.multipleTargets === 'boolean')
     && (object.grantedByEquipmentCardId === undefined
       || (typeof object.grantedByEquipmentCardId === 'string'
@@ -469,7 +469,7 @@ export function putObjectOnStack(
     label: typeof object.label === 'string' ? object.label.slice(0, 120) : object.kind,
     ...(object.kind === 'triggeredAbility' && TRIGGER_TARGET_KINDS.has(object.targetKind)
       || object.kind === 'activatedAbility' && object.multipleTargets === true
-        && object.targetKind === 'graveyardCard'
+        && (TRIGGER_TARGET_KINDS.has(object.targetKind) || object.targetKind === 'handCard')
       ? { targetKind: object.targetKind }
       : {}),
     ...(object.multipleTargets === true ? { multipleTargets: true } : {}),

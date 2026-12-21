@@ -199,8 +199,9 @@ function endControlEffectsOf(card, seatId) {
 }
 
 // 800.4a: a player leaves the game. Every object that player owns leaves with them, and the effects that gave them control of
-// other players' permanents end; a permanent they still control (it entered under their control) is exiled.
-export function removePlayersObjects(seats, leaving) {
+// other players' permanents (and spells on the stack) end; non-card stack objects they still control cease to exist; any remaining
+// permanent or spell they still control is exiled. If the leaving player had priority, priority passes to the next active player.
+export function removePlayersObjects(seats, leaving, turnState = null) {
   const ownerOf = (card, seat) => (Number.isSafeInteger(card.ownerSeatId) ? card.ownerSeatId : seat.id)
   for (const card of leaving.battlefieldCards ?? []) {
     if (ownerOf(card, leaving) === leaving.id) continue
@@ -232,6 +233,60 @@ export function removePlayersObjects(seats, leaving) {
       if (!Array.isArray(seat[zone]) || !seat[zone].some((card) => ownerOf(card, seat) === leaving.id)) continue
       seat[zone] = seat[zone].filter((card) => ownerOf(card, seat) !== leaving.id)
       if (count && seat[count] !== undefined) seat[count] = seat[zone].length
+    }
+  }
+  if (turnState && typeof turnState === 'object') {
+    if (Array.isArray(turnState.stack) && turnState.stack.length > 0) {
+      const nextStack = []
+      for (const item of turnState.stack) {
+        if (!item || typeof item !== 'object') continue
+        const itemOwnerId = Number.isSafeInteger(item.ownerSeatId)
+          ? item.ownerSeatId
+          : Number.isSafeInteger(item.cardSnapshot?.ownerSeatId)
+            ? item.cardSnapshot.ownerSeatId
+            : item.controllerSeatId
+        if (itemOwnerId === leaving.id) continue
+        if (Array.isArray(item.controlHistory)) {
+          item.controlHistory = item.controlHistory.filter((sid) => sid !== leaving.id)
+        }
+        if (item.controllerSeatId === leaving.id && Array.isArray(item.controlHistory) && item.controlHistory.length > 0) {
+          const prior = [...item.controlHistory].reverse().find((sid) =>
+            seats.some((s) => s.id === sid && !s.isEliminated))
+          if (Number.isSafeInteger(prior)) {
+            item.controllerSeatId = prior
+          }
+        }
+        if (item.controllerSeatId === leaving.id) {
+          const isCardBackedSpell = item.kind === 'spell'
+            && item.isCopy !== true
+            && item.cardSnapshot
+            && item.cardSnapshot.isToken !== true
+          if (isCardBackedSpell) {
+            const owner = seats.find((seat) => seat.id === itemOwnerId && !seat.isEliminated)
+            if (owner) {
+              owner.exileCards ??= []
+              owner.exileCards.push(structuredClone(item.cardSnapshot))
+              owner.exileCount = owner.exileCards.length
+            }
+          }
+          continue
+        }
+        nextStack.push(item)
+      }
+      turnState.stack = nextStack
+    }
+    if (Array.isArray(turnState.passedPrioritySeatIds)) {
+      turnState.passedPrioritySeatIds = turnState.passedPrioritySeatIds.filter((id) => id !== leaving.id)
+    }
+    if (turnState.prioritySeatId === leaving.id && seats.length > 0) {
+      const startIdx = Math.max(0, seats.findIndex((seat) => seat.id === leaving.id))
+      for (let offset = 1; offset <= seats.length; offset += 1) {
+        const candidate = seats[(startIdx + offset) % seats.length]
+        if (candidate && !candidate.isEliminated) {
+          turnState.prioritySeatId = candidate.id
+          break
+        }
+      }
     }
   }
 }

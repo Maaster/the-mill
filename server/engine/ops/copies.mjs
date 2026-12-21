@@ -356,7 +356,7 @@ export const copyArtifactAsToken = defineOp({
     for: optional(PLAYER_REF),
     fromSource: optional(literal(true)),
     imprinted: optional(literal(true)),
-    snapshot: optional(json({ maxLength: 15000 })),
+    snapshot: optional(json({ maxLength: 100000 })),
   },
   execute(ctx, step) {
     const controller = resolvePlayer(ctx, step.for ?? 'you')

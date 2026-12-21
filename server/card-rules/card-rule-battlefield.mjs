@@ -1,6 +1,7 @@
 import { cardHasRule } from './surfaces.mjs'
 import { isPermanentActiveFaceUp } from '../faces/face-down-identity.mjs'
 import { hasLostAllAbilities } from '../rules-characteristics.mjs'
+import { scalingBonusContinuousEffects } from '../rules-characteristics/shared.mjs'
 import { getCounterAmount } from '../rules-state/rules-counters.mjs'
 
 export function hasTappedAbilitySuppressor(card, seats) {
@@ -48,6 +49,7 @@ export function collectBattlefieldContinuousEffects(
     const definition = getCardRuleDefinition(card)
     const effects = [
       ...(Array.isArray(definition?.continuousEffects) ? definition.continuousEffects.map((effect) => structuredClone(effect)) : []),
+      ...scalingBonusContinuousEffects(card, definition),
       ...(cardHasRule(card, 'addsChosenCreatureTypeToCreatureCardsInGraveyard')
         && typeof card.chosenCreatureType === 'string'
         ? [{

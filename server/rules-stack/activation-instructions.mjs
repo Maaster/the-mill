@@ -84,8 +84,12 @@ function buildActivatedAbilityStackRequest({
     // KA6: an exhaust ability ("whenever you activate an exhaust ability").
     ...(ability.restrictions.exhaust === true ? { exhaustAbility: true } : {}),
     ...(ability.target.multiple === true
-      && ['graveyardCard', 'handCard'].includes(ability.target.kind)
+      && typeof ability.target.kind === 'string'
       ? { targetKind: ability.target.kind }
+      : {}),
+    ...(ability.target.multiple === true
+      && Number.isSafeInteger(ability.target.max)
+      ? { maxTargets: ability.target.max }
       : {}),
     ...(ability.target.multiple === true ? { multipleTargets: true } : {}),
     label: `${card.name}'s ${
