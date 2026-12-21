@@ -613,7 +613,8 @@ export function chooseActionV1(seats, turnState, seatId, candidates, options = {
     a.kind === 'cast-spell'
     || a.kind === 'activate-land-ability'
     || a.kind === 'activate-keyword-ability'
-    || a.kind === 'cycle-card')
+    || a.kind === 'cycle-card'
+    || a.kind === 'roll-planar-die')
 
   if (proactive.length > 0) {
     const scored = proactive

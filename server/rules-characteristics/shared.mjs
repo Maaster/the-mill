@@ -112,6 +112,7 @@ export const NUMERIC_KEYWORDS = new Set([
   'Firebending',
   'Dredge',
   'Hideaway',
+  'Crew',
   'Station',
   'Saddle',
   'Awaken',

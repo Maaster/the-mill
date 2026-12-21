@@ -1,0 +1,288 @@
+// Tier E: Mid-Game Persistence, `table-state` Save/Load & Reconnect Round-Trip Fuzzing.
+// Drives complex 2-player & 4-player boardstates into live mid-turn, mid-combat, and mid-stack /
+// mid-choice states, serializes them through `serializeSeatsForSave` + JSON round-trip, restores
+// into fresh `createDefaultSeat` objects via `hydrateSavedSeats` + `hydrateSavedTurnState`,
+// verifies exact derived-characteristic & pending-interaction parity, and finishes playing out the turn!
+
+import assert from 'node:assert/strict'
+import { createRng } from '../../server/ai/rng.mjs'
+import { getBattlefieldTriggeredAbilities, refreshBattlefieldRuleEffects } from '../../server/card-rules.mjs'
+import { advanceCombatStep, declareAttacker, declareBlocker } from '../../server/combat-rules.mjs'
+import { deriveCardCharacteristics } from '../../server/rules-characteristics.mjs'
+import { beginInspection } from '../../server/rules-library/library-inspection.mjs'
+import { resolveInspection } from '../../server/table/library-actions.mjs'
+import { hydrateSavedSeats, serializeSeatsForSave } from '../../server/table/seat-persistence.mjs'
+import { createDefaultSeat } from '../../server/table/seat-session.mjs'
+import { hydrateSavedTurnState } from '../../server/table/turn-state-persistence.mjs'
+import { assertBoardInvariants, createMassBoardstate } from './harness.mjs'
+import { generateChaosSpec, runChaosSeed, settlePendingWithRng } from './tier-c-fuzzer.mjs'
+
+function roundTripPersistence(seats, turnState) {
+  const savedPayload = JSON.parse(
+    JSON.stringify({
+      seats: serializeSeatsForSave(seats),
+      turnState,
+    }),
+  )
+  const defaultSeats = Array.from({ length: Math.max(4, seats.length) }, (_, idx) => createDefaultSeat(idx + 1))
+    .slice(0, seats.length)
+  const loadedSeats = hydrateSavedSeats(savedPayload.seats, defaultSeats)
+  const loadedTurnState = hydrateSavedTurnState(savedPayload.turnState, loadedSeats)
+  refreshBattlefieldRuleEffects(loadedSeats, loadedTurnState)
+  return { loadedSeats, loadedTurnState }
+}
+
+function captureDerivedBoardDigest(seats, turnState) {
+  refreshBattlefieldRuleEffects(seats, turnState)
+  return seats.map((s) => ({
+    id: s.id,
+    lifeTotal: s.lifeTotal,
+    poisonCounters: s.poisonCounters ?? 0,
+    energyCounters: s.energyCounters ?? 0,
+    radCounters: s.radCounters ?? 0,
+    speed: s.speed ?? 0,
+    handIds: (s.handCards ?? []).map((c) => c.id),
+    gyIds: (s.graveyardCards ?? []).map((c) => c.id),
+    exileIds: (s.exileCards ?? []).map((c) => c.id),
+    deckCount: (s.mainDeck ?? []).length,
+    pendingInspection: s.pendingInspection ?? null,
+    pendingInspectionTargetCardId: s.pendingInspectionTargetCardId ?? null,
+    bf: (s.battlefieldCards ?? []).map((c) => {
+      const d = deriveCardCharacteristics(c, turnState.continuousEffects ?? [], seats, turnState)
+      return {
+        id: c.id,
+        name: d.name,
+        rotation: c.rotation ?? 0,
+        power: d.power,
+        toughness: d.toughness,
+        typeLine: d.typeLine,
+        plusOneCounters: c.plusOneCounters ?? 0,
+        keywords: [...(d.keywords ?? [])].sort(),
+        colors: [...(d.colors ?? [])].sort(),
+      }
+    }),
+  }))
+}
+
+export function buildTierETasks(
+  catalog,
+  {
+    persistenceCases = 150,
+    seedOffset = 3751,
+    priorTierCVisited = null,
+    setFilterNames = null,
+  } = {},
+) {
+  const visitedSet = Array.isArray(priorTierCVisited) ? new Set(priorTierCVisited) : priorTierCVisited
+  const tasks = []
+  const perSuite = Math.max(1, Math.floor(persistenceCases / 3))
+
+  // ============================================================================
+  // E1: Mid-Turn Continuous-Effect Layers, Counters & Tokens Save/Load Round-Trip
+  // ============================================================================
+  for (let i = 0; i < perSuite; i += 1) {
+    const seed = seedOffset + i
+    const numPlayers = seed % 2 === 0 ? 4 : 2
+    const title = `Mid-Turn Persistence Save/Load Round-Trip (${numPlayers}P, seed=${seed})`
+    tasks.push({
+      id: `E1:seed-${seed}`,
+      tier: 'E',
+      suite: 'E1-Persistence-MidTurn-Layers-And-Counters',
+      title,
+      reproSeed: seed,
+      run: () => {
+        const spec = generateChaosSpec(catalog, seed, { priorTierCVisited: visitedSet, setFilterNames })
+        let savedMidGame = null
+        const visited = runChaosSeed(catalog, seed, 24, {
+          specOverride: spec,
+          onStep: (stepIdx, game) => {
+            if (stepIdx === 8 && !savedMidGame && !game.state.gameOver && game.state.stack.length === 0 && !game.state.pendingKeywordChoice) {
+              const beforeDigest = captureDerivedBoardDigest(game.seats, game.state)
+              const { loadedSeats, loadedTurnState } = roundTripPersistence(game.seats, game.state)
+              const afterDigest = captureDerivedBoardDigest(loadedSeats, loadedTurnState)
+              assert.deepEqual(afterDigest, beforeDigest, `${title}: post-load derived board digest diverged from pre-save board`)
+              // Swap live runtime to the restored state and continue playing the remaining steps!
+              game.seats.splice(0, game.seats.length, ...loadedSeats)
+              for (const k of Object.keys(game.state)) delete game.state[k]
+              Object.assign(game.state, loadedTurnState)
+              savedMidGame = true
+            }
+          },
+        })
+        if (!savedMidGame) {
+          // Fallback round-trip on initial board if game ended or stayed mid-stack at step 8
+          const g2 = createMassBoardstate(catalog.cardMap, spec)
+          g2.sba()
+          settlePendingWithRng(g2, createRng(seed))
+          const beforeDigest = captureDerivedBoardDigest(g2.seats, g2.state)
+          const { loadedSeats, loadedTurnState } = roundTripPersistence(g2.seats, g2.state)
+          const afterDigest = captureDerivedBoardDigest(loadedSeats, loadedTurnState)
+          assert.deepEqual(afterDigest, beforeDigest, `${title}: initial post-load digest diverged`)
+        }
+        return visited
+      },
+    })
+  }
+
+  // ============================================================================
+  // E2: Mid-Combat (`declareAttackers` / `declareBlockers`) Save/Load Round-Trip
+  // ============================================================================
+  for (let i = 0; i < perSuite; i += 1) {
+    const seed = seedOffset + perSuite + i
+    const numPlayers = seed % 2 === 0 ? 4 : 2
+    const title = `Mid-Combat Attackers/Blockers Persistence Round-Trip (${numPlayers}P, seed=${seed})`
+    tasks.push({
+      id: `E2:seed-${seed}`,
+      tier: 'E',
+      suite: 'E2-Persistence-MidCombat-Attackers-And-Blockers',
+      title,
+      reproSeed: seed,
+      run: () => {
+        const spec = generateChaosSpec(catalog, seed, { priorTierCVisited: visitedSet, setFilterNames })
+        const game = createMassBoardstate(catalog.cardMap, spec)
+        const rng = createRng(seed ^ 0x517cc1b7)
+        game.sba()
+        settlePendingWithRng(game, rng)
+
+        // Advance into declareAttackers and declare eligible attackers
+        game.state.step = 'declareAttackers'
+        game.state.activeSeatId = 1
+        game.state.prioritySeatId = 1
+        game.state.attackers = []
+        game.state.blockers = []
+        const defenders = game.seats.filter((s) => s.id !== 1 && !s.isEliminated)
+        for (const c of game.seat(1).battlefieldCards) {
+          if (defenders.length > 0) {
+            declareAttacker(game.seats, game.state, 1, c.id, rng.pick(defenders).id)
+          }
+        }
+        if ((game.state.attackers?.length ?? 0) > 0 && i % 2 === 1) {
+          game.state.step = 'declareBlockers'
+          for (const atk of game.state.attackers) {
+            const defSeat = game.seat(atk.defenderSeatId)
+            for (const blk of defSeat?.battlefieldCards ?? []) {
+              if (rng.next() < 0.5) declareBlocker(game.seats, game.state, defSeat.id, blk.id, atk.cardId)
+            }
+          }
+        }
+
+        const expectedAttackers = (game.state.attackers ?? []).map((a) => ({ cardId: a.cardId, defenderSeatId: a.defenderSeatId }))
+        const expectedBlockers = (game.state.blockers ?? []).map((b) => ({ cardId: b.cardId, attackerId: b.attackerId }))
+        const expectedStep = game.state.step
+
+        const { loadedSeats, loadedTurnState } = roundTripPersistence(game.seats, game.state)
+        assert.equal(loadedTurnState.step, expectedStep)
+        assert.deepEqual(
+          (loadedTurnState.attackers ?? []).map((a) => ({ cardId: a.cardId, defenderSeatId: a.defenderSeatId })),
+          expectedAttackers,
+          `${title}: attackers lost across save/load`,
+        )
+        assert.deepEqual(
+          (loadedTurnState.blockers ?? []).map((b) => ({ cardId: b.cardId, attackerId: b.attackerId })),
+          expectedBlockers,
+          `${title}: blockers lost across save/load`,
+        )
+
+        game.seats.splice(0, game.seats.length, ...loadedSeats)
+        for (const k of Object.keys(game.state)) delete game.state[k]
+        Object.assign(game.state, loadedTurnState)
+        assertBoardInvariants(game, `${title}:post-load`)
+
+        // Verify step advancement still works cleanly on restored combat state
+        const adv = advanceCombatStep(game.seats, structuredClone(game.state), getBattlefieldTriggeredAbilities)
+        assert.equal(typeof adv.ok, 'boolean')
+        return spec.seats.flatMap((s) => [...(s.battlefield ?? []), ...(s.hand ?? [])].map((c) => c.name ?? c))
+      },
+    })
+  }
+
+  // ============================================================================
+  // E3: Mid-Stack & Mid-Inspection (`Explore` / `Scry` / `Surveil` / Stack Item) Save/Load Round-Trip
+  // ============================================================================
+  const remaining = Math.max(1, persistenceCases - perSuite * 2)
+  for (let i = 0; i < remaining; i += 1) {
+    const seed = seedOffset + perSuite * 2 + i
+    const modes = ['explore', 'scry', 'surveil', 'reorder', 'chooseToHand']
+    const mode = modes[i % modes.length]
+    const title = `Mid-Stack & Pending-${mode} Persistence Round-Trip (seed=${seed})`
+    tasks.push({
+      id: `E3:seed-${seed}`,
+      tier: 'E',
+      suite: 'E3-Persistence-MidStack-And-Decisions',
+      title,
+      reproSeed: seed,
+      run: () => {
+        const spec = {
+          seats: [
+            {
+              id: 1,
+              life: 25,
+              battlefield: [
+                { name: 'Grizzly Bears', id: 'exploring-bear' },
+                { name: 'Glorious Anthem', id: 'anthem' },
+              ],
+              hand: [{ name: 'Lightning Bolt', id: 'bolt' }],
+              library: [
+                { name: 'Lightning Bolt', id: 'top-nonland-1' },
+                { name: 'Giant Growth', id: 'top-nonland-2' },
+              ],
+            },
+            {
+              id: 2,
+              life: 25,
+              battlefield: [{ name: 'Hill Giant', id: 'giant' }],
+            },
+          ],
+          turnState: { turnNumber: 3, step: 'precombatMain', activeSeatId: 1, prioritySeatId: 1 },
+        }
+        const game = createMassBoardstate(catalog.cardMap, spec)
+        // Put Lightning Bolt on the stack AND open a pending library inspection (`explore`, `scry`, etc.)!
+        assert.equal(game.castFromHand(1, 'bolt', { targetSeatId: 2 }).ok, true)
+        assert.equal(game.state.stack.length, 1)
+
+        const insp = mode === 'explore'
+          ? beginInspection(game.seat(1), 'explore', 1, 'exploring-bear')
+          : beginInspection(game.seat(1), mode, 2)
+        assert.equal(insp.ok, true, insp.error)
+        assert.equal(game.seat(1).pendingInspection, mode)
+        game.state.pendingInspectionSeatId = 1
+        game.state.prioritySeatId = null
+
+        const { loadedSeats, loadedTurnState } = roundTripPersistence(game.seats, game.state)
+        assert.equal(loadedSeats[0].pendingInspection, mode, `${title}: pendingInspection mode dropped on load`)
+        if (mode === 'explore') {
+          assert.equal(loadedSeats[0].pendingInspectionTargetCardId, 'exploring-bear', `${title}: explore targetCardId dropped on load`)
+        }
+        assert.equal(loadedTurnState.stack.length, 1, `${title}: stack object dropped on load`)
+
+        // Finish resolving the restored inspection AND stack object!
+        const count = loadedSeats[0].pendingInspectionCount ?? 1
+        const placements = mode === 'chooseToHand'
+          ? Array.from({ length: count }, (_, idx) => (idx === 0 ? 'hand' : 'bottom'))
+          : mode === 'explore'
+            ? ['graveyard']
+            : Array(count).fill('top')
+        const choiceOrder = Array.from({ length: count }, (_, idx) => idx)
+        const resInsp = resolveInspection(loadedSeats[0], placements, choiceOrder)
+        assert.equal(resInsp.ok, true, `${title}: restored inspection resolution failed: ${resInsp.error}`)
+        if (mode === 'explore') {
+          // Exploring a nonland into graveyard must put a +1/+1 counter on exploring-bear (2/2 + +1/+1 + Anthem = 4/4)!
+          const bear = loadedSeats[0].battlefieldCards.find((c) => c.id === 'exploring-bear')
+          assert.equal(bear?.plusOneCounters, 1, `${title}: explore counter not applied after save/load`)
+        }
+
+        delete loadedTurnState.pendingInspectionSeatId
+        loadedTurnState.prioritySeatId = 1
+        game.seats.splice(0, game.seats.length, ...loadedSeats)
+        for (const k of Object.keys(game.state)) delete game.state[k]
+        Object.assign(game.state, loadedTurnState)
+        game.resolve()
+        assert.equal(game.seat(2).lifeTotal, 22)
+        assertBoardInvariants(game, `${title}:completed`)
+        return ['Grizzly Bears', 'Glorious Anthem', 'Lightning Bolt', 'Giant Growth', 'Hill Giant']
+      },
+    })
+  }
+
+  return tasks
+}

@@ -120,6 +120,7 @@ export async function runHeadlessGame({
   maxActionsPerTurn = 120,
   maxTotalActions = 1500,
   stepTimeoutMs = 5000,
+  planechase = false,
   artifactsDir = null,
   verbose = false,
 }) {
@@ -216,6 +217,12 @@ export async function runHeadlessGame({
         sideboard: client.deck.sideboard ?? [],
       }, stepTimeoutMs)
       if (!imp?.ok) return makeFailure('import-deck-failed', `Seat ${client.seatId} (${client.deck.deckName}): ${imp?.error}`)
+    }
+
+    // Optional Planechase casual variant mode before start-game
+    if (planechase === true) {
+      const pcRes = await emitAck(clients[0].socket, 'toggle-planechase', { enabled: true, sharedDeck: true }, stepTimeoutMs)
+      if (!pcRes?.ok) return makeFailure('toggle-planechase-failed', pcRes?.error ?? 'Unable to enable Planechase')
     }
 
     // Start rules-enabled game
@@ -486,6 +493,7 @@ export async function runHeadlessBatch({
   maxActionsPerTurn = 120,
   maxTotalActions = 1500,
   stepTimeoutMs = 5000,
+  planechase = false,
   artifactsDir = null,
   cardCatalog = null,
   cardDatabasePath = resolve('data/cards.sqlite'),

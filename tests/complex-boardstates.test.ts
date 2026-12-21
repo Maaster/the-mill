@@ -4,8 +4,12 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import { getBattlefieldTriggeredAbilities } from '../server/card-rules.mjs'
 import { declareAttacker, declareBlocker, passPriority } from '../server/combat-rules.mjs'
+import { isValidKeywordValues } from '../server/rules-characteristics.mjs'
 import { activateKeywordAbility, resolvePendingKeywordChoice } from '../server/rules-engine.mjs'
-import { getActingSeatForSocket } from '../server/table/seat-session.mjs'
+import { beginInspection, resolveInspection } from '../server/rules-library/library-inspection.mjs'
+import { hydrateSavedSeats, serializeSeatsForSave } from '../server/table/seat-persistence.mjs'
+import { createDefaultSeat, getActingSeatForSocket } from '../server/table/seat-session.mjs'
+import { hydrateSavedTurnState } from '../server/table/turn-state-persistence.mjs'
 import { serializeSeatsUncached } from '../server/table-view.mjs'
 import { createBoardstate } from './support/boardstate-builder'
 import { loadCommanderCardMap } from './support/game-fixtures'
@@ -1363,5 +1367,66 @@ describe('Complex boardstate interactions (#3)', () => {
     game.pass(1)
     game.pass(2)
     expect(game.state.step).toBe('declareBlockers')
+  })
+
+  it('18. Wave 6 persistence round-trip: mid-stack spell + pending Explore inspection preserves mode & targetCardId across save/load', () => {
+    const game = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          life: 25,
+          battlefield: [
+            { name: 'Grizzly Bears', id: 'exploring-bear' },
+            { name: 'Glorious Anthem', id: 'anthem' },
+          ],
+          hand: [{ name: 'Lightning Bolt', id: 'bolt' }],
+          library: [{ name: 'Giant Growth', id: 'top-nonland' }],
+        },
+        {
+          id: 2,
+          life: 25,
+          battlefield: [{ name: 'Hill Giant', id: 'giant' }],
+        },
+      ],
+      turnState: {
+        turnNumber: 3,
+        step: 'precombatMain',
+        activeSeatId: 1,
+        prioritySeatId: 1,
+      },
+    })
+
+    expect(game.castFromHand(1, 'bolt', { targetSeatId: 2 }).ok).toBe(true)
+    expect(game.state.stack).toHaveLength(1)
+
+    const insp = beginInspection(game.seat(1), 'explore', 1, 'exploring-bear')
+    expect(insp.ok).toBe(true)
+    game.state.pendingInspectionSeatId = 1
+    game.state.prioritySeatId = null
+
+    const savedPayload = JSON.parse(JSON.stringify({
+      seats: serializeSeatsForSave(game.seats),
+      turnState: game.state,
+    }))
+    const defaultSeats = Array.from({ length: game.seats.length }, (_, idx) => createDefaultSeat(idx + 1))
+    const loadedSeats = hydrateSavedSeats(savedPayload.seats, defaultSeats)
+    const loadedTurnState = hydrateSavedTurnState(savedPayload.turnState, loadedSeats)
+
+    expect(loadedSeats[0].pendingInspection).toBe('explore')
+    expect(loadedSeats[0].pendingInspectionTargetCardId).toBe('exploring-bear')
+    expect(loadedTurnState.stack).toHaveLength(1)
+    expect(isValidKeywordValues({ Crew: 4 })).toBe(true)
+
+    const resInsp = resolveInspection(loadedSeats[0], ['graveyard'], [0])
+    expect(resInsp.ok).toBe(true)
+    expect(loadedSeats[0].battlefieldCards.find((c: any) => c.id === 'exploring-bear')?.plusOneCounters).toBe(1)
+
+    delete loadedTurnState.pendingInspectionSeatId
+    loadedTurnState.prioritySeatId = 1
+    game.seats.splice(0, game.seats.length, ...loadedSeats)
+    for (const k of Object.keys(game.state)) delete (game.state as any)[k]
+    Object.assign(game.state, loadedTurnState)
+    game.resolve()
+    expect(game.seat(2).lifeTotal).toBe(22)
   })
 })

@@ -5,7 +5,13 @@
 
 import assert from 'node:assert/strict'
 import { createRng } from '../../server/ai/rng.mjs'
-import { getBattlefieldTriggeredAbilities, getCardActivatedAbilities, getCardSpell, getCardSpellDefinition } from '../../server/card-rules.mjs'
+import {
+  getBattlefieldTriggeredAbilities,
+  getCardActivatedAbilities,
+  getCardAdventureSpellDefinition,
+  getCardSpell,
+  getCardSpellDefinition,
+} from '../../server/card-rules.mjs'
 import { advanceCombatStep, declareAttacker, declareBlocker, passPriority, resolveCombatDamage } from '../../server/combat-rules.mjs'
 import { castSpell, resolveMadness, resolvePendingKeywordChoice, resolveWardPayment } from '../../server/rules-engine.mjs'
 import { resolveCascade, resolveDiscover } from '../../server/rules-library/cascade-discover.mjs'
@@ -36,7 +42,6 @@ function isSafeFuzzHandCard(card) {
   const tl = String(card.type_line ?? '').split('//')[0]
   if (!/\b(Creature|Instant|Sorcery|Enchantment|Artifact|Planeswalker)\b/i.test(tl)) return false
   if (/\b(Contraption|Attraction|Plane|Phenomenon|Scheme|Conspiracy|Vanguard)\b/i.test(tl)) return false
-  if (/\{X\}/i.test(card.mana_cost ?? '')) return false
   if (/\bsubgame\b/i.test(card.oracle_text ?? '')) return false
   return true
 }
@@ -86,9 +91,13 @@ function getComplexFuzzPools(catalog, priorTierCVisited = null, setFilterNames =
   return cachedPools
 }
 
-function buildFuzzerCastChoices(card, targets = {}) {
+function buildFuzzerCastChoices(card, targets = {}, rng = null) {
   const normalized = getCardSpell(card)
+  const spellDef = getCardSpellDefinition(card)
   const choices = {}
+  if (spellDef?.cost?.x === true) {
+    choices.xValue = rng ? 1 + Math.floor(rng.next() * 4) : 2
+  }
   const hybrid = normalized?.cost?.hybridMana
   if (Array.isArray(hybrid) && hybrid.length > 0) {
     choices.hybridManaPayments = hybrid.map((sym) => sym?.options?.[0] ?? 'white')
@@ -403,7 +412,7 @@ function tryRandomCast(game, seatId, rng) {
       spellDef,
       targets,
       getBattlefieldTriggeredAbilities,
-      buildFuzzerCastChoices(card, targets),
+      buildFuzzerCastChoices(card, targets, rng),
     )
     if (res?.ok) {
       if (res.events?.length) game.trigger(res.events)
@@ -490,7 +499,7 @@ function tryRandomGraveyardAction(game, seatId, rng) {
   if (!spellDef) return false
   for (const targets of targetAttempts) {
     game.state.prioritySeatId = seatId
-    const extraChoices = buildFuzzerCastChoices(card, targets) ?? {}
+    const extraChoices = buildFuzzerCastChoices(card, targets, rng) ?? {}
     const res = castSpell(
       game.seats,
       game.state,
@@ -506,6 +515,82 @@ function tryRandomGraveyardAction(game, seatId, rng) {
       return true
     }
   }
+  return false
+}
+
+function tryRandomMultiZoneOrAdventureAction(game, seatId, rng) {
+  const s = game.seat(seatId)
+  if (!s) return false
+  const allBf = game.seats.flatMap((st) => st.battlefieldCards)
+  const oppSeats = game.seats.filter((st) => st.id !== seatId && !st.isEliminated)
+  const targetAttempts = [
+    {},
+    ...(allBf.length > 0 ? [{ targetCardId: rng.pick(allBf).id }] : []),
+    ...(oppSeats.length > 0 ? [{ targetSeatId: rng.pick(oppSeats).id }] : []),
+  ]
+
+  // 1. Try casting an exiled card (Adventure creature half, Plotted, Foretold, or Impulse exile)
+  if ((s.exileCards?.length ?? 0) > 0) {
+    const exCard = rng.pick(s.exileCards)
+    const exDef = getCardSpellDefinition(exCard)
+    if (exDef) {
+      const sz = exCard.isForetoldFaceDown === true ? 'foretell' : 'landImpulse'
+      for (const targets of targetAttempts) {
+        game.state.prioritySeatId = seatId
+        const extra = buildFuzzerCastChoices(exCard, targets, rng) ?? {}
+        const res = castSpell(
+          game.seats,
+          game.state,
+          seatId,
+          exCard.id,
+          exDef,
+          targets,
+          getBattlefieldTriggeredAbilities,
+          { ...extra, sourceZone: sz },
+        )
+        if (res?.ok) {
+          if (res.events?.length) game.trigger(res.events)
+          return true
+        }
+      }
+    }
+  }
+
+  // 2. Try Foretell, Plot, or Adventure face cast from hand
+  if ((s.handCards?.length ?? 0) > 0) {
+    const hCard = rng.pick(s.handCards)
+    for (const kw of ['plot', 'foretell']) {
+      if ((hCard.keywords ?? []).some((k) => String(k).toLowerCase() === kw)) {
+        game.state.prioritySeatId = seatId
+        const kwRes = game.activateKeyword(seatId, hCard.id, kw)
+        if (kwRes?.ok) {
+          if (kwRes.events?.length) game.trigger(kwRes.events)
+          return true
+        }
+      }
+    }
+    const advDef = getCardAdventureSpellDefinition(hCard, 1)
+    if (advDef) {
+      for (const targets of targetAttempts) {
+        game.state.prioritySeatId = seatId
+        const res = castSpell(
+          game.seats,
+          game.state,
+          seatId,
+          hCard.id,
+          advDef,
+          targets,
+          getBattlefieldTriggeredAbilities,
+          { adventureFaceIndex: 1 },
+        )
+        if (res?.ok) {
+          if (res.events?.length) game.trigger(res.events)
+          return true
+        }
+      }
+    }
+  }
+
   return false
 }
 
@@ -632,6 +717,14 @@ export function runChaosSeed(catalog, seed, maxActions = 80, options = {}) {
           game.sba()
           settlePendingWithRng(game, rng)
           assertBoardInvariants(game, `seed-${seed}:gy-${stepIdx}`)
+          continue
+        }
+      } else if (roll < 0.96) {
+        game.refillMana()
+        if (tryRandomMultiZoneOrAdventureAction(game, activeId, rng)) {
+          game.sba()
+          settlePendingWithRng(game, rng)
+          assertBoardInvariants(game, `seed-${seed}:multizone-${stepIdx}`)
           continue
         }
       }

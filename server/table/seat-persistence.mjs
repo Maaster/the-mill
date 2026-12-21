@@ -179,9 +179,24 @@ export function hydrateSavedSeats(savedSeats, defaultSeats) {
     const handCards = Array.isArray(savedSeat.handCards)
       ? savedSeat.handCards.map((card) => sanitizePersistedCard(card))
       : defaultSeat.handCards
-    const pendingInspection = ['scry', 'surveil', 'reorder', 'aladdinsLamp', 'chooseToHand'].includes(savedSeat.pendingInspection)
+    const pendingInspection = [
+      'scry',
+      'surveil',
+      'explore',
+      'reorder',
+      'fertileThicket',
+      'planarAtlas',
+      'aladdinsLamp',
+      'chooseToHand',
+    ].includes(savedSeat.pendingInspection)
       ? savedSeat.pendingInspection
       : null
+    const pendingInspectionTargetCardId = pendingInspection === 'explore'
+      && typeof savedSeat.pendingInspectionTargetCardId === 'string'
+      && savedSeat.pendingInspectionTargetCardId.length > 0
+      && savedSeat.pendingInspectionTargetCardId.length <= 64
+      ? savedSeat.pendingInspectionTargetCardId
+      : undefined
     const pendingInspectionCount = Number.isInteger(savedSeat.pendingInspectionCount) && savedSeat.pendingInspectionCount > 0
       ? savedSeat.pendingInspectionCount
       : pendingInspection ? 1 : 0
@@ -421,6 +436,7 @@ export function hydrateSavedSeats(savedSeats, defaultSeats) {
       ),
       pendingInspection,
       pendingInspectionCount,
+      ...(pendingInspectionTargetCardId ? { pendingInspectionTargetCardId } : {}),
       ...(Number.isSafeInteger(savedSeat.planetariumLookAtTopCardTurnNumber)
         ? { planetariumLookAtTopCardTurnNumber: savedSeat.planetariumLookAtTopCardTurnNumber } : {}),
       ...(sanitizeTopCardCastPermission(savedSeat.planetariumTopCardPermission)
@@ -527,6 +543,9 @@ export function serializeSeatsForSave(seats) {
     })),
     pendingInspection: seat.pendingInspection,
     pendingInspectionCount: seat.pendingInspectionCount ?? 0,
+    ...(typeof seat.pendingInspectionTargetCardId === 'string' && seat.pendingInspectionTargetCardId
+      ? { pendingInspectionTargetCardId: seat.pendingInspectionTargetCardId }
+      : {}),
     ...(Number.isSafeInteger(seat.planetariumLookAtTopCardTurnNumber)
       ? { planetariumLookAtTopCardTurnNumber: seat.planetariumLookAtTopCardTurnNumber } : {}),
     ...(sanitizeTopCardCastPermission(seat.planetariumTopCardPermission)

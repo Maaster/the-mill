@@ -8,6 +8,7 @@ import { buildTierATasks } from './tier-a-matrices.mjs'
 import { buildTierBTasks } from './tier-b-cohorts.mjs'
 import { buildTierCTasks } from './tier-c-fuzzer.mjs'
 import { buildTierDTasks, closeWorkerTableServer } from './tier-d-ai-selfplay.mjs'
+import { buildTierETasks } from './tier-e-persistence.mjs'
 
 function extractSpecFullNames(spec, fullSet) {
   const names = []
@@ -41,6 +42,7 @@ async function runShard() {
     aiGames = 70,
     aiMaxTurns = 14,
     aiMaxActions = 450,
+    persistenceCases = 150,
     priorTierCVisited = [],
     priorTierDVisited = [],
   } = workerData
@@ -65,6 +67,16 @@ async function runShard() {
       }),
     )
   }
+  if (tiers.includes('E') && persistenceCases > 0) {
+    allTasks.push(
+      ...buildTierETasks(catalog, {
+        persistenceCases,
+        seedOffset,
+        priorTierCVisited,
+        setFilterNames,
+      }),
+    )
+  }
 
   const myTasks = allTasks.filter((_, idx) => idx % totalWorkers === workerIndex)
   parentPort.postMessage({
@@ -77,7 +89,7 @@ async function runShard() {
     loadMs: Math.round(performance.now() - t0),
   })
 
-  const pendingCoverage = { A: new Set(), B: new Set(), C: new Set(), D: new Set() }
+  const pendingCoverage = { A: new Set(), B: new Set(), C: new Set(), D: new Set(), E: new Set() }
   let sinceFlush = 0
   const flushCoverage = () => {
     if (
@@ -85,6 +97,7 @@ async function runShard() {
       && pendingCoverage.B.size === 0
       && pendingCoverage.C.size === 0
       && pendingCoverage.D.size === 0
+      && pendingCoverage.E.size === 0
     ) {
       return
     }
@@ -95,11 +108,13 @@ async function runShard() {
       B: [...pendingCoverage.B],
       C: [...pendingCoverage.C],
       D: [...pendingCoverage.D],
+      E: [...pendingCoverage.E],
     })
     pendingCoverage.A.clear()
     pendingCoverage.B.clear()
     pendingCoverage.C.clear()
     pendingCoverage.D.clear()
+    pendingCoverage.E.clear()
     sinceFlush = 0
   }
 

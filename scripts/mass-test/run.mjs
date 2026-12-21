@@ -18,15 +18,16 @@ function parseArgs(argv) {
   const defaultWorkers = detectedCpus >= 4 ? detectedCpus - 1 : detectedCpus
   const opts = {
     workers: defaultWorkers,
-    tiers: ['A', 'B', 'C', 'D'],
+    tiers: ['A', 'B', 'C', 'D', 'E'],
     tierBWave: 'all',
     setCodes: [],
     fuzzSeeds: 2500,
     fuzzActions: 50,
-    seedOffset: 1251,
-    aiGames: 70,
+    seedOffset: 3751,
+    aiGames: 75,
     aiMaxTurns: 14,
     aiMaxActions: 450,
+    persistenceCases: 150,
     taskTimeoutMs: 90_000,
     maxFailuresPerSuite: 30,
     resetLedger: false,
@@ -40,10 +41,10 @@ function parseArgs(argv) {
       const v = next()
       opts.workers = v === 'auto' ? defaultWorkers : Math.max(1, Number(v) || defaultWorkers)
     } else if (arg === '--tiers' || arg === '-t') {
-      opts.tiers = String(next() ?? 'A,B,C,D')
+      opts.tiers = String(next() ?? 'A,B,C,D,E')
         .split(',')
         .map((s) => s.trim().toUpperCase())
-        .filter((s) => ['A', 'B', 'C', 'D'].includes(s))
+        .filter((s) => ['A', 'B', 'C', 'D', 'E'].includes(s))
     } else if (arg === '--tier-b-wave') {
       const w = String(next() ?? 'all').trim().toLowerCase()
       opts.tierBWave = ['all', '1-2', '3'].includes(w) ? w : 'all'
@@ -65,6 +66,9 @@ function parseArgs(argv) {
       opts.aiMaxTurns = Math.max(3, Number(next()) || 14)
     } else if (arg === '--ai-max-actions') {
       opts.aiMaxActions = Math.max(40, Number(next()) || 450)
+    } else if (arg === '--persistence-cases') {
+      const n = Number(next())
+      opts.persistenceCases = Number.isFinite(n) && n >= 0 ? Math.floor(n) : 150
     } else if (arg === '--task-timeout-ms') {
       opts.taskTimeoutMs = Math.max(3_000, Number(next()) || 90_000)
     } else if (arg === '--reset-ledger') {
@@ -87,12 +91,13 @@ function loadCoverageLedger(ledgerPath, resetLedger = false) {
         B: new Set(Array.isArray(raw.tierB) ? raw.tierB : []),
         C: new Set(Array.isArray(raw.tierC) ? raw.tierC : []),
         D: new Set(Array.isArray(raw.tierD) ? raw.tierD : []),
+        E: new Set(Array.isArray(raw.tierE) ? raw.tierE : []),
       }
     } catch {
       // Ignore corrupt ledger and start fresh
     }
   }
-  return { runsCompleted: 0, seedRangesTested: [], A: new Set(), B: new Set(), C: new Set(), D: new Set() }
+  return { runsCompleted: 0, seedRangesTested: [], A: new Set(), B: new Set(), C: new Set(), D: new Set(), E: new Set() }
 }
 
 function collectCardNamesFromSpec(spec) {
@@ -198,7 +203,7 @@ function buildMarkdownReport(summary) {
     `- **Total Boardstates / Cases Tested:** ${summary.totalCases.toLocaleString('en-US')} / ${summary.totalPlanned.toLocaleString('en-US')}`,
     `- **Passed:** ${summary.passed.toLocaleString('en-US')} | **Failed:** ${summary.failed.toLocaleString('en-US')}`,
     `- **Wall Time:** ${(summary.wallTimeMs / 1000).toFixed(2)}s (${summary.casesPerSecond.toFixed(1)} cases/sec across ${summary.workers} worker threads)`,
-    `- **Tiers Run:** ${summary.tiers.join(', ')}${summary.tiers.includes('B') ? ` (Tier B Wave: ${summary.tierBWave})` : ''}${summary.setCodes?.length ? ` (Sets: ${summary.setCodes.map((s) => s.toUpperCase()).join(', ')})` : ''}${summary.tiers.includes('C') ? ` (Fuzz Seeds: ${summary.seedOffset}..${summary.seedOffset + summary.fuzzSeeds - 1})` : ''}${summary.tiers.includes('D') ? ` (Socket.IO AI Games: ${summary.aiGames})` : ''}`,
+    `- **Tiers Run:** ${summary.tiers.join(', ')}${summary.tiers.includes('B') ? ` (Tier B Wave: ${summary.tierBWave})` : ''}${summary.setCodes?.length ? ` (Sets: ${summary.setCodes.map((s) => s.toUpperCase()).join(', ')})` : ''}${summary.tiers.includes('C') ? ` (Fuzz Seeds: ${summary.seedOffset}..${summary.seedOffset + summary.fuzzSeeds - 1})` : ''}${summary.tiers.includes('D') ? ` (Socket.IO AI Games: ${summary.aiGames})` : ''}${summary.tiers.includes('E') ? ` (Persistence Cases: ${summary.persistenceCases})` : ''}`,
   ]
 
   if (cov && cov.totalFullCatalogCards > 0) {
@@ -210,10 +215,11 @@ function buildMarkdownReport(summary) {
       '| Scope | This Run | Cumulative Ledger (`coverage-ledger.json`) |',
       '| :--- | ---: | ---: |',
       `| **All Tiers (Union)** | **${cov.thisRun.all.toLocaleString('en-US')} / ${tot.toLocaleString('en-US')} (${pct(cov.thisRun.all, tot)})** | **${cov.cumulative.all.toLocaleString('en-US')} / ${tot.toLocaleString('en-US')} (${pct(cov.cumulative.all, tot)})** |`,
-      `| Tier A (CR Seam Matrices \`A1\`–\`A16\`) | ${cov.thisRun.A.toLocaleString('en-US')} (${pct(cov.thisRun.A, tot)}) | ${cov.cumulative.A.toLocaleString('en-US')} (${pct(cov.cumulative.A, tot)}) |`,
+      `| Tier A (CR Seam Matrices \`A1\`–\`A19\`) | ${cov.thisRun.A.toLocaleString('en-US')} (${pct(cov.thisRun.A, tot)}) | ${cov.cumulative.A.toLocaleString('en-US')} (${pct(cov.cumulative.A, tot)}) |`,
       `| Tier B (\`A -> B -> C\` Live Cohorts) | ${cov.thisRun.B.toLocaleString('en-US')} (${pct(cov.thisRun.B, tot)}) | ${cov.cumulative.B.toLocaleString('en-US')} (${pct(cov.cumulative.B, tot)}) |`,
       `| Tier C (Chaos Commander Fuzzer) | ${cov.thisRun.C.toLocaleString('en-US')} (${pct(cov.thisRun.C, tot)}) | ${cov.cumulative.C.toLocaleString('en-US')} (${pct(cov.cumulative.C, tot)}) |`,
       `| Tier D (Full-Stack Socket.IO AI Self-Play) | ${(cov.thisRun.D ?? 0).toLocaleString('en-US')} (${pct(cov.thisRun.D ?? 0, tot)}) | ${(cov.cumulative.D ?? 0).toLocaleString('en-US')} (${pct(cov.cumulative.D ?? 0, tot)}) |`,
+      `| Tier E (Save/Load Persistence Round-Trips) | ${(cov.thisRun.E ?? 0).toLocaleString('en-US')} (${pct(cov.thisRun.E ?? 0, tot)}) | ${(cov.cumulative.E ?? 0).toLocaleString('en-US')} (${pct(cov.cumulative.E ?? 0, tot)}) |`,
     )
   }
 
@@ -272,7 +278,7 @@ async function main() {
   const suiteMap = new Map()
   const suiteFailureCounts = new Map()
   const failures = []
-  const runCoverage = { A: new Set(), B: new Set(), C: new Set(), D: new Set() }
+  const runCoverage = { A: new Set(), B: new Set(), C: new Set(), D: new Set(), E: new Set() }
 
   const recordResult = (tier, suite, ok, failureObj = null) => {
     const cur = suiteMap.get(suite) ?? { tier, suite, passed: 0, failed: 0 }
@@ -330,6 +336,7 @@ async function main() {
             aiGames: opts.aiGames,
             aiMaxTurns: opts.aiMaxTurns,
             aiMaxActions: opts.aiMaxActions,
+            persistenceCases: opts.persistenceCases,
             priorTierCVisited,
             priorTierDVisited,
           },
@@ -379,6 +386,7 @@ async function main() {
             for (const n of msg.B ?? []) runCoverage.B.add(n)
             for (const n of msg.C ?? []) runCoverage.C.add(n)
             for (const n of msg.D ?? []) runCoverage.D.add(n)
+            for (const n of msg.E ?? []) runCoverage.E.add(n)
           } else if (msg.type === 'done') {
             nextShardIndex = shardTotal
             finishAttempt({ type: 'completed' })
@@ -436,13 +444,14 @@ async function main() {
   for (const n of runCoverage.B) ledger.B.add(n)
   for (const n of runCoverage.C) ledger.C.add(n)
   for (const n of runCoverage.D) ledger.D.add(n)
+  for (const n of runCoverage.E) ledger.E.add(n)
   ledger.runsCompleted += 1
   if (opts.tiers.includes('C') && opts.fuzzSeeds > 0) {
     ledger.seedRangesTested.push(`${opts.seedOffset}..${opts.seedOffset + opts.fuzzSeeds - 1}`)
   }
 
-  const runUnion = new Set([...runCoverage.A, ...runCoverage.B, ...runCoverage.C, ...runCoverage.D])
-  const cumUnion = new Set([...ledger.A, ...ledger.B, ...ledger.C, ...ledger.D])
+  const runUnion = new Set([...runCoverage.A, ...runCoverage.B, ...runCoverage.C, ...runCoverage.D, ...runCoverage.E])
+  const cumUnion = new Set([...ledger.A, ...ledger.B, ...ledger.C, ...ledger.D, ...ledger.E])
 
   const coverageSummary = {
     totalFullCatalogCards,
@@ -451,6 +460,7 @@ async function main() {
       B: runCoverage.B.size,
       C: runCoverage.C.size,
       D: runCoverage.D.size,
+      E: runCoverage.E.size,
       all: runUnion.size,
     },
     cumulative: {
@@ -460,6 +470,7 @@ async function main() {
       B: ledger.B.size,
       C: ledger.C.size,
       D: ledger.D.size,
+      E: ledger.E.size,
       all: cumUnion.size,
     },
   }
@@ -477,6 +488,7 @@ async function main() {
         tierB: [...ledger.B].sort(),
         tierC: [...ledger.C].sort(),
         tierD: [...ledger.D].sort(),
+        tierE: [...ledger.E].sort(),
       },
       null,
       2,
@@ -501,6 +513,7 @@ async function main() {
     aiGames: opts.aiGames,
     aiMaxTurns: opts.aiMaxTurns,
     aiMaxActions: opts.aiMaxActions,
+    persistenceCases: opts.persistenceCases,
     totalPlanned,
     totalCases,
     passed,
