@@ -132,8 +132,11 @@ describe('Vehicles and crew: other triggered abilities (slice 1)', () => {
     ]))
     expect(definition('Alacrian Armory')?.continuousEffects).toHaveLength(2)
     expect(definition('Alacrian Armory')?.triggeredAbilities).toEqual(expect.arrayContaining([
-      expect.objectContaining({ eventType: 'beginning-of-combat', targetFilter: 'mountOrVehicle',
-        instructions: expect.arrayContaining([expect.objectContaining({ type: 'effectProgram', optionalTarget: true })]) }),
+      expect.objectContaining({ eventType: 'beginning-of-combat', targetKind: 'permanent',
+        instructions: expect.arrayContaining([expect.objectContaining({
+          type: 'effectProgram',
+          targets: [expect.objectContaining({ minTargets: 0, maxTargets: 1 })],
+        })]) }),
     ]))
     expect(definition('Guidelight Matrix')?.activatedAbilities).toHaveLength(2)
   })
