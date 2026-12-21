@@ -111,6 +111,12 @@ const CARD_NAMES = [
   'Jetmir, Nexus of Revels',
   'Life and Limb',
   'Toph, Greatest Earthbender',
+  // Wave 5 Colab Run #3 regressions (Cazur damage-dealt eventCard, CR 701.44a Explore on empty library, Goad passPriority guard, Coercive Portal 2P unoccupied seats)
+  'Cazur, Ruthless Stalker',
+  'Dire Fleet Interloper',
+  'Seifer Almasy',
+  'Blanchwood Prowler',
+  'Coercive Portal',
 ]
 
 let cards: Map<string, any>
@@ -1179,5 +1185,95 @@ describe('Complex boardstate interactions (#3)', () => {
     const triggers = getBattlefieldTriggeredAbilities(game.seats, [{ type: 'beginning-of-combat', seatId: 2 }], game.state)
     expect(Array.isArray(triggers)).toBe(true)
     expect(performance.now() - t0).toBeLessThan(500)
+  })
+
+  it('16. Colab Wave 5 Run #3 regressions: Cazur combat-damage eventCard counter, CR 701.44a Explore on empty library, Goad declareAttackers finalization guard, and Coercive Portal skipping unoccupied server seats', () => {
+    const game = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          life: 40,
+          battlefield: [
+            { name: 'Cazur, Ruthless Stalker', id: 'cazur' },
+            { name: 'Grizzly Bears', id: 'attacker-bear' },
+            { name: 'Coercive Portal', id: 'portal' },
+          ],
+          hand: [
+            { name: 'Dire Fleet Interloper', id: 'interloper' },
+          ],
+          library: [],
+        },
+        {
+          id: 2,
+          life: 40,
+          battlefield: [
+            { name: 'Seifer Almasy', id: 'seifer' },
+            { name: 'Blanchwood Prowler', id: 'prowler' },
+          ],
+        },
+        // Simulate server.mjs unoccupied table seats 3 & 4 (resumeToken: null, isEliminated: false)
+        { id: 3, life: 40 },
+        { id: 4, life: 40 },
+      ],
+    })
+
+    game.seat(1).resumeToken = 'claimed-1'
+    game.seat(2).resumeToken = 'claimed-2'
+    game.seat(3).resumeToken = null
+    game.seat(4).resumeToken = null
+    for (const sid of [1, 2]) {
+      game.seat(sid).manaCounters = { white: 10, blue: 10, black: 10, red: 10, green: 10, colorless: 10 }
+    }
+
+    // (a) CR 701.44a / 701.44b (seed=3051): Dire Fleet Interloper explores when Seat 1's library is empty -> receives a +1/+1 counter (3/3) without error!
+    expect(game.seat(1).mainDeck).toHaveLength(0)
+    const castInterloper = game.castFromHand(1, 'interloper')
+    expect(castInterloper.ok, castInterloper.error).toBe(true)
+    game.drain()
+    expect(game.view('interloper').power).toBe(3)
+    expect(game.view('interloper').toughness).toBe(3)
+
+    // (b) Cazur, Ruthless Stalker (seed=1628): Grizzly Bears deals combat damage to Seat 2 -> Cazur's `eventCard` trigger puts a +1/+1 counter on Grizzly Bears (3/3)!
+    game.advance('beginningOfCombat', 1)
+    game.state.attackers = []
+    game.state.blockers = []
+    expect(declareAttacker(game.seats, game.state, 1, 'attacker-bear', 2).ok).toBe(true)
+    game.pass(1)
+    game.pass(2)
+    game.pass(1)
+    game.pass(2)
+    expect(game.state.step).toBe('combatDamage')
+    game.dealCombatDamage()
+    game.drain()
+    expect(game.view('attacker-bear').power).toBe(3)
+    expect(game.view('attacker-bear').toughness).toBe(3)
+
+    // (c) Goad declareAttackers finalization guard (seed=3099): on Seat 2's turn, Blanchwood Prowler is goaded by Seat 1;
+    // Seat 2 attacking with ONLY Seifer Almasy cannot pass priority to finalize attackers without declaring Blanchwood Prowler!
+    const prowler = game.find('prowler')!
+    prowler.goadedBySeatIds = [1]
+    game.state.turnNumber = 2
+    game.advance('beginningOfCombat', 2)
+    game.state.attackers = []
+    game.state.blockers = []
+    expect(declareAttacker(game.seats, game.state, 2, 'seifer', 1).ok).toBe(true)
+    const goadPass = passPriority(game.seats, game.state, 2, getBattlefieldTriggeredAbilities)
+    expect(goadPass.ok).toBe(false)
+    expect(goadPass.error).toMatch(/Blanchwood Prowler must attack/)
+
+    // (d) Coercive Portal in a 2-player game with unoccupied Seats 3 & 4 (seed=1311): upkeep vote ONLY asks occupied Seats 1 and 2 (never chooserSeatId 3 or 4)!
+    game.state.turnNumber = 3
+    // Put 1 card in Seat 1's library so Homage's draw doesn't lose the game
+    game.put(1, 'Plains', 'portal-draw-card', 'mainDeck')
+    game.advance('untap', 1)
+    expect(game.state.step).toBe('upkeep')
+    game.resolve()
+    expect(game.state.pendingKeywordChoice?.chooserSeatId).toBe(1)
+    const homageVal = game.state.pendingKeywordChoice.decision.options.find((o: any) => /homage/i.test(o.label ?? o.value))?.value
+      ?? game.state.pendingKeywordChoice.decision.options[0].value
+    game.answer(1, { value: homageVal })
+    expect(game.state.pendingKeywordChoice?.chooserSeatId).toBe(2)
+    game.answer(2, { value: homageVal })
+    expect(game.state.pendingKeywordChoice).toBeNull()
   })
 })

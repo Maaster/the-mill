@@ -21,6 +21,7 @@ import { beginMaximumHandSizeChoice } from './untap-and-cleanup.mjs'
 import { advanceTurnWithCombat } from './turn-lifecycle.mjs'
 import { attackAloneError, declareAttacker, directedAttackError } from './declare-attackers.mjs'
 import { blockingRequirementError } from './declare-blockers.mjs'
+import { validateDeclareAttackersStep } from './finalize-combat-declarations.mjs'
 import { getCombatTriggerEvents } from './combat-triggers.mjs'
 import { advanceCombatStep } from './phase-transitions.mjs'
 import { getBlockingPendingInteractionError } from '../rules-state/pending-interaction.mjs'
@@ -104,6 +105,8 @@ function validateUnfinalizedAttackersUncached(seats, priorityState) {
       error: `${forcedAttacker.card.name ?? 'That creature'} must attack this turn if able.`,
     }
   }
+  const stepValidationError = validateDeclareAttackersStep(seats, priorityState)
+  if (stepValidationError) return stepValidationError
   const keywordValueError = validateCombatKeywordValues(seats, priorityState)
   if (keywordValueError) return { ok: false, error: keywordValueError }
   return null
@@ -212,7 +215,9 @@ export function passPriority(seats, turnState, actorSeatId, triggerDefinitions =
       && !findUnderblockedSubtypeRequirement(seats, priorityState)
       // CW1, CW2: left to advanceCombatStep, which reports them for correction.
       && !blockingRequirementError(seats, priorityState)) {
-      const keywordValueError = validateCombatKeywordValues(seats, priorityState)
+      const stepValidationError = validateDeclareAttackersStep(seats, priorityState)
+  if (stepValidationError) return stepValidationError
+  const keywordValueError = validateCombatKeywordValues(seats, priorityState)
       if (keywordValueError) return { ok: false, error: keywordValueError }
       const events = getCombatTriggerEvents(seats, priorityState)
       const unblockedAttackerSeatIdsThisTurn = priorityState.unblockedAttackerSeatIdsThisTurn ??= []

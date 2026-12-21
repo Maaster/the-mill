@@ -11,6 +11,7 @@ import {
 } from '../../../rules-characteristics.mjs'
 import { ALL_CARD_TYPES } from '../../domains/choices-and-players.mjs'
 import { parsePrintedManaCost } from '../../domains/cost-and-static-modifiers.mjs'
+import { liveSeats } from '../../refs.mjs'
 import { defineOp as baseDefineOp } from '../define.mjs'
 import { lookupCardAcrossZones } from './op-zone-helpers.mjs'
 import {
@@ -126,7 +127,7 @@ export function adaptP64fDecision(ctx, raw) {
 }
 
 export function apnapSeats(ctx, startSeatId = ctx.turnState?.activeSeatId) {
-  const active = ctx.seats.filter((s) => !s.isEliminated)
+  const active = liveSeats(ctx)
   if (active.length === 0) return []
   const startIdx = active.findIndex((s) => s.id === startSeatId)
   if (startIdx <= 0) return active
@@ -209,7 +210,7 @@ export function extractCardTypes(typeLine) {
 }
 
 export function getAllOpponents(ctx, seatId) {
-  return (ctx.seats ?? []).filter((s) => s.id !== seatId && !s.isEliminated)
+  return liveSeats(ctx).filter((s) => s.id !== seatId)
 }
 
 export function getCardTypesFromLine(typeLine) {
@@ -417,10 +418,8 @@ export function seatCanSearch(ctx, seatId) {
   return getPlayerStatics(ctx.seats, ctx.turnState, seatId).cantSearchLibraries !== true
 }
 
-export function seatsInTurnOrder(ctx, startSeatId = ctx.stackObject?.controllerSeatId ?? ctx.turnState?.activeSeatId, { liveOnly = false } = {}) {
-  const live = (ctx.seats ?? [])
-    .filter((s) => s && !s.isEliminated && (!liveOnly || Boolean(s.resumeToken)))
-    .sort((a, b) => a.id - b.id)
+export function seatsInTurnOrder(ctx, startSeatId = ctx.stackObject?.controllerSeatId ?? ctx.turnState?.activeSeatId) {
+  const live = liveSeats(ctx).sort((a, b) => a.id - b.id)
   const idx = live.findIndex((s) => s.id === startSeatId)
   return idx > 0 ? [...live.slice(idx), ...live.slice(0, idx)] : live
 }

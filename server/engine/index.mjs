@@ -119,8 +119,8 @@ function hasSlotOrUndefined(value) {
 
 // An optional target left unchosen ("up to one target ..."), as the one object or player of a step: it names none (601.2c), so
 // the step does nothing.
-const unchosenTarget = (key, slot) => key === 'card' && /^(?:t|[a-z]+T)argetCardId$/.test(slot) ? 'unchosen-target'
-  : key === 'seat' && /^(?:t|[a-z]+T)argetSeatId$/.test(slot) ? -1 : undefined
+const unchosenTarget = (key, slot) => key === 'card' && /(?:^|[a-z])CardId$/i.test(slot) ? 'unchosen-target'
+  : key === 'seat' && /(?:^|[a-z])SeatId$/i.test(slot) ? -1 : undefined
 function substituteSlots(value, instruction, keepTargetSlots = false, keepDelayedEventSlots = false) {
   if (isSlotReference(value)) {
     if (keepTargetSlots && OWN_TARGET_SLOTS.has(value.slot)) return value
@@ -244,18 +244,16 @@ function annotateDecisionLegality(seats, turnState, decision) {
 
 function normalizeDecisionChooserSeatId(seats, turnState, decision, fallbackSeatId) {
   if (!decision || typeof decision !== 'object') return fallbackSeatId
+  const anyClaimed = Array.isArray(seats) && seats.some((s) => Boolean(s?.resumeToken))
+  const isLiveParticipant = (sid) =>
+    Number.isSafeInteger(sid)
+    && Array.isArray(seats)
+    && seats.some((s) => s && s.id === sid && !s.isEliminated && (!anyClaimed || Boolean(s.resumeToken)))
   const raw = decision.chooserSeatId
-  if (Number.isSafeInteger(raw) && seats.some((s) => s.id === raw && !s.isEliminated && s.resumeToken !== null)) {
-    return raw
-  }
-  if (Number.isSafeInteger(raw) && seats.some((s) => s.id === raw && !s.isEliminated)) {
-    return raw
-  }
-  const fb = Number.isSafeInteger(fallbackSeatId) && seats.some((s) => s.id === fallbackSeatId && !s.isEliminated)
+  if (isLiveParticipant(raw)) return raw
+  const fb = isLiveParticipant(fallbackSeatId)
     ? fallbackSeatId
-    : (seats.find((s) => !s.isEliminated && s.resumeToken !== null)?.id
-      ?? seats.find((s) => !s.isEliminated)?.id
-      ?? 1)
+    : (seats?.find((s) => isLiveParticipant(s?.id))?.id ?? 1)
   decision.chooserSeatId = fb
   return fb
 }

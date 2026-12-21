@@ -77,8 +77,19 @@ const EVENT_BINDINGS = {
   // The event's card (for example the attacking or blocked creature).
   // `leftExits`: of a permanent that left, which object it was, for its last known counters and power (engine/source-object.mjs);
   // steps that act on the card itself ("return it, then put a counter on it") don't look at it.
-  eventCard: (event) => typeof event.cardId === 'string' ? { cardId: event.cardId, seatId: event.seatId, ...eventExits(event, event.cardId),
-    ...(event.leftBattlefield === true && event.cardSnapshot ? { leftExits: event.cardSnapshot.battlefieldExits ?? 0 } : {}) } : null,
+  eventCard: (event) => {
+    const cid = typeof event.cardId === 'string'
+      ? event.cardId
+      : (event.type === 'damage-dealt' && typeof event.sourceCardId === 'string' ? event.sourceCardId : null)
+    return cid
+      ? {
+        cardId: cid,
+        seatId: event.seatId,
+        ...eventExits(event, cid),
+        ...(event.leftBattlefield === true && event.cardSnapshot ? { leftExits: event.cardSnapshot.battlefieldExits ?? 0 } : {}),
+      }
+      : null
+  },
   // The creature the trigger's source is attached to.
   eventAttachedCreature: (event) => typeof event.attachedCreatureCardId === 'string'
     ? { cardId: event.attachedCreatureCardId, ...eventExits(event, event.attachedCreatureCardId) } : null,
@@ -233,10 +244,11 @@ export function resolveInstructionTemplate(
   if (resolved.type === 'effectProgram' && resolved.bindings && typeof resolved.bindings === 'object') {
     resolved.bindings = resolveEventBindings(resolved.bindings, event)
   }
+  const eventPrimaryCardId = event.cardId ?? (event.type === 'damage-dealt' ? event.sourceCardId : undefined)
   if (resolved.sourceCardId === 'sourceCard') resolved.sourceCardId = sourceCardId
-  if (resolved.sourceCardId === 'eventCard') resolved.sourceCardId = event.cardId
-  if (resolved.targetCardId === 'eventCard') resolved.targetCardId = event.cardId
-  if (resolved.eventCardId === 'eventCard') resolved.eventCardId = event.cardId
+  if (resolved.sourceCardId === 'eventCard') resolved.sourceCardId = eventPrimaryCardId
+  if (resolved.targetCardId === 'eventCard') resolved.targetCardId = eventPrimaryCardId
+  if (resolved.eventCardId === 'eventCard') resolved.eventCardId = eventPrimaryCardId
   if (resolved.eventCardName === 'eventCardName') {
     const name = event.cardName ?? event.cardSnapshot?.name ?? event.stackObjectSnapshot?.cardSnapshot?.name
     if (typeof name === 'string' && name.length > 0 && name.length <= 200) resolved.eventCardName = name

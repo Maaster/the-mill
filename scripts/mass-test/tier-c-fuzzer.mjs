@@ -637,20 +637,22 @@ export function runChaosSeed(catalog, seed, maxActions = 80, options = {}) {
       }
     }
 
-    if (step === 'declareAttackers' && !game.state.attackersFinalized && (game.state.attackers?.length ?? 0) === 0) {
+    if (step === 'declareAttackers' && !game.state.attackersFinalized) {
       const activeSeat = game.seat(activeId)
       const defenders = game.seats.filter((s) => s.id !== activeId && !s.isEliminated && s.lifeTotal > 0)
       if (activeSeat && defenders.length > 0) {
-        for (const c of activeSeat.battlefieldCards) {
-          if (rng.next() < 0.5) {
-            const def = rng.pick(defenders)
-            declareAttacker(game.seats, game.state, activeId, c.id, def.id)
+        if ((game.state.attackers?.length ?? 0) === 0) {
+          for (const c of activeSeat.battlefieldCards) {
+            if (rng.next() < 0.5) {
+              const def = rng.pick(defenders)
+              declareAttacker(game.seats, game.state, activeId, c.id, def.id)
+            }
           }
         }
-        // Validate against must-attack / can't-attack-alone restrictions via advanceCombatStep probe!
+        // Validate against must-attack / goad / can't-attack-alone restrictions via advanceCombatStep probe!
         const probe1 = advanceCombatStep(game.seats, structuredClone(game.state), getBattlefieldTriggeredAbilities)
         if (!probe1.ok) {
-          // Try declaring ALL eligible attackers across every living defender (satisfies must-attack & can't-attack-alone)
+          // Try declaring ALL eligible attackers across every living defender (satisfies must-attack, goad & can't-attack-alone)
           for (const c of activeSeat.battlefieldCards) {
             if (!game.state.attackers?.some((a) => a.cardId === c.id)) {
               for (const def of defenders) {
@@ -662,7 +664,7 @@ export function runChaosSeed(catalog, seed, maxActions = 80, options = {}) {
           if (!probe2.ok) {
             // Reset and greedily add only creatures required by "must attack" errors across any legal defender
             game.state.attackers = []
-            for (let attempt = 0; attempt < activeSeat.battlefieldCards.length; attempt += 1) {
+            for (let attempt = 0; attempt < activeSeat.battlefieldCards.length + 4; attempt += 1) {
               const p = advanceCombatStep(game.seats, structuredClone(game.state), getBattlefieldTriggeredAbilities)
               if (p.ok) break
               const errText = String(p.error ?? '')
