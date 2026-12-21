@@ -16,6 +16,7 @@ How to cleanly import, triage, and fully implement newly released Magic: The Gat
 | `npm run cards:triage` | Classify remaining `unassessed` cards (auto-exclusions, auto-full, unfamiliar keywords, uncovered tokens, recommended track, thematic groups). Supports `--set <code>`, `--spoilers-only`, `--apply-exclusions`, and `--emit-packages <dir>`. |
 | `npm run integrate` | Regenerate `authored/cards/index.mjs`, `server/card-scripts/generated/data/`, and batch doc regions (~20s). |
 | `npm run cards:sweeps` | Run all 26 static definition sweeps across every `full` card. |
+| `npm run mass-test -- --set <code>` | Cloud/Colab mass boardstate gate (`The Mill Automatic Testing.ipynb` with `SET_FILTER = "<code>"`): runs all 1,115 Tier A CR seam matrices + live `A -> B -> C` Tier B & 2P/4P Chaos Tier C sweeps for the set (~1–2 min on 8-vCPU Colab; see `docs/mass-boardstate-testing-plan.md`). |
 
 ---
 
@@ -138,7 +139,8 @@ Before pushing / asking to merge into `main`:
    - `tests/p6-1a-ledger-universe.test.ts`
 4. **Migration differential clean** (`tests/effect-migration-snapshot.test.ts` / `npm run validate:fast`) if any `server/` engine files changed.
 5. **Review & manual walkthrough entries:** Spot-check newly authored cards clause-by-clause against Oracle text (~10–15% sample for large sets; all cards for small releases), and add any new client-visible mechanics to `docs/manual-game-tests.md` via the batch record.
-6. **Full validation passes:**
+6. **Cloud mass-boardstate gate (for full sets or core engine/CR updates):** Run [`The Mill Automatic Testing.ipynb`](../The%20Mill%20Automatic%20Testing.ipynb) on Google Colab with `SET_FILTER = "<codes>"` (or empty `SET_FILTER` for a full-catalog 34,500+ boardstate sweep after major CR/engine changes; see [`docs/mass-boardstate-testing-plan.md`](mass-boardstate-testing-plan.md)) and distill any uncovered failure into `tests/complex-boardstates.test.ts`.
+7. **Full validation passes:**
    ```pwsh
    npm run validate
    ```

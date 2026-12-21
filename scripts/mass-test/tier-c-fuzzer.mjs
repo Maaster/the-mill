@@ -43,13 +43,14 @@ function isSafeFuzzHandCard(card) {
 
 let cachedPools = null
 let cachedPoolKey = null
-function getComplexFuzzPools(catalog, priorTierCVisited = null) {
+function getComplexFuzzPools(catalog, priorTierCVisited = null, setFilterNames = null) {
   const visitedSet = priorTierCVisited instanceof Set
     ? priorTierCVisited
     : Array.isArray(priorTierCVisited)
       ? new Set(priorTierCVisited)
       : new Set()
-  const poolKey = `${catalog.fullCards.length}:${visitedSet.size}`
+  const focusSet = setFilterNames instanceof Set && setFilterNames.size > 0 ? setFilterNames : null
+  const poolKey = `${catalog.fullCards.length}:${visitedSet.size}:${focusSet ? focusSet.size : 0}`
   if (cachedPools && cachedPoolKey === poolKey) return cachedPools
 
   // High-complexity pool: all cards with AST complexity >= 6 (~11,000 multi-system cards)
@@ -57,9 +58,14 @@ function getComplexFuzzPools(catalog, priorTierCVisited = null) {
   const highPermanents = highPool.filter(isSafeMidgameBattlefieldSeed)
   const highHands = highPool.filter(isSafeFuzzHandCard)
 
-  // Coverage-guided full-catalog pool: unvisited cards prioritized first, then ordered by complexity
+  // Coverage-guided full-catalog pool: target-set cards first (if --set active), then unvisited cards, then by complexity
   const orderedFull = [...catalog.fullCards]
     .sort((a, b) => {
+      if (focusSet) {
+        const aInSet = focusSet.has(a.card.name) ? 0 : 1
+        const bInSet = focusSet.has(b.card.name) ? 0 : 1
+        if (aInSet !== bInSet) return aInSet - bInSet
+      }
       const aUnvis = visitedSet.has(a.card.name) ? 1 : 0
       const bUnvis = visitedSet.has(b.card.name) ? 1 : 0
       if (aUnvis !== bUnvis) return aUnvis - bUnvis
@@ -503,9 +509,9 @@ function tryRandomGraveyardAction(game, seatId, rng) {
   return false
 }
 
-export function generateChaosSpec(catalog, seed, { priorTierCVisited = null } = {}) {
+export function generateChaosSpec(catalog, seed, { priorTierCVisited = null, setFilterNames = null } = {}) {
   const rng = createRng(seed)
-  const { highPermanents, highHands, allPermanents, allHands } = getComplexFuzzPools(catalog, priorTierCVisited)
+  const { highPermanents, highHands, allPermanents, allHands } = getComplexFuzzPools(catalog, priorTierCVisited, setFilterNames)
   const numSeats = seed % 2 === 0 ? 4 : 2
   const fillerLand = catalog.cardMap.has('Command Tower') ? 'Command Tower' : 'Island'
 
@@ -727,7 +733,7 @@ export function runChaosSeed(catalog, seed, maxActions = 80, options = {}) {
   return [...visited]
 }
 
-export function buildTierCTasks(catalog, { fuzzSeeds = 400, fuzzActions = 80, seedOffset = 1, priorTierCVisited = null } = {}) {
+export function buildTierCTasks(catalog, { fuzzSeeds = 400, fuzzActions = 80, seedOffset = 1, priorTierCVisited = null, setFilterNames = null } = {}) {
   const visitedSet = Array.isArray(priorTierCVisited) ? new Set(priorTierCVisited) : priorTierCVisited
   const tasks = []
   for (let i = 0; i < fuzzSeeds; i += 1) {
@@ -739,8 +745,8 @@ export function buildTierCTasks(catalog, { fuzzSeeds = 400, fuzzActions = 80, se
       suite: `C-Chaos-Turn5-${numPlayers}P`,
       title: `Turn-5 Chaos Commander Fuzzer (${numPlayers}P, seed=${seed}, maxActions=${fuzzActions})`,
       reproSeed: seed,
-      getReproSpec: () => generateChaosSpec(catalog, seed, { priorTierCVisited: visitedSet }),
-      run: () => runChaosSeed(catalog, seed, fuzzActions, { priorTierCVisited: visitedSet }),
+      getReproSpec: () => generateChaosSpec(catalog, seed, { priorTierCVisited: visitedSet, setFilterNames }),
+      run: () => runChaosSeed(catalog, seed, fuzzActions, { priorTierCVisited: visitedSet, setFilterNames }),
     })
   }
   return tasks

@@ -3,7 +3,7 @@
 // batches visited-card coverage back to the coordinator, and supports `startAtShardIndex` auto-respawn!
 
 import { parentPort, workerData } from 'node:worker_threads'
-import { loadMassCatalog } from './harness.mjs'
+import { loadCardNamesForSets, loadMassCatalog } from './harness.mjs'
 import { buildTierATasks } from './tier-a-matrices.mjs'
 import { buildTierBTasks } from './tier-b-cohorts.mjs'
 import { buildTierCTasks } from './tier-c-fuzzer.mjs'
@@ -33,6 +33,7 @@ async function runShard() {
     startAtShardIndex = 0,
     tiers,
     tierBWave = 'all',
+    setCodes = [],
     fuzzSeeds,
     fuzzActions,
     seedOffset,
@@ -41,11 +42,12 @@ async function runShard() {
 
   const t0 = performance.now()
   const catalog = await loadMassCatalog()
+  const setFilterNames = Array.isArray(setCodes) && setCodes.length > 0 ? await loadCardNamesForSets(setCodes) : null
 
   const allTasks = []
   if (tiers.includes('A')) allTasks.push(...buildTierATasks(catalog))
-  if (tiers.includes('B')) allTasks.push(...buildTierBTasks(catalog, { tierBWave }))
-  if (tiers.includes('C')) allTasks.push(...buildTierCTasks(catalog, { fuzzSeeds, fuzzActions, seedOffset, priorTierCVisited }))
+  if (tiers.includes('B')) allTasks.push(...buildTierBTasks(catalog, { tierBWave, setFilterNames }))
+  if (tiers.includes('C')) allTasks.push(...buildTierCTasks(catalog, { fuzzSeeds, fuzzActions, seedOffset, priorTierCVisited, setFilterNames }))
 
   const myTasks = allTasks.filter((_, idx) => idx % totalWorkers === workerIndex)
   parentPort.postMessage({

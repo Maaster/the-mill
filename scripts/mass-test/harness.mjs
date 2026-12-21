@@ -31,9 +31,16 @@ import {
 import { attachEquipmentToTarget } from '../../server/rules-permanents/attachments-and-mutations.mjs'
 import { exilePermanentForRules, performStateBasedActions } from '../../server/rules-state.mjs'
 import { destroyCreatureForRules } from '../../server/rules-state/rules-destruction.mjs'
+import { existsSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { ensureCardCatalogSync, openReadOnlySqlite } from '../../server/sqlite-compat.mjs'
 import { resolveInspection, resolveLandcycling } from '../../server/table/library-actions.mjs'
 import { fullNames, loadStoredDefinitions } from '../cards/cards.mjs'
 import { loadCatalogCards } from '../load-catalog-cards.mjs'
+
+const projectRoot = resolve(fileURLToPath(new URL('../..', import.meta.url)))
+const sqliteCatalogPath = resolve(projectRoot, 'data', 'cards.sqlite')
 
 let cachedMassCatalog = null
 
@@ -62,6 +69,30 @@ export function scoreDefinitionComplexity(definition) {
   countMatches(/"op":"addCounters"/g, 2)
   countMatches(/"op":"dealDamage"/g, 1)
   return score
+}
+
+/**
+ * Returns the set of card names that have at least one printing in `setCodes` (case-insensitive).
+ */
+export async function loadCardNamesForSets(setCodes = []) {
+  const normalized = [...new Set(
+    (setCodes ?? [])
+      .map((s) => String(s ?? '').trim().toLowerCase())
+      .filter(Boolean),
+  )]
+  if (normalized.length === 0) return null
+  ensureCardCatalogSync(sqliteCatalogPath)
+  if (!existsSync(sqliteCatalogPath)) return new Set()
+  const db = await openReadOnlySqlite(sqliteCatalogPath)
+  try {
+    const placeholders = normalized.map(() => '?').join(', ')
+    const rows = db
+      .prepare(`SELECT DISTINCT name FROM cards WHERE LOWER(set_code) IN (${placeholders})`)
+      .all(...normalized)
+    return new Set(rows.map((r) => String(r.name)))
+  } finally {
+    db.close()
+  }
 }
 
 /**

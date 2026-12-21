@@ -19,9 +19,10 @@ function parseArgs(argv) {
     workers: defaultWorkers,
     tiers: ['A', 'B', 'C'],
     tierBWave: 'all',
+    setCodes: [],
     fuzzSeeds: 500,
     fuzzActions: 30,
-    seedOffset: 751,
+    seedOffset: 1251,
     taskTimeoutMs: 60_000,
     maxFailuresPerSuite: 30,
     resetLedger: false,
@@ -42,6 +43,11 @@ function parseArgs(argv) {
     } else if (arg === '--tier-b-wave') {
       const w = String(next() ?? 'all').trim().toLowerCase()
       opts.tierBWave = ['all', '1-2', '3'].includes(w) ? w : 'all'
+    } else if (arg === '--set' || arg === '--sets') {
+      opts.setCodes = String(next() ?? '')
+        .split(',')
+        .map((s) => s.trim().toLowerCase())
+        .filter(Boolean)
     } else if (arg === '--fuzz-seeds') {
       opts.fuzzSeeds = Math.max(0, Number(next()) ?? 500)
     } else if (arg === '--fuzz-actions') {
@@ -157,7 +163,7 @@ function buildMarkdownReport(summary) {
     `- **Total Boardstates / Cases Tested:** ${summary.totalCases.toLocaleString('en-US')} / ${summary.totalPlanned.toLocaleString('en-US')}`,
     `- **Passed:** ${summary.passed.toLocaleString('en-US')} | **Failed:** ${summary.failed.toLocaleString('en-US')}`,
     `- **Wall Time:** ${(summary.wallTimeMs / 1000).toFixed(2)}s (${summary.casesPerSecond.toFixed(1)} cases/sec across ${summary.workers} worker threads)`,
-    `- **Tiers Run:** ${summary.tiers.join(', ')}${summary.tiers.includes('B') ? ` (Tier B Wave: ${summary.tierBWave})` : ''}${summary.tiers.includes('C') ? ` (Seeds: ${summary.seedOffset}..${summary.seedOffset + summary.fuzzSeeds - 1})` : ''}`,
+    `- **Tiers Run:** ${summary.tiers.join(', ')}${summary.tiers.includes('B') ? ` (Tier B Wave: ${summary.tierBWave})` : ''}${summary.setCodes?.length ? ` (Sets: ${summary.setCodes.map((s) => s.toUpperCase()).join(', ')})` : ''}${summary.tiers.includes('C') ? ` (Seeds: ${summary.seedOffset}..${summary.seedOffset + summary.fuzzSeeds - 1})` : ''}`,
   ]
 
   if (cov && cov.totalFullCatalogCards > 0) {
@@ -214,7 +220,7 @@ async function main() {
 
   const ramGb = (totalmem() / 1024 ** 3).toFixed(1)
   console.log(
-    `[mass-test] Spawning ${opts.workers} worker threads (1 vCPU reserved for coordinator) | System: ${cpus().length} vCPUs, ${ramGb} GB RAM | Tiers: ${opts.tiers.join(',')} (TierB=${opts.tierBWave}, Prior TierC cards=${priorTierCVisited.length})`,
+    `[mass-test] Spawning ${opts.workers} worker threads (1 vCPU reserved for coordinator) | System: ${cpus().length} vCPUs, ${ramGb} GB RAM | Tiers: ${opts.tiers.join(',')} (TierB=${opts.tierBWave}${opts.setCodes.length ? `, Sets=${opts.setCodes.join(',')}` : ''}, Prior TierC cards=${priorTierCVisited.length})`,
   )
 
   const wallStart = performance.now()
@@ -276,6 +282,7 @@ async function main() {
             startAtShardIndex: nextShardIndex,
             tiers: opts.tiers,
             tierBWave: opts.tierBWave,
+            setCodes: opts.setCodes,
             fuzzSeeds: opts.fuzzSeeds,
             fuzzActions: opts.fuzzActions,
             seedOffset: opts.seedOffset,
@@ -436,6 +443,7 @@ async function main() {
     workers: opts.workers,
     tiers: opts.tiers,
     tierBWave: opts.tierBWave,
+    setCodes: opts.setCodes,
     fuzzSeeds: opts.fuzzSeeds,
     fuzzActions: opts.fuzzActions,
     seedOffset: opts.seedOffset,

@@ -77,7 +77,7 @@ function wordToCount(word) {
   return Number.isSafeInteger(n) ? n : 1
 }
 
-export function buildTierBTasks(catalog, { tierBWave = 'all' } = {}) {
+export function buildTierBTasks(catalog, { tierBWave = 'all', setFilterNames = null } = {}) {
   const { cardMap, fullCards } = catalog
   const tasks = []
 
@@ -1418,17 +1418,22 @@ export function buildTierBTasks(catalog, { tierBWave = 'all' } = {}) {
     }
   }
 
+  const filterBySet = (list) => {
+    if (!(setFilterNames instanceof Set)) return list
+    return list.filter((t) => (t.cardNames ?? []).some((n) => setFilterNames.has(n)))
+  }
+
   if (tierBWave === '1-2') {
-    return tasks
+    return filterBySet(tasks)
   }
 
   const coveredInWaves1And2 = new Set(tasks.flatMap((t) => t.cardNames ?? []))
   const wave3Tasks = buildWave3FullCatalogTierBTasks(catalog, coveredInWaves1And2)
 
   if (tierBWave === '3') {
-    return wave3Tasks
+    return filterBySet(wave3Tasks)
   }
 
   tasks.push(...wave3Tasks)
-  return tasks
+  return filterBySet(tasks)
 }
