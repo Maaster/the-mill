@@ -8,6 +8,7 @@ import { setChaosDragonCantAttackSeats } from '../server/engine/domains/combat-s
 import { deriveCardCharacteristics, isValidKeywordValues, withDerivationCache } from '../server/rules-characteristics.mjs'
 import { activateKeywordAbility, resolvePendingKeywordChoice } from '../server/rules-engine.mjs'
 import { beginInspection, resolveInspection } from '../server/rules-library/library-inspection.mjs'
+import { phaseOutPermanent } from '../server/rules-state/rules-phasing.mjs'
 import { hydrateSavedSeats, serializeSeatsForSave } from '../server/table/seat-persistence.mjs'
 import { createDefaultSeat, getActingSeatForSocket } from '../server/table/seat-session.mjs'
 import { hydrateSavedTurnState } from '../server/table/turn-state-persistence.mjs'
@@ -139,6 +140,8 @@ const CARD_NAMES = [
   'Sword Coast Serpent // Capsizing Wave',
   'Hellraiser Goblin',
   "Shinen of Life's Roar",
+  // Wave 8 monarchSeatId + indirect-attachment Phasing persistence round-trip
+  'Bonesplitter',
 ]
 
 let cards: Map<string, any>
@@ -1664,5 +1667,61 @@ describe('Complex boardstate interactions (#3)', () => {
     expect(declareBlocker(lureGame.seats, lureGame.state, 2, 'giant-2', 'shinen').ok).toBe(true)
     lureGame.advance('declareBlockers', 2)
     expect(lureGame.state.step).toBe('combatDamage')
+  })
+
+  it('21. Wave 8 persistence: monarchSeatId designation and phasedOutPermanentGroups (with indirect Equipment attachment) survive table save/load and phase back in on untap', () => {
+    const game = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          battlefield: [
+            { name: 'Grizzly Bears', id: 'phased-bear', plusOneCounters: 2 },
+            { name: 'Bonesplitter', id: 'phased-axe', attachedTo: 'phased-bear' },
+          ],
+        },
+        {
+          id: 2,
+          battlefield: [{ name: 'Hill Giant', id: 'giant-2' }],
+        },
+      ],
+      turnState: {
+        turnNumber: 3,
+        step: 'precombatMain',
+        activeSeatId: 2,
+        prioritySeatId: 2,
+      },
+    })
+    expect(game.view('phased-bear').power).toBe(6) // 2 base + 2 counters + 2 Bonesplitter
+    const phaseEvts = phaseOutPermanent(game.seats, 'phased-bear')
+    expect(phaseEvts).toHaveLength(2)
+    expect(game.find('phased-bear')).toBeUndefined()
+    expect(game.find('phased-axe')).toBeUndefined()
+
+    game.state.monarchSeatId = 2
+    game.state.initiativeSeatId = 1
+
+    const savedPayload = JSON.parse(JSON.stringify({
+      seats: serializeSeatsForSave(game.seats),
+      turnState: game.state,
+    }))
+    const defaultSeats = Array.from({ length: game.seats.length }, (_, idx) => createDefaultSeat(idx + 1))
+    const loadedSeats = hydrateSavedSeats(savedPayload.seats, defaultSeats)
+    const loadedTurnState = hydrateSavedTurnState(savedPayload.turnState, loadedSeats)
+
+    expect(loadedTurnState.monarchSeatId).toBe(2)
+    expect(loadedTurnState.initiativeSeatId).toBe(1)
+    expect(loadedSeats[0].phasedOutPermanentGroups).toHaveLength(1)
+    expect(loadedSeats[0].phasedOutPermanentGroups[0].cards).toHaveLength(2)
+
+    // Restore and advance out of Seat 2's cleanup into Seat 1's turn (CR 502.1 untap phase-in) -> phased-bear + phased-axe return attached at 6/4!
+    game.seats.splice(0, game.seats.length, ...loadedSeats)
+    for (const k of Object.keys(game.state)) delete game.state[k]
+    Object.assign(game.state, loadedTurnState)
+    game.advance('cleanup', 2)
+    if (game.state.step === 'untap') game.advance('untap', 1)
+    expect(game.seat(1).phasedOutPermanentGroups).toHaveLength(0)
+    expect(game.find('phased-bear')).toBeDefined()
+    expect(game.find('phased-axe')?.attachedToCardId).toBe('phased-bear')
+    expect(game.view('phased-bear').power).toBe(6)
   })
 })

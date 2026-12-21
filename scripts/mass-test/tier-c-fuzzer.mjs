@@ -41,7 +41,7 @@ function isSafeMidgameBattlefieldSeed(card) {
 
 function isSafeFuzzHandCard(card) {
   const tl = String(card.type_line ?? '').split('//')[0]
-  if (!/\b(Creature|Instant|Sorcery|Enchantment|Artifact|Planeswalker)\b/i.test(tl)) return false
+  if (!/\b(Creature|Instant|Sorcery|Enchantment|Artifact|Planeswalker|Battle)\b/i.test(tl)) return false
   if (/\b(Contraption|Attraction|Plane|Phenomenon|Scheme|Conspiracy|Vanguard)\b/i.test(tl)) return false
   if (/\bsubgame\b/i.test(card.oracle_text ?? '')) return false
   return true
@@ -61,7 +61,6 @@ function isSafeMidgameLandSeed(card) {
 function isSafeHandLandCard(card) {
   const tl = String(card.type_line ?? '').split('//')[0]
   if (!/\bLand\b/i.test(tl) && !hasPlayableLandBack(card)) return false
-  if (/\bBasic\b/i.test(tl)) return false
   if (/\bsubgame\b/i.test(card.oracle_text ?? '')) return false
   return true
 }
@@ -426,21 +425,29 @@ function tryRandomCast(game, seatId, rng) {
 
   game.refresh()
   const spellDef = getCardSpellDefinition(card)
+  const normalized = getCardSpell(card)
+  const optCosts = Array.isArray(normalized?.cost?.optional) ? normalized.cost.optional : []
   for (const targets of targetAttempts) {
-    game.state.prioritySeatId = seatId
-    const res = castSpell(
-      game.seats,
-      game.state,
-      seatId,
-      card.id,
-      spellDef,
-      targets,
-      getBattlefieldTriggeredAbilities,
-      buildFuzzerCastChoices(card, targets, rng),
-    )
-    if (res?.ok) {
-      if (res.events?.length) game.trigger(res.events)
-      return true
+    const baseChoices = buildFuzzerCastChoices(card, targets, rng)
+    const choiceVariants = optCosts.length > 0 && typeof optCosts[0]?.id === 'string' && rng.next() < 0.5
+      ? [{ ...(baseChoices ?? {}), costs: { optional: [optCosts[0].id] } }, baseChoices]
+      : [baseChoices]
+    for (const castChoices of choiceVariants) {
+      game.state.prioritySeatId = seatId
+      const res = castSpell(
+        game.seats,
+        game.state,
+        seatId,
+        card.id,
+        spellDef,
+        targets,
+        getBattlefieldTriggeredAbilities,
+        castChoices,
+      )
+      if (res?.ok) {
+        if (res.events?.length) game.trigger(res.events)
+        return true
+      }
     }
   }
   return false
@@ -580,16 +587,31 @@ function tryRandomMultiZoneOrAdventureAction(game, seatId, rng) {
     }
   }
 
-  // 2. Try Foretell, Plot, or Adventure face cast from hand
+  // 2. Try Foretell, Plot, Cycling, Hand-Activated Abilities (Channel / Reinforce / Transmute), or Adventure face cast from hand
   if ((s.handCards?.length ?? 0) > 0) {
     const hCard = rng.pick(s.handCards)
-    for (const kw of ['plot', 'foretell']) {
+    for (const kw of ['plot', 'foretell', 'cycling']) {
       if ((hCard.keywords ?? []).some((k) => String(k).toLowerCase() === kw)) {
         game.state.prioritySeatId = seatId
         const kwRes = game.activateKeyword(seatId, hCard.id, kw)
         if (kwRes?.ok) {
           if (kwRes.events?.length) game.trigger(kwRes.events)
           return true
+        }
+      }
+    }
+    const handActs = getCardActivatedAbilities(hCard, game.seats, { turnState: game.state })
+    if (Array.isArray(handActs) && handActs.length > 0) {
+      for (let idx = 0; idx < handActs.length; idx += 1) {
+        const ab = handActs[idx]
+        if (ab?.restrictions?.zone !== 'hand' && ab?.zone !== 'hand') continue
+        for (const extra of targetAttempts) {
+          game.state.prioritySeatId = seatId
+          const actRes = game.activate(hCard.id, { seatId, index: idx, ...extra })
+          if (actRes?.ok) {
+            if (actRes.events?.length) game.trigger(actRes.events)
+            return true
+          }
         }
       }
     }

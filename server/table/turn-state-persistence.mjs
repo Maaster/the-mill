@@ -101,6 +101,10 @@ export function sanitizePlanechaseAndSubgameTurnState(savedTurnState, seats) {
 
 export function hydrateSavedTurnState(savedTurnState, seats) {
   const rulesRuntimeState = sanitizeRulesRuntimeState(savedTurnState)
+  if (rulesRuntimeState.monarchSeatId !== undefined
+    && !seats.some((seat) => seat.id === rulesRuntimeState.monarchSeatId && !seat.isEliminated)) {
+    delete rulesRuntimeState.monarchSeatId
+  }
   const hasPendingLandcycling = seats.some((seat) => seat.pendingLandcycling)
   const hasPendingKeywordChoice = Boolean(rulesRuntimeState.pendingKeywordChoice)
   const occupiedSeats = seats
