@@ -403,6 +403,8 @@ describe('P6.4D Cluster 1: Voting, Villainous Choice & Modal/Opponent-Chooses (#
     expect(getCounterAmount(oppBear, '+1/+1')).toBe(2)
     // Cant attack its owner (seat 2), CAN attack seat 3!
     oppBear.enteredTurnNumber = 0
+    game.state.cardsEnteredOrChangedControlThisTurn = []
+    game.state.cardsEnteredOrChangedControlSinceOwnTurnStartBySeatId = {}
     enterCombat(game, 1)
     const badAtk: any = atk(game, 1, oppBear.id, 2 )
     expect(badAtk.ok).toBe(false)

@@ -85,7 +85,7 @@ export function renderGameplayDialogsTemplate(): string {
       <select id="combat-order-attacker"></select>
       <ol id="combat-order-list" class="combat-order-list" aria-label="Blockers in damage order"></ol>
       <output id="combat-order-status" class="deck-action-status" aria-live="polite"></output>
-      <div class="deck-action-buttons">
+      <div class="deck-dialog-actions">
         <button type="button" id="combat-order-cancel">Cancel</button>
         <button type="button" id="combat-order-save">Save order</button>
       </div>

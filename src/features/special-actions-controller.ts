@@ -4,7 +4,6 @@
 //   Guardian Angel, and Camouflage
 // - Camouflage Declare Blockers pile-division dialog (#camouflage-piles-dialog)
 
-import type { Socket } from 'socket.io-client'
 import type {
   BattlefieldCard,
   LandManaAbilityOption,
@@ -13,12 +12,13 @@ import type {
   TakeSpecialActionPayload,
   TurnState,
 } from '../models.ts'
+import type { TableSocket } from '../services/socket.ts'
 import type { createAutoTapDialogController } from '../ui/auto-tap-dialog.ts'
 import { tryAutoTapForManaCost } from './action-declaration-pipeline.ts'
 
 export type SpecialActionsControllerDeps = {
   doc: Document
-  socket: Socket
+  socket: TableSocket
   autoTapDialog: ReturnType<typeof createAutoTapDialogController>
   getSeats: () => SeatSnapshot[]
   getTurnState: () => TurnState

@@ -24,8 +24,11 @@ export default defineConfig({
           if (
             id.includes('/src/features/spell-cast-')
             || id.includes('/src/features/ability-')
-            || id.includes('/src/features/declared-ability-')
             || id.includes('/src/features/action-declaration-')
+            || id.includes('/src/features/activated-ability-')
+            || id.includes('/src/features/keyword-activation-')
+            || id.includes('/src/features/land-ability-activation')
+            || id.includes('/src/features/target-group-prompt')
           ) {
             return 'rules-casting-ui'
           }
@@ -34,7 +37,6 @@ export default defineConfig({
             || id.includes('/src/features/saved-decks-')
             || id.includes('/src/features/card-lookup-')
             || id.includes('/src/features/library-')
-            || id.includes('/src/features/dungeon-')
           ) {
             return 'deck-and-library-ui'
           }

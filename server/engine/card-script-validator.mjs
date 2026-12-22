@@ -42,7 +42,9 @@
 // may list `catalogKeywords` the engine reads from the card's catalog data.
 
 import { OBJECT_FILTER } from './filters.mjs'
+import { CONDITION } from './quantities.mjs'
 import { validReplacementAbility } from './abilities.mjs'
+import { modesAtRandomError } from './modal-and-spell-targets.mjs'
 import { faceError, spellError } from './validator/spell-and-cost-validator.mjs'
 import { effectError, modesError, targetsError, triggeredError } from './validator/trigger-and-target-validator.mjs'
 import { activatedError, equipError, ninjutsuError, powerUpError } from './validator/activated-validator.mjs'
@@ -56,6 +58,17 @@ const PROFILE = /^[a-f0-9]{64}$/
 const SPELL_FACE_TRIGGERS = new Set(['selfCycled', 'selfCast', 'selfCastFromHand', 'selfDiscarded', 'selfDiscardedByOpponent'])
 function isSpellFaceTrigger(ability) {
   return SPELL_FACE_TRIGGERS.has(ability.trigger) || ability.zone === 'graveyard' || ability.zone === 'exile'
+}
+
+function chapterError(path, ability) {
+  if (!Object.keys(ability).every((key) => ['kind', 'chapters', 'effect', 'targets', 'modes', 'modesAtRandom'].includes(key))
+    || !Array.isArray(ability.chapters) || ability.chapters.length < 1 || ability.chapters.length > 7
+    || !ability.chapters.every((chapter) => Number.isSafeInteger(chapter) && chapter >= 1 && chapter <= 7)
+    || new Set(ability.chapters).size !== ability.chapters.length) {
+    return `${path}: invalid chapter ability`
+  }
+  const atRandom = modesAtRandomError(ability, (condition) => CONDITION.check(condition, `${path}.modesAtRandom.unless`))
+  return atRandom ? `${path}.modesAtRandom: ${atRandom}` : null
 }
 
 export function validateCardScriptDefinition(definition) {
@@ -96,10 +109,7 @@ export function validateCardScriptDefinition(definition) {
             : ability.kind === 'equip' && face.permanentSpell?.permanentType === 'artifact' ? equipError(path, ability)
             // SG1 / P6.2C: a Saga's chapter ability (714.2b): its chapter numbers, effect, targets, and optional modes.
             : ability.kind === 'chapter' && ['enchantment', 'creature'].includes(face.permanentSpell?.permanentType)
-              ? Object.keys(ability).every((key) => ['kind', 'chapters', 'effect', 'targets', 'modes', 'modesAtRandom'].includes(key))
-                && Array.isArray(ability.chapters) && ability.chapters.length >= 1 && ability.chapters.length <= 7
-                && ability.chapters.every((chapter) => Number.isSafeInteger(chapter) && chapter >= 1 && chapter <= 7)
-                && new Set(ability.chapters).size === ability.chapters.length ? null : `${path}: invalid chapter ability`
+              ? chapterError(path, ability)
             : ability.kind === 'powerUp' && face.permanentSpell ? powerUpError(path, ability)
             // ZC23 / B12: "hexproof from <quality>" (702.11d; rules-targeting.mjs reads the qualities).
             : ability.kind === 'hexproofFrom' && face.permanentSpell

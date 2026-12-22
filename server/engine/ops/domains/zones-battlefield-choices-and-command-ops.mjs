@@ -8,33 +8,23 @@ import {
   changeLifeTotalForRules,
   clearCardAttachments,
   countBattlefieldExit,
-  destroyPermanentForRules,
   sacrificePermanentForRules,
 } from '../../../rules-state.mjs'
 import { shuffleCards } from '../../../table/library-actions.mjs'
 import { incrementDragonWhelpActivation } from '../../domains/combat-and-damage-shields.mjs'
 import { replaceTarget } from '../../new-targets.mjs'
 import { evaluateQuantity, QUANTITY } from '../../quantities.mjs'
-import { BINDING_NAME, liveSourceEntry, OBJECT_SET, PLAYER_REF, resolveObjects, resolvePlayer } from '../../refs.mjs'
+import { BINDING_NAME, liveSourceEntry, OBJECT_SET, resolveObjects } from '../../refs.mjs'
 import { integer, optional, string } from '../../schema.mjs'
 import { defineOp } from '../define.mjs'
 import {
-  adaptP64fDecision,
   defineAdaptedOp,
   getEntryOrSourceCard,
   getSourceLki,
   liveSeatsInTurnOrder,
-  normalizeP64fAnswer,
   readBoundCardIds,
-  targetCardIdsOf,
 } from './op-context-helpers.mjs'
-import { pushContinuous } from './op-continuous-helpers.mjs'
-import {
-  cleanCardForLibrary,
-  destroyP65eCard,
-  lookupCardAcrossZones,
-  removeCardFromCommandZone,
-} from './op-zone-helpers.mjs'
+import { cleanCardForLibrary, pushContinuous, removeCardFromCommandZone } from './op-zone-helpers.mjs'
 
 // ---------------------------------------------------------------------------
 // 16. Manifold Insights (#64): reveal top 10, opponents choose distinct nonland cards

@@ -1,5 +1,7 @@
+import { escapeHtml } from '../domain/card-lookup.ts'
 import type { ServerResponse, TableStatus, TableSummary } from '../models.ts'
 import { getCachedServerVersion, socket } from '../services/socket.ts'
+import { clearSeatResumeToken } from '../state/table-store.ts'
 import { FRONTEND_VERSION } from '../version.ts'
 import { downloadBoardstateExport } from './boardstate-export.ts'
 
@@ -9,13 +11,7 @@ export type HomescreenHandle = {
 
 type StatusFilter = 'all' | TableStatus
 
-function escapeHtml(value: string): string {
-  return value
-    .replace(/&/g, '&amp;')
-    .replace(/</g, '&lt;')
-    .replace(/>/g, '&gt;')
-    .replace(/"/g, '&quot;')
-}
+export { escapeHtml }
 
 function formatTimestamp(iso: string | null | undefined): string {
   if (!iso) return ''
@@ -187,10 +183,11 @@ export function mountHomescreen(options: {
         const aiTag = s.isAi ? '<span class="home-seat-ai">AI</span>' : ''
         const cmd = s.commanderName ? `<span class="home-seat-cmd">${escapeHtml(s.commanderName)}</span>` : ''
         const elim = s.isEliminated ? ' is-eliminated' : ''
+        const safeLife = Number.isFinite(Number(s.lifeTotal)) ? Number(s.lifeTotal) : 40
         return `<li class="home-seat-chip${elim}">
           <span class="home-seat-name">${name}${aiTag}</span>
           ${cmd}
-          <span class="home-seat-life">${s.lifeTotal} ♥</span>
+          <span class="home-seat-life">${safeLife} ♥</span>
         </li>`
       }).join('')
       : '<li class="home-seat-empty">No players seated yet</li>'
@@ -205,7 +202,8 @@ export function mountHomescreen(options: {
     if (table.status === 'completed' && table.winnerName) {
       metaBits.push(`Winner: ${escapeHtml(table.winnerName)}`)
     }
-    metaBits.push(`Turn ${table.turnNumber ?? 0}`)
+    const safeTurn = Number.isFinite(Number(table.turnNumber)) ? Math.trunc(Number(table.turnNumber)) : 0
+    metaBits.push(`Turn ${safeTurn}`)
     if (table.rulesEnabled) metaBits.push('Rules')
     if (table.planechaseEnabled) metaBits.push('Planechase')
 
@@ -348,6 +346,7 @@ export function mountHomescreen(options: {
       if (error || !response?.ok) {
         showNotice(response?.error ?? 'Unable to delete that table.', 'error')
       } else {
+        clearSeatResumeToken(id)
         showNotice('Table deleted.', 'success')
       }
     })

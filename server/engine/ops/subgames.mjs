@@ -55,30 +55,30 @@ export const startSubgame = defineOp({
           seenNames.add(key)
         }
         chosenBySeat[currentSeatId] = [...answer.cardIds]
-        const nextIndex = index + 1
-        if (nextIndex < seatIds.length) {
-          const nextSeat = activeSeats.find((s) => s.id === seatIds[nextIndex])
+        for (let i = index + 1; i < seatIds.length; i += 1) {
+          const nextSeat = activeSeats.find((s) => s.id === seatIds[i])
           const nextCandidates = permanentLibraryCandidates(nextSeat)
-          if (nextCandidates.length > 0) {
-            return {
-              decision: {
-                type: 'chooseObjects',
-                chooserSeatId: nextSeat.id,
-                prompt: 'Tug of War: Choose up to three permanent cards with different names from your library to start on the subgame battlefield.',
-                min: 0,
-                max: Math.min(3, nextCandidates.length),
-                differentNames: true,
-                options: nextCandidates.slice(0, 500).map((c) => ({
-                  id: c.id,
-                  name: String(c.name ?? 'Card').slice(0, 200),
-                  cardName: String(c.name ?? 'Card').slice(0, 200),
-                  seatId: nextSeat.id,
-                })),
-              },
-              state: { seatIds, index: nextIndex, chosenBySeat },
-            }
+          if (nextCandidates.length === 0) {
+            if (nextSeat) chosenBySeat[nextSeat.id] = []
+            continue
           }
-          chosenBySeat[nextSeat.id] = []
+          return {
+            decision: {
+              type: 'chooseObjects',
+              chooserSeatId: nextSeat.id,
+              prompt: 'Tug of War: Choose up to three permanent cards with different names from your library to start on the subgame battlefield.',
+              min: 0,
+              max: Math.min(3, nextCandidates.length),
+              differentNames: true,
+              options: nextCandidates.slice(0, 500).map((c) => ({
+                id: c.id,
+                name: String(c.name ?? 'Card').slice(0, 200),
+                cardName: String(c.name ?? 'Card').slice(0, 200),
+                seatId: nextSeat.id,
+              })),
+            },
+            state: { seatIds, index: i, chosenBySeat },
+          }
         }
         beginSubgame(ctx.seats, ctx.turnState, {
           variant: 'tugOfWar',

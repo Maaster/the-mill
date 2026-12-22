@@ -14,9 +14,11 @@ import { randomUUID } from 'node:crypto'
 import { collectScryReplacements, surveilAddition } from '../draw-replacements.mjs'
 import { QUANTITY, evaluateQuantity } from '../quantities.mjs'
 import { BINDING_NAME, OBJECT_SET, PLAYER_REF, PLAYER_SET, resolveObjects, resolvePlayer, resolvePlayers } from '../refs.mjs'
-import { arrayOf, boolean, integer, literal, object, optional, string, union } from '../schema.mjs'
+import { arrayOf, boolean, integer, json, literal, object, optional, string, union } from '../schema.mjs'
 import { defineOp } from './define.mjs'
-import { OBJECT_FILTER, matchesObject } from '../filters.mjs'
+import { OBJECT_FILTER, isFaceDownObject, matchesObject, resolveFilterQuantities } from '../filters.mjs'
+import { searchLibraryForRules } from '../../rules-stack/library-search.mjs'
+import { recordGuessOrPileAction } from '../domains/zone-and-target-rules.mjs'
 import { libraryCardOntoBattlefield } from './marks.mjs'
 import { linkExiledCard, noteExileViewer } from '../exile-and-escape-helpers.mjs'
 import { noteLandPlayedByEffect } from '../turn-history.mjs'
@@ -687,4 +689,128 @@ export const libraryAuraAttached = defineOp({
     return undefined
   },
   describe: () => 'put an Aura card from the library onto the battlefield attached to a permanent',
+})
+
+// Library piles and canonical library search.
+const PILE_CARD = object({ id: string({ maxLength: 64 }), name: optional(string({ maxLength: 200 })),
+  seatId: integer({ min: 1 }) })
+
+export const splitCardBindings = defineOp({
+  op: 'splitCardBindings',
+  // `cards`, or `cardsFrom`: a binding holding the whole set.
+  fields: { cards: optional(arrayOf(PILE_CARD, { min: 2, max: 10 })), cardsFrom: optional(BINDING_NAME),
+    selected: BINDING_NAME, bind: BINDING_NAME },
+  execute(ctx, step) {
+    const selected = ctx.bindings[step.selected] ?? []
+    const ids = new Set((Array.isArray(selected) ? selected : [selected]).map((entry) => entry.cardId))
+    const bound = step.cardsFrom === undefined ? null : ctx.bindings[step.cardsFrom]
+    const all = step.cards ?? (Array.isArray(bound) ? bound : bound ? [bound] : [])
+      .map((entry) => ({ id: entry.cardId, seatId: entry.seatId }))
+    ctx.bindings[step.bind] = all.filter((card) => !ids.has(card.id))
+      .map((card) => ({ cardId: card.id, seatId: card.seatId }))
+    return undefined
+  },
+  describe: () => 'record the other library pile',
+})
+
+export const selectOppositeCardPile = defineOp({
+  op: 'selectOppositeCardPile',
+  fields: { choice: BINDING_NAME, pileOne: BINDING_NAME, pileTwo: BINDING_NAME,
+    exile: BINDING_NAME, search: BINDING_NAME },
+  execute(ctx, step) {
+    const value = ctx.bindings[step.choice]?.value
+    if (value !== 'pile-one' && value !== 'pile-two') return 'Choose one of the two library piles.'
+    const first = ctx.bindings[step.pileOne] ?? []
+    const second = ctx.bindings[step.pileTwo] ?? []
+    ctx.bindings[step.exile] = value === 'pile-one' ? first : second
+    ctx.bindings[step.search] = value === 'pile-one' ? second : first
+    return undefined
+  },
+  describe: () => 'select which card pile to exile',
+})
+
+export const resolveLibraryCardPiles = defineOp({
+  op: 'resolveLibraryCardPiles',
+  fields: { search: BINDING_NAME, exile: BINDING_NAME },
+  execute(ctx, step) {
+    const controller = ctx.seats.find((seat) => seat.id === ctx.stackObject.controllerSeatId && !seat.isEliminated)
+    const selected = ctx.bindings[step.search]
+    const chosenId = (Array.isArray(selected) ? selected[0] : selected)?.cardId
+    const chosen = controller?.mainDeck?.find((card) => card.id === chosenId)
+    if (!controller || !chosen) return 'The selected library card is no longer available.'
+    const owner = ctx.seats.find((seat) => seat.id === (chosen.ownerSeatId ?? controller.id) && !seat.isEliminated)
+    if (!owner) return 'The selected card owner is unavailable.'
+    const movedToHand = moveCardToHand(ctx.seats, { id: chosen.id, sourceZone: 'library',
+      sourceSeatId: controller.id, targetSeatId: owner.id })
+    if (!movedToHand.ok) return movedToHand.error
+    const exileEntries = ctx.bindings[step.exile] ?? []
+    for (const entry of exileEntries) {
+      const card = controller.mainDeck?.find((item) => item.id === entry.cardId)
+      if (!card || card.id === chosen.id) return 'A card in the pile chosen for exile is unavailable.'
+      linkExiledCard(card, ctx.stackObject)
+      const cardOwner = ctx.seats.find((seat) => seat.id === (card.ownerSeatId ?? controller.id)) ?? controller
+      const moved = moveCardToExile(ctx.seats, { id: card.id, sourceZone: 'library',
+        sourceSeatId: controller.id, targetSeatId: cardOwner.id })
+      if (!moved.ok) return moved.error
+    }
+    ctx.events.push({ type: 'phyrexian-portal-search', seatId: ctx.stackObject.controllerSeatId,
+      sourceCardId: ctx.stackObject.sourceCardId, chosenCardId: chosen.id, cardName: chosen.name })
+    recordGuessOrPileAction(ctx.turnState, ctx.stackObject?.id)
+    shuffleLibraryForEffect(controller, ctx.events)
+    return undefined
+  },
+  describe: () => 'put the searched card into hand and exile the other pile',
+})
+
+export const searchLibrary = defineOp({
+  op: 'searchLibrary',
+  fields: { fromInstruction: optional(literal(true)), spec: optional(json({ maxLength: 4000 })),
+    player: optional(PLAYER_REF), nameFrom: optional(BINDING_NAME), value: optional(QUANTITY), count: optional(QUANTITY),
+    bindFound: optional(BINDING_NAME) },
+  execute(ctx, step) {
+    let spec = step.spec ?? ctx.legacyInstruction
+    if (!spec) return step.error ?? 'The search description is missing.'
+    if (spec.searchKind === 'filter' && typeof spec.searchValue === 'string' && spec.searchValue.includes('"statCompare"')) {
+      spec = { ...spec, searchValue: JSON.stringify(resolveFilterQuantities(ctx, JSON.parse(spec.searchValue))) }
+    }
+    if (step.bindFound !== undefined) {
+      ctx.bindings[step.bindFound] = []
+      spec = { ...spec, bindFoundAs: step.bindFound }
+    }
+    if (step.nameFrom !== undefined) {
+      const entry = [ctx.bindings?.[step.nameFrom]].flat()[0]
+      const cardId = entry?.cardId ?? entry?.value
+      const card = ctx.seats.flatMap((seat) => [...(seat.handCards ?? []), ...(seat.battlefieldCards ?? []),
+        ...(seat.graveyardCards ?? []), ...(seat.exileCards ?? [])]).find((item) => item.id === cardId)
+      if (typeof card?.name !== 'string' || isFaceDownObject(card)) return undefined
+      spec = spec.searchKind === 'filter'
+        ? { ...spec, searchValue: JSON.stringify({ ...JSON.parse(spec.searchValue), name: card.name }), searchLabel: `${spec.searchLabel ?? 'card'} named ${card.name}` }
+        : { ...spec, searchValue: card.name, searchLabel: `card named ${card.name}` }
+    }
+    if (step.value !== undefined) {
+      const value = String(Math.max(0, evaluateQuantity(ctx, step.value) || 0))
+      spec = { ...spec, searchValue: value,
+        ...(typeof spec.searchLabel === 'string' ? { searchLabel: spec.searchLabel.replaceAll('{value}', value) } : {}) }
+    }
+    if (step.player !== undefined) {
+      const seat = resolvePlayer(ctx, step.player)
+      if (!seat) return step.error ?? 'The searching player is no longer in the game.'
+      spec = { ...spec, seatId: seat.id }
+    }
+    if (step.count !== undefined) {
+      const count = Math.min(100, Math.max(0, evaluateQuantity(ctx, step.count) || 0))
+      if (count < 1) {
+        const seat = ctx.seats.find((item) => item.id === spec.seatId)
+        if (!seat) return step.error ?? 'The searching player is no longer in the game.'
+        shuffleLibraryForEffect(seat, ctx.events, Math.random, true)
+        return undefined
+      }
+      spec = { ...spec, searchCount: count }
+    }
+    const error = searchLibraryForRules(ctx.seats, ctx.turnState, ctx.stackObject, spec, ctx.events)
+    if (error) return step.error ?? error
+    const searching = ctx.seats.find((seat) => seat.id === spec.seatId)?.pendingLandcycling
+    return searching ? { halt: true } : undefined
+  },
+  describe: () => 'search a library',
 })

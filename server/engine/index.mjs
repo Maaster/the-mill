@@ -16,23 +16,28 @@ import {
   validateContinuation,
   validateProgram,
 } from './interpreter.mjs'
-import { TARGET_SLOTS, UNFILLED_PLACEHOLDERS, isSlotReference } from './schema.mjs'
+import { TARGET_SLOTS, UNFILLED_PLACEHOLDERS, arrayOf, boolean, isSlotReference, literal, object, optional, string } from './schema.mjs'
 import { validateFilteredCardName } from './card-name-filters.mjs'
 import { OBJECT_FILTER, PLAYER_FILTER, matchesObject } from './filters.mjs'
 import { CONDITION, QUANTITY, evaluateCondition, evaluateQuantity } from './quantities.mjs'
-import { registerEngineStatics } from '../rules-characteristics.mjs'
+import { findBattlefieldCard, registerEngineStatics } from '../rules-characteristics.mjs'
+import { doesBattlefieldProhibitLifePaymentForCosts } from '../card-rules.mjs'
 import { getManaPayment } from '../rules-mana.mjs'
 import { preventionPrograms, registerEngineEffectSchemas } from '../rules-state.mjs'
 import { getEffectiveMiracleOffer } from './domains/casting-and-spells.mjs'
 import { diesReplacementPrograms } from './zone-replacements.mjs'
 import { setLibraryEntryHistoryRecorder } from '../table/library-actions.mjs'
 import { recordTurnHistory } from './turn-history.mjs'
+import { LEFT_BATTLEFIELD_EVENTS } from './delayed.mjs'
+import { startDrawProgramReplacement, wireDrawProgramRuns } from './draw-replacements.mjs'
+import { payableLife } from './spell-cast-helpers.mjs'
 
 // Let the characteristics and persistence code evaluate and validate
 // engine-based static effects.
 registerEngineStatics({ matchesObject, evaluateQuantity, evaluateCondition })
 registerEngineEffectSchemas({ objectFilter: OBJECT_FILTER, quantity: QUANTITY, condition: CONDITION, startProcedure, getEffectiveMiracleOffer })
 setLibraryEntryHistoryRecorder(recordTurnHistory)
+wireDrawProgramRuns({ createContinuation, runContinuation, validateProgram, startProcedure, findBattlefieldCard })
 
 export const EFFECT_DECISION_KIND = 'effect-decision'
 
@@ -370,8 +375,12 @@ function applyAnswer(turnState, continuation, choice, seats, getLocalLandCardNam
   if (parsed.error) return { ok: false, error: parsed.error }
   if (parsed.answer.type === 'payCost' && parsed.answer.value !== 'decline') {
     const payer = seats.find((seat) => seat.id === continuation.pending.chooserSeatId && !seat.isEliminated)
+    const payRestrictions = continuation.pending.cumulativeUpkeep === true ? 'cumulative-upkeep' : undefined
+    const canPayLife = Boolean(payer) && !doesBattlefieldProhibitLifePaymentForCosts(seats)
+    const maxLife = canPayLife ? payableLife(seats, turnState, payer) : 0
     const ways = payer ? manaPaymentWays(continuation.pending.mana,
-      (mana) => Boolean(getManaPayment(payer, mana, undefined, false, false, seats))) : []
+      (mana, life = 0) => (life <= 0 || (canPayLife && payer.lifeTotal >= life && maxLife >= life))
+        && Boolean(getManaPayment(payer, mana, payRestrictions, false, false, seats))) : []
     if (!ways.some((way) => parsed.answer.value === 'pay' || way.value === parsed.answer.value)) {
       return { ok: false, error: 'You no longer have enough mana to pay.' }
     }
@@ -460,14 +469,16 @@ export function delayedTriggerHolds(seats, turnState, trigger) {
 
 // Legacy rules functions procedures need (registered by the rules modules,
 // which the engine cannot import).
-const procedureHelpers = {}
-const procedureCompletionHandlers = new Map()
+var procedureHelpers
+var procedureCompletionHandlers
+procedureHelpers ??= {}
+procedureCompletionHandlers ??= new Map()
 export function registerProcedureHelpers(helpers) {
-  Object.assign(procedureHelpers, helpers)
+  Object.assign((procedureHelpers ??= {}), helpers)
 }
 
 export function registerProcedureCompletionHandler(kind, handler) {
-  if (typeof kind === 'string' && typeof handler === 'function') procedureCompletionHandlers.set(kind, handler)
+  if (typeof kind === 'string' && typeof handler === 'function') (procedureCompletionHandlers ??= new Map()).set(kind, handler)
 }
 
 export function completeProcedure(kind, seats, turnState, bindings, triggerDefinitions, events = []) {
@@ -657,10 +668,77 @@ export function validInstructionContinuation(instruction) {
     && validateContinuation(instruction.effectContinuation) === null
 }
 
+// Triggered abilities defined directly as engine programs.
+export const TRIGGER_CONDITION = object({
+  events: arrayOf(string({ maxLength: 60, pattern: /^[a-z][a-z-]{0,59}$/ }), { min: 1, max: 20 }),
+  self: optional(boolean()),
+  controller: optional(literal('you', 'opponent')),
+  object: optional(OBJECT_FILTER),
+})
+
+export function isProgramTrigger(definition) {
+  return Boolean(definition && typeof definition === 'object' && definition.when && definition.program)
+}
+
+export function validProgramTrigger(definition) {
+  return TRIGGER_CONDITION.check(definition.when, 'when') === null
+    && validateProgram(definition.program) === null
+}
+
+function triggerEventTypes(when) {
+  return when.events.flatMap((type) => type === 'leaves-battlefield' ? LEFT_BATTLEFIELD_EVENTS : [type])
+}
+
+function matchesProgramTrigger(seats, turnState, definition, event) {
+  const { when } = definition
+  if (!triggerEventTypes(when).includes(event.type)) return false
+  if (when.self === true && event.cardId !== definition.sourceCardId) return false
+  if (when.controller === 'you' && event.seatId !== definition.controllerSeatId) return false
+  if (when.controller === 'opponent'
+    && (!Number.isSafeInteger(event.seatId) || event.seatId === definition.controllerSeatId)) return false
+  if (when.object) {
+    const found = typeof event.cardId === 'string' ? findBattlefieldCard(seats, event.cardId) : null
+    const ctx = { seats, turnState, stackObject: { controllerSeatId: definition.controllerSeatId,
+      sourceCardId: definition.sourceCardId }, bindings: {} }
+    if (!found || !matchesObject(ctx, found.card, found.seat, when.object)) return false
+  }
+  return true
+}
+
+export function collectProgramTriggers(seats, turnState, events, definitions, orderIndex) {
+  const pending = []
+  for (const definition of definitions) {
+    if (!validProgramTrigger(definition) || !orderIndex.has(definition.controllerSeatId)) continue
+    for (const event of events) {
+      if (!matchesProgramTrigger(seats, turnState, definition, event)) continue
+      pending.push({
+        kind: 'triggeredAbility',
+        controllerSeatId: definition.controllerSeatId,
+        sourceCardId: definition.sourceCardId ?? null,
+        ...(definition.sourceCardSnapshot ? { cardSnapshot: definition.sourceCardSnapshot } : {}),
+        ...(definition.targetKind ? { targetKind: definition.targetKind } : {}),
+        label: definition.label ?? 'Triggered ability',
+        instructions: [{
+          type: 'effectProgram',
+          ...(typeof definition.label === 'string' ? { label: definition.label } : {}),
+          program: structuredClone(definition.program),
+          ...(definition.targets ? {
+            targets: structuredClone(definition.targets),
+            ...(definition.targets.some((target) => target.cardId === 'targetCard') ? { targetCardId: 'targetCard' } : {}),
+            ...(definition.targets.some((target) => target.seatId === 'targetSeat') ? { targetSeatId: 'targetSeat' } : {}),
+          } : {}),
+          ...(typeof event.cardId === 'string' ? { eventCardId: event.cardId } : {}),
+          ...(Number.isSafeInteger(event.seatId) ? { eventSeatId: event.seatId } : {}),
+        }],
+        apnapIndex: orderIndex.get(definition.controllerSeatId),
+      })
+    }
+  }
+  return pending
+}
+
 export { collectDelayedTriggers, END_OF_COMBAT_STEP_EVENT, sanitizeDelayedTriggers } from './delayed.mjs'
-export { collectProgramTriggers, isProgramTrigger, validProgramTrigger } from './triggers.mjs'
-// B15: draw replacements' programs.
-export { startDrawProgramReplacement } from './draw-replacement-runs.mjs'
+export { startDrawProgramReplacement }
 export { validateProgram }
 export {
   toActivatedAbility, toReplacementEffects, toStaticEffects,

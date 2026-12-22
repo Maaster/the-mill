@@ -27,6 +27,7 @@ import { counterAddedEvent } from '../../counter-helpers.mjs'
 import { controlsAvernaCascadeLand } from '../../domains/casting-and-spells.mjs'
 import { linkExiledCard } from '../../exile-and-escape-helpers.mjs'
 import { evaluateQuantity } from '../../quantities.mjs'
+import { randomInt } from '../../random.mjs'
 import { resolvePlayer } from '../../refs.mjs'
 import { PLAYER_TURN_MARKS } from './player-turn-marks.mjs'
 import { sourceId } from './shared.mjs'
@@ -374,7 +375,7 @@ export const PLAYER_MARKS = {
   cascadeBegun: (ctx, seat, step) => {
     const manaValue = step.data?.manaValue
     const hasAverna = controlsAvernaCascadeLand(ctx.seats, ctx.turnState, seat.id)
-    const response = beginCascade(seat, manaValue, Math.random, { holdExiledIfEmpty: hasAverna })
+    const response = beginCascade(seat, manaValue, () => randomInt(1_000_000) / 1_000_000, { holdExiledIfEmpty: hasAverna })
     if (!response.ok) return response.error
     if (response.found && seat.pendingCascade) {
       seat.pendingCascade.keywordCascade = true
@@ -502,7 +503,7 @@ export const PLAYER_MARKS = {
       seat.handCount = seat.handCards.length
     }
     for (let index = revealed.length - 1; index > 0; index -= 1) {
-      const swapIndex = Math.floor(Math.random() * (index + 1))
+      const swapIndex = randomInt(index + 1)
       ;[revealed[index], revealed[swapIndex]] = [revealed[swapIndex], revealed[index]]
     }
     seat.mainDeck.unshift(...revealed)

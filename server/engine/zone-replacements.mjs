@@ -95,18 +95,34 @@ export function applyDiesExileReplacement(card, replacedBy, turnState, ownerSeat
 // RV42: creatures that die at the same time (a destroy effect for several, one check of state-based actions): the
 // replacements are read for all of them before any of them leaves (603.10a, 614.12), so a replacement whose source
 // dies too still applies, whatever the order the game handles them in.
-const simultaneousDeaths = new WeakMap()
+const HELD_DIES_SYM = Symbol('rv42.heldDiesReplacements')
 
 export function holdDiesReplacements(turnState, entries, read) {
-  if (!turnState || simultaneousDeaths.has(turnState) || entries.length < 2
+  if (!turnState || !Object.isExtensible(turnState) || turnState[HELD_DIES_SYM] || entries.length < 2
     || !(turnState.replacementEffects ?? []).some((effect) => effect.eventType === 'dies')) return () => {}
-  simultaneousDeaths.set(turnState, new Map(entries.map(({ card, seat }) => [card.id, read(card, seat)])))
-  return () => simultaneousDeaths.delete(turnState)
+  const map = new Map(entries.map(({ card, seat }) => [card.id, read(card, seat)]))
+  Object.defineProperty(turnState, HELD_DIES_SYM, {
+    value: map,
+    enumerable: true,
+    configurable: true,
+    writable: true,
+  })
+  return () => {
+    if (turnState[HELD_DIES_SYM] === map) delete turnState[HELD_DIES_SYM]
+  }
+}
+
+export function hasHeldDiesReplacements(turnState) {
+  return Boolean(turnState?.[HELD_DIES_SYM])
+}
+
+export function clearHeldDiesReplacements(turnState) {
+  if (turnState && HELD_DIES_SYM in turnState) delete turnState[HELD_DIES_SYM]
 }
 
 // The replacement read before the creatures left, or undefined without one held.
 export function heldDiesReplacement(turnState, cardId) {
-  return turnState ? simultaneousDeaths.get(turnState)?.get(cardId) : undefined
+  return turnState ? turnState[HELD_DIES_SYM]?.get(cardId) : undefined
 }
 
 // The leave event names the replacement's source: a "When you do" reflexive trigger of that source

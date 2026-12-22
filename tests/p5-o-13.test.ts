@@ -5,7 +5,7 @@ import { getBattlefieldTriggeredAbilities, refreshBattlefieldRuleEffects } from 
 import { declareAttacker, declareBlocker, passPriority, resolveCombatDamage } from '../server/combat-rules.mjs'
 import { isSuspected } from '../server/engine/ops/permanents.mjs'
 import { defaultRandomInt, resetRandomIntForTests, setRandomIntForTests } from '../server/engine/random.mjs'
-import { getStaticLibraryTopView } from '../server/rules-casting/library-top-permissions.mjs'
+import { getStaticLibraryTopView } from '../server/rules-casting/cast-permissions.mjs'
 import { activateKeywordAbility, activateLandAbility, playBasicLand, resolvePendingKeywordChoice } from '../server/rules-engine.mjs'
 import { tapBasicLandForMana } from '../server/rules-mana.mjs'
 import { resolveTopOfStack } from '../server/rules-resolution.mjs'

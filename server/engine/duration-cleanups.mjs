@@ -1,4 +1,5 @@
-// A14 (round 45): additive engine pieces of the clustered Round 44 follow-ups. No imports (rules-characteristics uses it).
+// A14 (round 45): additive engine pieces of the clustered Round 44 follow-ups. Pure leaf imports only (rules-characteristics uses it).
+import { getCounterAmount } from '../rules-state/rules-counters.mjs'
 
 // Hone counters (Dwalin, Weaponmaster): "Each hone counter on an Equipment grants +1/+0 to equipped creature." The power the
 // Equipment attached to `card` grant, read from the hone counters on them (an Equipment by its printed or current type line).
@@ -9,7 +10,7 @@ export function honeCounterPower(card, seats) {
     for (const permanent of seat.battlefieldCards ?? []) {
       if (permanent.attachedToCardId !== card.id || permanent.id === card.id) continue
       if (!/\bEquipment\b/.test(String(permanent.type_line ?? ''))) continue
-      const hone = Number.isSafeInteger(permanent.honeCounters) ? permanent.honeCounters : 0
+      const hone = getCounterAmount(permanent, 'hone')
       if (hone > 0) total += hone
     }
   }
@@ -73,9 +74,10 @@ export function linkedControlIsOver(seats, turnState, derive) {
     }
     if (typeof effect.controlLinkedWhileHasCounter === 'string') {
       const key = effect.controlLinkedWhileHasCounter
-      const amount = key === 'shield'
-        ? (Number.isSafeInteger(card?.namedCounters?.shield) ? card.namedCounters.shield : Number.isSafeInteger(card?.shieldCounters) ? card.shieldCounters : 0)
-        : (Number.isSafeInteger(card?.namedCounters?.[key]) ? card.namedCounters[key] : 0)
+      const amount = Math.max(
+        getCounterAmount(card, key),
+        Number.isSafeInteger(card?.namedCounters?.[key]) ? card.namedCounters[key] : 0,
+      )
       return amount <= 0
     }
     if (effect.controlLinkedRequiresSourceTapped !== true && effect.controlLinkedPowerAtMostSource !== true) return false

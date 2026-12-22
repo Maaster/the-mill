@@ -40,6 +40,5 @@ export {
   returnArtifactFromGraveyardForRules,
   returnGraveyardCardTappedForRules,
   putFaceDownCardOntoBattlefield,
-  matchesHandPermanentFilter,
   putPermanentCardOntoBattlefield,
 } from './rules-permanents/zone-exit-and-lki.mjs'

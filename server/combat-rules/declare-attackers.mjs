@@ -7,7 +7,13 @@ import { cardMatchesBandsWithOther, parseBandsWithOtherRestrictions } from '../e
 import { noteAttacked } from '../../shared/attacked-key.ts'
 import { extraLifeAttackTaxFromPlayerEffects } from '../engine/domains/planeswalkers-and-loyalty.mjs'
 import { matchesObject } from '../engine/filters.mjs'
-import { defenderAllowsAttack } from './defender-conditions.mjs'
+import {
+  aloneRestrictionError,
+  applicableAttackTaxes,
+  attackSacrificeChoices,
+  creatureCombatPayment,
+  defenderAllowsAttack,
+} from './restrictions-and-costs.mjs'
 import {
   attackDeclarationRestrictionError,
   attackingDoesntTapCreature,
@@ -17,7 +23,6 @@ import {
   recordAttackerTargetThisTurn,
   recordSeatAttackedSeatThisTurn,
 } from '../engine/combat-restrictions.mjs'
-import { applicableAttackTaxes, attackSacrificeChoices, creatureCombatPayment } from './payments.mjs'
 import {
   getActiveTauntTargetSeats,
   getAngelicArbiterAttackError,
@@ -34,10 +39,15 @@ import {
   recordCreatureAttackThisTurn,
 } from '../engine/domains/combat-runtime.mjs'
 import { moveCardToHand } from '../table/card-movement.mjs'
-import { cardHasRule, getCardEquipAbility, getCardRuleDefinition, getPlayerStatics } from '../card-rules.mjs'
+import {
+  cardHasRule,
+  doesBattlefieldProhibitLifePaymentForCosts,
+  getCardEquipAbility,
+  getCardRuleDefinition,
+  getPlayerStatics,
+} from '../card-rules.mjs'
 import { landHasRule } from '../engine/card-definition.mjs'
-import { aloneRestrictionError } from './block-requirements.mjs'
-import { deriveCardCharacteristics } from '../rules-engine.mjs'
+import { deriveCardCharacteristics, markSeatLostLifeThisTurn } from '../rules-engine.mjs'
 import { sacrificePermanentForRules } from '../rules-state.mjs'
 import { getCounterAmount, getPermanentCounterTypes } from '../rules-state/rules-counters.mjs'
 import { getManaPayment, spendManaPayment } from '../rules-mana.mjs'
@@ -79,9 +89,12 @@ export function declareAttacker(
     ))
   if (!check.ok) return check
   const {
+    effectiveActorSeatId,
     attacker,
     attackers,
     isDefendingBattle,
+    floodtideReturnEnchantment,
+    reservedMana,
     payments,
     lifeAttackTax,
     combatTapHelper,
@@ -92,21 +105,37 @@ export function declareAttacker(
     bandMembers,
     bandId,
   } = check
-  for (const payment of payments) {
-    if (payment.kind === 'mana') attacker.seat.manaCounters[payment.color] -= 1
-    else attacker.seat.lifeTotal -= payment.amount
+  if (floodtideReturnEnchantment) {
+    const ownerSeatId = Number.isSafeInteger(floodtideReturnEnchantment.ownerSeatId)
+      ? floodtideReturnEnchantment.ownerSeatId
+      : attacker.seat.id
+    const bounced = moveCardToHand(seats, { id: floodtideReturnEnchantment.id, targetSeatId: ownerSeatId })
+    if (!bounced.ok) return { ok: false, error: bounced.error }
   }
-  if (lifeAttackTax > 0) {
-    attacker.seat.lifeTotal -= lifeAttackTax
+  if (taxPayment) spendManaPayment(attacker.seat, taxPayment)
+  if (Object.values(reservedMana).some((v) => v > 0)) {
+    spendManaPayment(attacker.seat, reservedMana)
+  }
+  const attackEvents = []
+  const annexLifePaid = payments
+    .filter((payment) => payment.kind === 'life')
+    .reduce((total, payment) => total + payment.amount, 0)
+  const totalLifePaid = annexLifePaid + (lifeAttackTax > 0 ? lifeAttackTax : 0)
+  if (totalLifePaid > 0) {
+    attacker.seat.lifeTotal -= totalLifePaid
+    markSeatLostLifeThisTurn(turnState, attacker.seat.id, seats, totalLifePaid)
+    attackEvents.push(
+      { type: 'life-changed', seatId: attacker.seat.id, delta: -totalLifePaid },
+      { type: 'life-lost', seatId: attacker.seat.id, amount: totalLifePaid, sourceCardId: cardId, reason: 'attack-tax' },
+      { type: 'life-paid', seatId: attacker.seat.id, amount: totalLifePaid },
+    )
   }
   if (combatTapHelper) {
     combatTapHelper.card.rotation = 90
   }
-  if (taxPayment) spendManaPayment(attacker.seat, taxPayment)
-  const attackSacrificeEvents = []
   for (const sacrificeId of attackSacrifices.cardIds) {
     const sacrificed = sacrificePermanentForRules(seats, turnState, sacrificeId)
-    if (sacrificed?.event) attackSacrificeEvents.push(sacrificed.event)
+    if (sacrificed?.event) attackEvents.push(sacrificed.event)
   }
   if (exert === true) attacker.card.exertedTurnNumber = turnState.turnNumber
   if (exert === true) attacker.card.doesNotUntapNextTurn = true
@@ -115,6 +144,7 @@ export function declareAttacker(
     attacker.card.enlistPowerBonus = (attacker.card.enlistPowerBonus ?? 0) + enlistedPower
   }
   for (const member of bandMembers) member.bandId = bandId
+  turnState.attackers = attackers
   attackers.push({
     cardId,
     defenderSeatId,
@@ -129,14 +159,14 @@ export function declareAttacker(
   const attackedCreatureEntries = turnState.attackedCreatureEntriesThisTurn ??= []
   if (isCreatureWithEffects(attacker.card, seats, turnState)
     && !attackedCreatureEntries.some((entry) => entry.cardId === cardId)) {
-    attackedCreatureEntries.push({ cardId, seatId: actorSeatId })
+    attackedCreatureEntries.push({ cardId, seatId: effectiveActorSeatId })
   }
   attacker.card.hallsMistAttackedThisTurn = true
   if (defenderCardId === undefined) recordAttackerTargetThisTurn(turnState, cardId, defenderSeatId, attacker.card.battlefieldExits ?? 0)
-  recordSeatAttackedSeatThisTurn(seats, turnState, actorSeatId, defenderSeatId)
-  if (!hasKeyword(attacker.card, 'Vigilance', seats, turnState) && !attackingDoesntTapCreature(seats, turnState, actorSeatId)) attacker.card.rotation = 90
+  recordSeatAttackedSeatThisTurn(seats, turnState, effectiveActorSeatId, defenderSeatId)
+  if (!hasKeyword(attacker.card, 'Vigilance', seats, turnState) && !attackingDoesntTapCreature(seats, turnState, effectiveActorSeatId)) attacker.card.rotation = 90
   delete turnState.attackerCorrectionRequired
-  return attackSacrificeEvents.length ? { ok: true, events: attackSacrificeEvents } : { ok: true }
+  return attackEvents.length ? { ok: true, events: attackEvents } : { ok: true }
 }
 
 function validateDeclareAttackerReadOnly(
@@ -208,7 +238,7 @@ function validateDeclareAttackerReadOnly(
   }
   const activeGoaders = getGoadingSeatIds(attacker.card, seats, turnState)
   const opponentsOtherThanGoaders = seats.filter((seat) =>
-    seat.id !== actorSeatId && seat.resumeToken && !seat.isEliminated
+    seat.id !== effectiveActorSeatId && seat.resumeToken && !seat.isEliminated
     && !activeGoaders.includes(seat.id))
   const defendingSeatId = defenderCardId ? defenderSeatId : defender.id
   if (activeGoaders.length > 0 && opponentsOtherThanGoaders.length > 0
@@ -219,7 +249,7 @@ function validateDeclareAttackerReadOnly(
     && (!defendingPermanent
       || (isDefendingBattle
         ? defendingPermanent.card.battleProtectorSeatId !== defenderSeatId
-          || defenderSeatId === actorSeatId
+          || defenderSeatId === effectiveActorSeatId
         : defendingPermanent.seat.id !== defenderSeatId
           || !/\bPlaneswalker\b/i.test(defendingPermanentTypeLine)))) {
     return { ok: false, error: 'Choose a planeswalker or a Battle protected by the defending player.' }
@@ -243,6 +273,7 @@ function validateDeclareAttackerReadOnly(
   const attackerCharacteristics = getCharacteristics(attacker.card, seats, turnState)
   const islandSanctuaryErr = getIslandSanctuaryAttackError(turnState, attackerCharacteristics, defenderSeatId, defenderCardId)
   if (islandSanctuaryErr) return { ok: false, error: islandSanctuaryErr }
+  let floodtideReturnEnchantment = null
   if (needsFloodtideSerpentReturnCost(seats, turnState, attacker.card, cardHasRule, hasLostAllAbilities)) {
     const returnEnchId = attackTaxPayments?.returnEnchantmentCardId
     const ench = typeof returnEnchId === 'string'
@@ -252,9 +283,7 @@ function validateDeclareAttackerReadOnly(
     if (!ench) {
       return { ok: false, error: `${attacker.card.name} can't attack unless you return an enchantment you control to its owner's hand.` }
     }
-    const ownerSeatId = Number.isSafeInteger(ench.ownerSeatId) ? ench.ownerSeatId : attacker.seat.id
-    const bounced = moveCardToHand(seats, { id: ench.id, targetSeatId: ownerSeatId })
-    if (!bounced.ok) return { ok: false, error: bounced.error }
+    floodtideReturnEnchantment = ench
   }
   if (!defenderAllowsAttack(seats, turnState, attackerCharacteristics, defenderSeatId, defendingPermanent?.card ?? null)) {
     const needsDefenderPermanent = !defenderAllowsAttack(seats, turnState,
@@ -270,7 +299,7 @@ function validateDeclareAttackerReadOnly(
   const nextTurnRestriction = attacker.card.cantAttackDuringControllerNextTurn
   if (attacker.card.cantAttackTurnNumber === turnState.turnNumber
     || attacker.card.cantAttackBlockUntilNextTurn
-    || nextTurnRestriction && nextTurnRestriction.controllerSeatId === actorSeatId && turnState.turnNumber > nextTurnRestriction.createdTurnNumber
+    || nextTurnRestriction && nextTurnRestriction.controllerSeatId === effectiveActorSeatId && turnState.turnNumber > nextTurnRestriction.createdTurnNumber
       && (nextTurnRestriction.exits ?? 0) === (attacker.card.battlefieldExits ?? 0)) {
     return { ok: false, error: 'This creature cannot attack this turn.' }
   }
@@ -307,7 +336,7 @@ function validateDeclareAttackerReadOnly(
     landHasRule(getLandRulesDefinition(permanent), 'preventsAttackIfAttackedLastTurn')))
   if (hallsOfMistActive
     && attacker.card.hallsMistAttackedLastTurn === true
-    && attacker.card.hallsMistAttackedControllerSeatId === actorSeatId) {
+    && attacker.card.hallsMistAttackedControllerSeatId === effectiveActorSeatId) {
     return { ok: false, error: 'A creature that attacked during your last turn cannot attack this turn.' }
   }
   const attackerPower = getPower(attacker.card, seats, turnState)
@@ -333,7 +362,7 @@ function validateDeclareAttackerReadOnly(
   }
   const attackers = getAttackers(turnState)
   const a9AttackError = attackDeclarationRestrictionError(
-    seats, turnState, actorSeatId, attacker, defender, defendingPermanent, attackerCharacteristics, attackers,
+    seats, turnState, effectiveActorSeatId, attacker, defender, defendingPermanent, attackerCharacteristics, attackers,
   )
   if (a9AttackError) return { ok: false, error: a9AttackError }
   const crawlspaceController = defender.battlefieldCards?.some((permanent) =>
@@ -394,7 +423,7 @@ function validateDeclareAttackerReadOnly(
       return { ok: false, error: 'Only a creature with Enlist can enlist another creature.' }
     }
     enlistedCreature = findBattlefieldCard(seats, enlistedCardId)
-    if (!enlistedCreature || enlistedCreature.seat.id !== actorSeatId
+    if (!enlistedCreature || enlistedCreature.seat.id !== effectiveActorSeatId
       || enlistedCreature.card.id === attacker.card.id
       || !isCreatureWithEffects(enlistedCreature.card, seats, turnState)
       || (enlistedCreature.card.rotation ?? 0) !== 0
@@ -408,6 +437,14 @@ function validateDeclareAttackerReadOnly(
       return { ok: false, error: 'Enlist requires the tapped creature to have numeric power.' }
     }
   }
+  const playerStatics = getPlayerStatics(seats, turnState, attacker.seat.id)
+  const lifePaymentProhibited = Boolean(
+    playerStatics.cantLoseLife
+    || playerStatics.lifeTotalCantChange
+    || doesBattlefieldProhibitLifePaymentForCosts(seats),
+  )
+  const reservedMana = { white: 0, blue: 0, black: 0, red: 0, green: 0, colorless: 0 }
+  let reservedLife = 0
   const annexes = isDefendingBattle
     ? []
     : (defender.battlefieldCards ?? []).filter((permanent) =>
@@ -417,22 +454,20 @@ function validateDeclareAttackerReadOnly(
     const tax = getCardRuleDefinition(annex).combatRules.attackTax
     const manaColor = tax.manaColor ?? 'white'
     const lifeAmount = tax.life ?? 2
+    const availableColorMana = Math.max(0, (attacker.seat.manaCounters?.[manaColor] ?? 0) - (reservedMana[manaColor] ?? 0))
+    const availableLife = lifePaymentProhibited ? 0 : Math.max(0, (attacker.seat.lifeTotal ?? 0) - reservedLife)
     const selected = attackTaxPayments?.[annex.id]
-      ?? ((attacker.seat.manaCounters?.[manaColor] ?? 0) > 0 ? 'mana' : 'life')
-    if (selected === 'mana' && (attacker.seat.manaCounters?.[manaColor] ?? 0) > 0) {
+      ?? (availableColorMana > 0 ? 'mana' : 'life')
+    if (selected === 'mana' && availableColorMana >= 1) {
+      reservedMana[manaColor] = (reservedMana[manaColor] ?? 0) + 1
       payments.push({ kind: 'mana', color: manaColor })
-    } else if (selected === 'life' && attacker.seat.lifeTotal >= lifeAmount) {
+    } else if (selected === 'life' && !lifePaymentProhibited && availableLife >= lifeAmount) {
+      reservedLife += lifeAmount
       payments.push({ kind: 'life', amount: lifeAmount })
     } else {
       return { ok: false, error: `Pay ${manaColor} or ${lifeAmount} life for ${annex.name} before attacking that player or planeswalker.` }
     }
   }
-  // AT1: "creatures can't attack you [or planeswalkers you control] unless
-  // their controller pays {N} for each" (508.1h-j): the total of the taxes on
-  // this attack, paid from the attacking player's mana pool as it is declared.
-  // MY4: counted taxes, taxes on some attackers only, and the creature's own
-  // attack costs ("can't attack unless you pay {N}").
-  // RV47: a battle isn't its protector or a planeswalker, so the static taxes don't cover it; an effect on any attack does (War Tax).
   const attackTaxes = [
     ...isDefendingBattle ? [] : applicableAttackTaxes(seats, turnState,
       getPlayerStatics(seats, turnState, defender.id).attackTaxes
@@ -446,12 +481,29 @@ function validateDeclareAttackerReadOnly(
       (c) => getPermanentCounterTypes(c).reduce((sum, type) => sum + Math.max(0, getCounterAmount(c, type)), 0))
   const whipgrassTax = getWhipgrassClericTax(seats, turnState, attacker.card, (c) => getCharacteristics(c, seats, turnState))
   const attackTax = attackTaxes.reduce((total, tax) => total + tax.amount, 0) + ownAttackCost + perCounterTax + whipgrassTax
-  const taxPayment = attackTax > 0 ? getManaPayment(attacker.seat, { generic: attackTax }, null, false, false, seats) : null
+  const seatAfterReservedMana = Object.values(reservedMana).some((v) => v > 0)
+    ? {
+      ...attacker.seat,
+      manaCounters: Object.fromEntries(Object.entries(attacker.seat.manaCounters ?? {}).map(([c, amt]) => [
+        c,
+        Math.max(0, (Number.isSafeInteger(amt) ? amt : 0) - (reservedMana[c] ?? 0)),
+      ])),
+      ...(attacker.seat.snowManaCounters ? {
+        snowManaCounters: Object.fromEntries(Object.entries(attacker.seat.snowManaCounters).map(([c, amt]) => [
+          c,
+          Math.min(
+            Math.max(0, (Number.isSafeInteger(attacker.seat.manaCounters?.[c]) ? attacker.seat.manaCounters[c] : 0) - (reservedMana[c] ?? 0)),
+            Number.isSafeInteger(amt) ? amt : 0,
+          ),
+        ])),
+      } : {}),
+    }
+    : attacker.seat
+  const taxPayment = attackTax > 0 ? getManaPayment(seatAfterReservedMana, { generic: attackTax }, null, false, false, seats) : null
   if (attackTax > 0 && !taxPayment) {
     const names = [...attackTaxes.filter((tax) => tax.amount > 0).map((tax) => tax.name), ...(ownAttackCost > 0 ? [attacker.card.name] : []), ...(perCounterTax > 0 ? ['counters attack tax'] : [])]
     return { ok: false, error: `Pay {${attackTax}} (${names.join(', ')}) from your mana pool before attacking with this creature.` }
   }
-  // P6.4B: Hollow Warrior — can't attack unless you tap an untapped creature you control not declared as attacking this combat.
   let combatTapHelper = null
   if (cardHasRule(attacker.card, 'combatCostTapUntappedCreature', seats, turnState) === true
     && !hasLostAllAbilities(attacker.card, seats, turnState)) {
@@ -464,7 +516,6 @@ function validateDeclareAttackerReadOnly(
     }
     combatTapHelper = helperFound
   }
-  // A11H: its own sacrifice costs ("can't attack unless you sacrifice a land"): attackTaxPayments[cardId].sacrificeCardIds.
   const attackSacrifices = attackSacrificeChoices(seats, turnState, getCharacteristics(attacker.card, seats, turnState), attacker,
     attackTaxPayments?.[cardId]?.sacrificeCardIds)
   if (attackSacrifices.error) {
@@ -474,7 +525,6 @@ function validateDeclareAttackerReadOnly(
   if (exert !== undefined && exert !== null && exert !== false) {
     const exertOption = getCharacteristics(attacker.card, seats, turnState).mayExertAsAttacks
     if (exert !== true || !exertOption) return { ok: false, error: 'This creature can\'t be exerted as it attacks.' }
-    // "If this creature hasn't been exerted this turn" (Combat Celebrant).
     if (exertOption === 'ifNotExertedThisTurn' && attacker.card.exertedTurnNumber === turnState.turnNumber) {
       return { ok: false, error: 'This creature has already been exerted this turn.' }
     }
@@ -482,18 +532,20 @@ function validateDeclareAttackerReadOnly(
   const lifeAttackTax = isDefendingBattle ? 0
     : extraLifeAttackTaxFromPlayerEffects(turnState, defender.id, defenderCardId !== undefined, defenderCardId !== undefined && !isDefendingBattle)
   if (lifeAttackTax > 0) {
-    const canPayLife = !getPlayerStatics(seats, turnState, attacker.seat.id).cantLoseLife
-      && !getPlayerStatics(seats, turnState, attacker.seat.id).lifeTotalCantChange
-      && (attacker.seat.lifeTotal ?? 0) >= lifeAttackTax
+    const canPayLife = !lifePaymentProhibited
+      && ((attacker.seat.lifeTotal ?? 0) - reservedLife) >= lifeAttackTax
     if (!canPayLife) {
       return { ok: false, error: `Pay ${lifeAttackTax} life to attack with this creature.` }
     }
   }
   return {
     ok: true,
+    effectiveActorSeatId,
     attacker,
     attackers,
     isDefendingBattle,
+    floodtideReturnEnchantment,
+    reservedMana,
     payments,
     lifeAttackTax,
     combatTapHelper,

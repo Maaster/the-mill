@@ -1,4 +1,4 @@
-import { keepRestrictedManaUntilEndOfTurn } from '../engine/mana-ability-helpers.mjs'
+import { keepRestrictedManaUntilEndOfTurn, manaActivation } from '../engine/mana-ability-helpers.mjs'
 // Canonical mana production by a rules effect: Damping Sphere, spending
 // restrictions, provenance for spend effects, Firebending, mana that lasts
 // until end of turn, and the mana-produced event. Moved unchanged from the
@@ -11,7 +11,6 @@ import { hasPlayerEffect } from '../rules-state/player-effects.mjs'
 import { hasColoredManaToWhiteReplacement } from '../engine/domains/layers-and-text.mjs'
 import { getChaosMoonModesThisTurn } from '../engine/domains/zone-and-target-rules.mjs'
 import { applyLandManaReplacementColor, isBasicLandCard, recordPlayerBend } from '../engine/domains/mana-rules.mjs'
-import { manaActivation } from '../engine/mana-spend-programs.mjs'
 import { addTriggeredManaWhenTapped, isSnowSource, noteSnowMana } from './triggered-mana.mjs'
 
 // `spec`: the legacy mana description ({ seatId, color, spellRestriction,
@@ -146,7 +145,16 @@ export function addManaForRules(seats, turnState, stackObject, spec, events, res
     return undefined
   }
   const currentMana = seat.manaCounters[spec.color] ?? 0
-  const isFirebending = spec.firebending !== false && spec.color === 'red'
+  const isFirebending = spec.color === 'red'
+    && spec.firebending !== false
+    && spec.persistsUntilEndOfTurn !== true
+    && (spec.firebending === true
+      || spec.isFirebendingAbility === true
+      || (stackObject?.kind === 'triggeredAbility'
+        && Array.isArray(stackObject.instructions)
+        && stackObject.instructions.some((inst) =>
+          /\bfirebending\b|\buntil end of combat, you don't lose this mana\b/i.test(String(inst?.label ?? ''))
+          || Array.isArray(inst?.program) && inst.program.some((step) => step?.op === 'addMana' && step.firebending === true))))
   seat.firebendingManaCounters ??= { red: 0 }
   const persistentMana = isFirebending ? seat.firebendingManaCounters.red ?? 0 : 0
   if (!Number.isSafeInteger(currentMana) || currentMana < 0

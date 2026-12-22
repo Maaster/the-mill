@@ -14,7 +14,7 @@ import { clearCardAttachments, countBattlefieldExit } from '../../rules-state.mj
 import { clearBattlefieldState } from '../../table/card-movement.mjs'
 import { putFaceDownCardOntoBattlefield } from '../../rules-permanents.mjs'
 import { attackTargetOptions, recordChosenAttack } from './tokens.mjs'
-import { flipCoinForPlayer } from '../../rules-state/random-events.mjs'
+import { flipCoinForPlayer } from './dice.mjs'
 import { runResumableDamageBatch } from '../resumable-events.mjs'
 
 function effectiveOwnerSeatId(card, controllerSeatId) {

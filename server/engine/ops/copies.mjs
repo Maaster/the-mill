@@ -16,6 +16,7 @@ import { randomUUID } from 'node:crypto'
 import { controlsTwinningStaff, copySpellForRules, copyStackObjectForRules } from '../../rules-stack/rules-stack-copies.mjs'
 import { moveCardToExile } from '../../table/card-movement.mjs'
 import { applyTokenCopyExceptions as applyCopyExceptions } from '../copy-exceptions.mjs'
+import { randomInt } from '../random.mjs'
 import { attachedHostId, BINDING_NAME, OBJECT_SET, PLAYER_REF, resolveObjects, resolvePlayer } from '../refs.mjs'
 import { arrayOf, boolean, integer, json, literal, object, optional, string, union } from '../schema.mjs'
 import { defineOp } from './define.mjs'
@@ -482,7 +483,7 @@ export const copyRandomNonlandFromGraveyard = defineOp({
     const candidates = player?.graveyardCards?.filter((card) =>
       !/\bLand\b/i.test((card.type_line ?? '').split(/\s+[—-]/, 1)[0])) ?? []
     if (candidates.length === 0) return undefined
-    const card = candidates[Math.floor(Math.random() * candidates.length)]
+    const card = candidates[randomInt(candidates.length)]
     card.ownerSeatId ??= player.id
     linkExiledCard(card, ctx.stackObject)
     const moved = moveCardToExile(ctx.seats, { id: card.id, sourceZone: 'graveyard',
@@ -653,4 +654,42 @@ export const createLostPlayerCopies = defineOp({
     return undefined
   },
   describe: () => 'create token copies of permanents a losing player controlled',
+})
+
+function setCopyColors(card, colors) {
+  const withoutDevoid = (object) => (Array.isArray(object.keywords)
+    ? { keywords: object.keywords.filter((keyword) => String(keyword).toLowerCase() !== 'devoid') } : {})
+  Object.assign(card, { colors: [...colors] }, withoutDevoid(card))
+  if (Array.isArray(card.card_faces)) card.card_faces = card.card_faces.map((face) => ({ ...face, colors: [...colors], ...withoutDevoid(face) }))
+  delete card.printedSpellColors
+  delete card.printedCardColors
+}
+
+export const copySpellWithColors = defineOp({
+  op: 'copySpellWithColors',
+  fields: { stackObjectId: string({ maxLength: 64 }), count: integer({ min: 1, max: 100 }), for: optional(PLAYER_REF),
+    chooseNewTargets: optional(literal(true)), colors: arrayOf(literal('W', 'U', 'B', 'R', 'G'), { min: 0, max: 5 }) },
+  execute(ctx, step) {
+    const copier = step.for === undefined ? null : resolvePlayer(ctx, step.for)
+    if (step.for !== undefined && !copier) return undefined
+    const stack = getRuntimeArray(ctx.turnState, 'stack')
+    const before = new Set(stack.map((item) => item.id))
+    const eventsBefore = ctx.events.length
+    const error = copySpellForRules(ctx.seats, ctx.turnState, ctx.stackObject,
+      { sourceStackObjectId: step.stackObjectId, count: step.count,
+        ...(copier ? { controllerSeatId: copier.id } : {}),
+        ...(step.chooseNewTargets ? { chooseNewTargets: true } : {}) }, ctx.events)
+    if (error) return step.error ?? error
+    const copies = new Set()
+    for (const item of stack) {
+      if (before.has(item.id) || item.kind !== 'spell' || item.spellCopy !== true || !item.cardSnapshot) continue
+      setCopyColors(item.cardSnapshot, step.colors)
+      copies.add(item.id)
+    }
+    for (const event of ctx.events.slice(eventsBefore)) {
+      if (event.type === 'spell-copied' && copies.has(event.stackObjectId)) event.spellColors = [...step.colors]
+    }
+    return undefined
+  },
+  describe: (step) => `copy a spell as [${step.colors.join(', ')}]`,
 })

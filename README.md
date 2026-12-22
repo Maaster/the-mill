@@ -7,8 +7,18 @@
 ## Features
 
 - **Real-Time Multiplayer Tabletop**
-  - Live synchronized table over Socket.IO with per-seat private visibility (hands, face-down cards, libraries), drag-and-drop card manipulation, context menus, card inspector, and persistent table saves.
+  - Live synchronized table over Socket.IO with per-seat private visibility (hands, face-down cards, libraries), drag-and-drop card manipulation, context menus, card inspector, persistent table saves, and a unanimous multiplayer **Reset Table Vote** when 2+ humans are seated so accidental clicks cannot wipe a live game.
   - Supports multi-player pods (including Commander) with turn/priority controls, combat dialogs, and board-state export.
+- **Self-Hosted Playgroup Security (`SITE_PASSWORD`)**
+  - Optional built-in password-only `/login` gate protecting HTML pages, `/api/*` endpoints, and Socket.IO WebSocket handshakes with a 30-day signed `HttpOnly` session cookie and per-IP brute-force lockout (transparent when unset for local LAN/dev).
+- **Multi-Table Homescreen, Pause/Resume & Completed Game Review**
+  - Concurrent tables managed from the `/` lobby (`/` homescreen + `/table/:id` live table routes), mid-game pause/resume with automatic AI seat reattachment, and read-only post-game review with all hands revealed.
+- **Completed Game Replay Timeline**
+  - Deduplicated, gzipped turn-by-turn replay timeline (`replay.json.gz`) for completed games with historical board and game-log scrubbing.
+- **Undo Action**
+  - Bounded per-player action undo (`undo-last-action`) that automatically clears across priority/step transitions and hidden-information events (draws, reveals, shuffles, dice/coin rolls).
+- **Player Profiles & Lifetime Statistics**
+  - Persistent player profiles (`players.json`) tracking games played, wins/losses/draws, win streaks, pod placements, and lifetime life/damage/cast/combat totals.
 - **Native MTG Effect & Rules Engine**
   - 100% native card definitions compiled from `server/card-scripts/base/`, deterministic `server/card-scripts/oracle-compiler/`, and hand-authored `server/card-scripts/authored/` modules.
   - Full turn structure, priority, stack, targeting, layers and continuous effects, replacement effects, delayed/reflexive triggers, combat, state-based actions, and mana payment / auto-tap.
@@ -17,12 +27,12 @@
 - **AI Opponents & Self-Play**
   - Built-in heuristic AI bots can fill seats in live multiplayer tables, or run automated headless and browser UI self-play games.
 - **Deck Import & Management**
-  - Import decks from **Moxfield** (rate-limited via `MOXFIELD_USER_AGENT`) or plain-text decklists, save decks locally, and manage sideboards.
+  - Import decks from **Moxfield** (rate-limited via `MOXFIELD_USER_AGENT`), **Archidekt**, or plain-text decklists—supporting Commander, Partner Commanders, Companion, and Sideboard/Wishboard—and save decks locally.
 - **Offline-First Card Catalog & Local `.webp` Images**
-  - Local SQLite English paper card catalog (`cards.sqlite`) unpacked automatically on `npm install`—no live Scryfall dependency required at runtime.
+  - Local SQLite English paper card catalog (`cards.sqlite`) unpacked automatically on `npm install` and seeded into `/data` on first Docker container boot—no live Scryfall dependency required at runtime.
   - Optional local `.webp` card image sync (via the Deck Import UI or `npm run images:sync`) with automatic fallback to Scryfall when an image is not yet cached.
 - **Built-In Rules Judge Bot**
-  - Optional AI-powered Rules Judge (supports Gemini or any OpenAI-compatible API via `JUDGE_API_KEY`) with an offline **Engine Diagnostics** mode powered by live engine probes and the bundled Comprehensive Rules.
+  - Optional AI-powered Rules Judge (supports Gemini or any OpenAI-compatible API via `JUDGE_API_KEY`, `GEMINI_API_KEY`, or `OPENAI_API_KEY`) with an offline **Engine Diagnostics** mode powered by live engine probes and the bundled Comprehensive Rules.
 
 ---
 
@@ -71,14 +81,18 @@ Configure the server using environment variables (see [`.env.example`](.env.exam
 | Variable | Default | Description |
 | --- | --- | --- |
 | `SOCKET_PORT` | `3001` | HTTP and Socket.IO server port. |
-| `ALLOWED_ORIGINS` | *(same-origin; localhost in dev)* | Comma-separated allowed cross-origin browser origins for HTTP API and Socket.IO. |
-| `TABLE_STATE_PATH` | `./data/table-state.json` | Path to persist table state across restarts. |
-| `CARD_DATABASE_PATH` | `./data/cards.sqlite` | Path to the local SQLite card catalog. |
-| `CARD_IMAGES_DIR` | `./data/card-images` | Directory for locally cached `.webp` card images. |
-| `PLAYERS_PATH` | `./data/players.json` | Path to persisted player profiles. |
-| `SAVED_DECKS_PATH` | `./data/saved-decks.json` | Path to saved decks storage. |
-| `MOXFIELD_USER_AGENT` | *(unset)* | Custom User-Agent string provided by Moxfield. Required to enable Moxfield deck imports. |
-| `JUDGE_API_KEY` | *(unset)* | API key for the AI Rules Judge Bot (also checks `GEMINI_API_KEY`). Omit for offline Engine Diagnostics mode. |
+| `SITE_PASSWORD` | *(unset — open LAN)* | Optional shared password gating all HTTP routes, SPA views, and Socket.IO connections behind a password-only sign-in screen and 30-day `HttpOnly` cookie. |
+| `ALLOWED_ORIGINS` | *(same-origin; localhost in dev)* | Optional strict comma-separated origin allowlist for HTTP API and Socket.IO (e.g., `https://mill.domain1.com,https://mill.domain2.com`). When unset, same-origin requests matching `Host` (plus `https://` behind `X-Forwarded-Proto: https`) are allowed automatically; if set, include any LAN IP origin you also open directly in a browser. |
+| `TRUST_PROXY` | `1` | Trust `X-Forwarded-For` / `X-Forwarded-Proto` headers from a local reverse proxy (e.g., Nginx Proxy Manager). Set to `0` only if exposing Node directly without a reverse proxy. |
+| `TABLES_DIR` | `<dirname(TABLE_STATE_PATH)>/tables` | Multi-table persistence directory storing `index.json`, `<tableId>/state.json`, and `<tableId>/replay.json.gz`. |
+| `TABLE_STATE_PATH` | `./data/table-state.json` | Legacy single-table migration path and default parent directory anchor for `TABLES_DIR`, `CARD_DATABASE_PATH`, `CARD_IMAGES_DIR`, `PLAYERS_PATH`, and `SAVED_DECKS_PATH`. |
+| `CARD_DATABASE_PATH` | `<dirname(TABLE_STATE_PATH)>/cards.sqlite` | Path to the local SQLite card catalog (seeded and unpacked automatically from `cards.sqlite.gz`). |
+| `CARD_IMAGES_DIR` | `<dirname(TABLE_STATE_PATH)>/card-images` | Directory for locally cached `.webp` card images. |
+| `PLAYERS_PATH` | `<dirname(TABLE_STATE_PATH)>/players.json` | Path to persistent player profiles and lifetime gameplay statistics. |
+| `SAVED_DECKS_PATH` | `<dirname(TABLE_STATE_PATH)>/saved-decks.json` | Path to saved decks storage. |
+| `MOXFIELD_USER_AGENT` | *(unset)* | Custom User-Agent string provided by Moxfield. Required to enable Moxfield deck imports (Archidekt and plain-text imports work without configuration). |
+| `JUDGE_API_KEY` | *(unset)* | Primary API key for the AI Rules Judge Bot (falls back to `GEMINI_API_KEY` or `OPENAI_API_KEY`). Omit for offline Engine Diagnostics mode. |
+| `GEMINI_API_KEY` / `OPENAI_API_KEY` | *(unset)* | Provider-specific fallback API key aliases used by the AI Rules Judge Bot when `JUDGE_API_KEY` is unset. |
 | `JUDGE_MODEL` | `gemini-3.5-flash-lite` | Model name for the AI Rules Judge Bot. |
 | `JUDGE_API_BASE_URL` | Gemini OpenAI-compat URL | Custom OpenAI-compatible chat-completions endpoint (e.g., OpenAI, Ollama, vLLM). |
 | `JUDGE_TIMEOUT_MS` | `30000` | Request timeout in milliseconds for Judge LLM calls. |
@@ -257,4 +271,5 @@ Because all **32,681** digitally feasible cards compile down to the same ~120 sh
 - [`docs/mass-boardstate-testing-plan.md`](docs/mass-boardstate-testing-plan.md) — 5-tier cloud mass-boardstate & interaction testing architecture and Waves 1–10 record
 - [`docs/new-set-workflow.md`](docs/new-set-workflow.md) — Workflow for adding new sets, promos, and Comprehensive Rules updates
 - [`docs/unimplemented-cards.md`](docs/unimplemented-cards.md) & [`docs/silver-bordered-acorn-exclusions.md`](docs/silver-bordered-acorn-exclusions.md) — Documented exclusions
+- [`docs/security-audit.md`](docs/security-audit.md) — Security audit, `SITE_PASSWORD` protection, and internet-hosting threat model
 - [`UNRAID.md`](UNRAID.md) — Unraid and Nginx Proxy Manager deployment guide

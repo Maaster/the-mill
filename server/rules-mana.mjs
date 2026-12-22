@@ -1,5 +1,4 @@
 export {
-  MANA_COLORS,
   getLandManaOptionsForGame,
   getLandManaAbilityOptionsForGame,
   getActivatedAbilityManaRestrictions,

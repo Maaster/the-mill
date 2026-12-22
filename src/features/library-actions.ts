@@ -1,3 +1,4 @@
+import { sanitizeCardImageUrl } from '../domain/card-lookup.ts'
 import type { InspectionPlacement, InspectionResolution, PendingInspection, PendingLandcycling, SeatSnapshot, ServerResponse, TurnState } from '../models.ts'
 import { socket } from '../services/socket.ts'
 import { createEffectDecisionDialog, type LibraryCardPreview } from './effect-decision-dialog.ts'
@@ -13,6 +14,7 @@ export function initializeLibraryActions(
   ) => void,
   getTurnState: () => TurnState,
   cardPreview?: LibraryCardPreview,
+  isTableReadOnly: () => boolean = () => false,
 ) {
   let pendingInspection: PendingInspection | null = null
   let pendingLandcycling: PendingLandcycling | null = null
@@ -72,7 +74,7 @@ export function initializeLibraryActions(
 
       const image = document.createElement('img')
       image.className = 'inspection-card-image'
-      image.src = card.imageUrl
+      image.src = sanitizeCardImageUrl(card.imageUrl)
       image.alt = card.cardName
       item.append(image)
 
@@ -113,7 +115,7 @@ export function initializeLibraryActions(
       button.setAttribute('aria-label', `Choose ${card.name}, ${card.type_line}`)
 
       const image = document.createElement('img')
-      image.src = card.imageUrl
+      image.src = sanitizeCardImageUrl(card.imageUrl)
       image.alt = ''
       const name = document.createElement('strong')
       name.textContent = card.name
@@ -185,8 +187,9 @@ export function initializeLibraryActions(
         : serverInspection
     } else if (pendingInspection?.serverDriven) pendingInspection = null
 
+    const readOnly = isTableReadOnly()
     const hasPendingLibraryChoice = hasPendingEffectChoice || Boolean(pendingLandcycling)
-    const canAct = socket.connected && Boolean(seat) && !pendingInspection && !hasPendingLibraryChoice
+    const canAct = !readOnly && socket.connected && Boolean(seat) && !pendingInspection && !hasPendingLibraryChoice
     const availableCards = (seat?.deckCount ?? 0) + (seat?.handCount ?? 0)
     const mulliganWindowOpen = getTurnState().mulliganWindowOpen === true
     const rulesEnabled = getTurnState().rulesEnabled === true
@@ -242,10 +245,14 @@ export function initializeLibraryActions(
       }
     })
     untapButton.hidden = rulesEnabled
-    untapButton.disabled = !socket.connected || !seat
+    untapButton.disabled = readOnly || !socket.connected || !seat
       || !seat.battlefieldCards.some((card) => (card.rotation ?? 0) !== 0)
     if (quickActionsRow) {
-      quickActionsRow.hidden = rulesEnabled && !mulliganWindowOpen
+      quickActionsRow.hidden = (rulesEnabled && !mulliganWindowOpen)
+      quickActionsRow.setAttribute('aria-disabled', String(readOnly))
+      if (readOnly) {
+        quickActionsRow.querySelectorAll<HTMLButtonElement>('button').forEach((btn) => { btn.disabled = true })
+      }
     }
 
     if (!socket.connected || !seat) {
@@ -368,7 +375,7 @@ export function initializeLibraryActions(
   }
 
   function drawBottom(seatId: number): void {
-    if (!socket.connected || ownedSeat()?.id !== seatId) return
+    if (!socket.connected || ownedSeat()?.id !== seatId || isTableReadOnly()) return
     deckActionStatus.dataset.state = 'loading'
     deckActionStatus.textContent = 'Drawing from the bottom...'
     void emitLibraryRequest('draw-bottom-card')
@@ -392,6 +399,7 @@ export function initializeLibraryActions(
 
   libraryActionButtons.forEach((button) => {
     button.addEventListener('click', () => {
+      if (isTableReadOnly()) return
       const action = button.dataset.libraryAction
       if (action !== 'draw' && action !== 'mill' && action !== 'scry' && action !== 'surveil' && action !== 'shuffle' && action !== 'mulligan' && action !== 'lock-in' && action !== 'serum-powder') return
       if (!ownedSeat()) {
@@ -450,6 +458,7 @@ export function initializeLibraryActions(
   })
 
   untapButton.addEventListener('click', () => {
+    if (isTableReadOnly()) return
     if (!ownedSeat()) {
       deckActionStatus.dataset.state = 'error'
       deckActionStatus.textContent = 'Take a seat before untapping your battlefield.'

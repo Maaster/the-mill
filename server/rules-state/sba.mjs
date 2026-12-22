@@ -1,6 +1,6 @@
 import { syncPreparedCopies } from '../faces/prepared.mjs'
 import { syncTransformedFaces } from '../faces/transform.mjs'
-import { applyStaticControlEffects } from './rules-static-control.mjs'
+import { applyStaticControlEffects } from './control-effects.mjs'
 import { returnCardsLinkedToDepartedSources } from './lki-and-attachments.mjs'
 import { collectGraveyardEntryCandidates, holdChosenGraveyardReplacements } from './graveyard-moves.mjs'
 import { checkAndFinishSubgameIfOver } from '../engine/subgames.mjs'
@@ -82,7 +82,15 @@ export function performStateBasedActions(seats, turnState) {
     })
     if (lossResult.changed) changed = true
     if (lossResult.breakLoop) break sbaLoop
+
+    const controlEvents = applyStaticControlEffects(seats, turnState)
+    if (controlEvents.length > 0) {
+      events.push(...controlEvents)
+      changed = true
+    }
   }
+
+  events.push(...applyStaticControlEffects(seats, turnState))
 
   checkPostLoopDesignationsAndLegendRule({
     seats,

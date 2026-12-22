@@ -23,7 +23,7 @@ import { matchesHexproofFromQuality, matchesStructuredProtection, matchesTargeti
 import { withTriggeredManaChoice } from '../server/rules-mana/triggered-mana.mjs'
 import { ready } from './support/combat-table'
 import { millForRules } from '../server/rules-state/rules-mill.mjs'
-import { authoredByNames } from './support/authored-lookup'
+import { authoredByNames } from './support/compiled'
 const family = authoredByNames(["Glarecaster","Divine Deflection","Refraction Trap","Martyrs of Korlis","Treacherous Greed","Avenging Arrow","Obosh, the Preypiercer","Treacherous Link","Bloatfly Swarm","Dralnu, Lich Lord","Wolverine, Fierce Fighter","Well-Laid Plans"])
 const __imp_family_1 = authoredByNames(["Lava Burst","Nefarious Lich","Guard Dogs","Farrel's Mantle","Rhino's Rampage","Barbarian Bully","Suffocation"])
 

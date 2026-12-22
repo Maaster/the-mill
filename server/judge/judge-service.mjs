@@ -8,7 +8,7 @@ import { probeJudgeAction } from './action-probe.mjs'
 import { buildJudgeBoardSnapshot } from './board-snapshot.mjs'
 import { inspectCardForJudge, lookupCardOracleForJudge } from './card-inspector.mjs'
 import { callJudgeLlm, resolveJudgeConfig } from './llm-client.mjs'
-import { canViewerSeeLocatedCard, findCardInGame } from './visibility.mjs'
+import { canViewerSeeLocatedCard, findCardInGame, HIDDEN_OR_NOT_FOUND_REASON } from './visibility.mjs'
 
 const MAX_TOOL_ROUNDS = 4
 const MAX_PRIVATE_HISTORY = 12
@@ -378,7 +378,7 @@ export function createJudgeService({
     if (effectiveFocusId) {
       const located = findCardInGame(seats, turnState, effectiveFocusId)
       if (!located) {
-        return { ok: false, error: 'The attached card could not be found on the table.' }
+        return { ok: false, error: HIDDEN_OR_NOT_FOUND_REASON }
       }
       const access = canViewerSeeLocatedCard(seats, turnState, viewerSeatId, located)
       if (!access.visible) {
@@ -454,7 +454,8 @@ export function createJudgeService({
         for (let round = 0; round <= MAX_TOOL_ROUNDS; round += 1) {
           const llmRes = await callJudgeLlm({
             messages,
-            tools: round < MAX_TOOL_ROUNDS ? JUDGE_TOOLS : [],
+            tools: JUDGE_TOOLS,
+            toolChoice: round < MAX_TOOL_ROUNDS ? 'auto' : 'none',
             config: cfg,
             fetchImpl,
           })

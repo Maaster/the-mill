@@ -338,3 +338,18 @@ export function amassArmySubtypeEffect(turnState, army, subtype, sourceCardId, h
     timestamp: turnState.nextEffectTimestamp ?? 1 })
   turnState.nextEffectTimestamp = (turnState.nextEffectTimestamp ?? 1) + 1
 }
+
+// A11R: values noted on a source permanent for the current battlefield object only (CR 400.7).
+export function notedOnSource(card) {
+  const noted = card?.notedValues
+  return noted && noted.exits === (card.battlefieldExits ?? 0) && Array.isArray(noted.values) ? noted.values : []
+}
+
+// A11F: who removed the counters of a `counter-removed` event ("When you remove the last ... counter").
+const COUNTER_REMOVERS = new WeakMap()
+export function noteCounterRemover(event, seatId) {
+  if (event && typeof event === 'object' && Number.isSafeInteger(seatId)) COUNTER_REMOVERS.set(event, seatId)
+}
+export function counterRemoverSeatId(event) {
+  return event && typeof event === 'object' ? COUNTER_REMOVERS.get(event) : undefined
+}

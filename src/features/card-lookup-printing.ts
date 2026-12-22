@@ -1,4 +1,5 @@
 import type { ScryfallCard, SeatSnapshot, ServerResponse } from '../models.ts'
+import { sanitizeCardImageUrl } from '../domain/card-lookup.ts'
 import { getCardTags } from '../services/deck-data.ts'
 import { socket } from '../services/socket.ts'
 
@@ -130,7 +131,7 @@ export function createCardLookupPrintingController({
       if (image instanceof HTMLImageElement) {
         image.alt = ''
         image.loading = 'lazy'
-        image.src = card.imageUrl ?? ''
+        image.src = sanitizeCardImageUrl(card.imageUrl)
       } else {
         image.textContent = 'No image'
         image.setAttribute('aria-label', 'Card image unavailable')
@@ -364,8 +365,23 @@ export function createCardLookupPrintingController({
 
   importSelectedCardButton.addEventListener('click', () => { void importSelectedLocalCard() })
 
+  function destroy(): void {
+    if (cardLookupTimer !== null) {
+      window.clearTimeout(cardLookupTimer)
+      cardLookupTimer = null
+    }
+    cardLookupController?.abort()
+    cardLookupController = null
+    if (cardLookupDialog.open && typeof cardLookupDialog.close === 'function') {
+      cardLookupDialog.close()
+    }
+  }
+
   return {
     openChangePrinting,
     updateAvailability: updateSelectedCardImportAvailability,
+    destroy,
   }
 }
+
+export { createCardLookupPrintingController as setupCardLookupAndPrinting }

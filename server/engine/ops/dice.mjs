@@ -1,16 +1,30 @@
 // Rolling dice.
 
 import { cardHasRule, getPlayerStatics } from '../../card-rules.mjs'
-import { flipCoinForPlayer } from '../../rules-state/random-events.mjs'
 import { hasLostAllAbilities } from '../../rules-characteristics.mjs'
 import { getManaPayment, spendManaPayment } from '../../rules-mana.mjs'
 import { adjustPermanentCounter, getCounterAmount } from '../../rules-state/rules-counters.mjs'
 import { payableLife } from '../spell-cast-helpers.mjs'
+import { randomInt } from '../random.mjs'
 import { QUANTITY, evaluateQuantity } from '../quantities.mjs'
 import { BINDING_NAME, PLAYER_REF, resolvePlayer } from '../refs.mjs'
-import { integer, literal, optional } from '../schema.mjs'
+import { integer, lazy, literal, optional } from '../schema.mjs'
 import { defineOp } from './define.mjs'
-import { hasUsedNightShiftThisTurn, markNightShiftUsedThisTurn } from '../domains/mana-rules.mjs'
+import { consumeFirstCoinFlipReplacement, hasUsedNightShiftThisTurn, markNightShiftUsedThisTurn } from '../domains/mana-rules.mjs'
+
+// Krark's Thumb makes its controller flip two coins and ignore one.
+// Edgar, King of Figaro makes the first flip each turn come up heads and win.
+export function flipCoinForPlayer(seats, seatId, turnState = null) {
+  if (turnState && consumeFirstCoinFlipReplacement(seats, turnState, seatId)) {
+    return { flips: [true], won: true }
+  }
+  const hasThumb = seats.some((seat) => seat.id === seatId
+    && (seat.battlefieldCards ?? []).some((card) =>
+      cardHasRule(card, 'flipsTwoCoinsAndIgnoresOne', seats, turnState) === true))
+  const flips = [randomInt(2) === 1]
+  if (hasThumb) flips.push(randomInt(2) === 1)
+  return { flips, won: hasThumb ? flips.includes(true) : flips[0] }
+}
 
 // The controller rolls one die with `sides` sides (rule 706). The result is
 // reported in a `dice-rolled` event. Uses Math.random, like library
@@ -19,7 +33,7 @@ import { hasUsedNightShiftThisTurn, markNightShiftUsedThisTurn } from '../domain
 // the extra dice are rolled and the lowest results are ignored: the kept results are returned.
 function rollDice(ctx, sides, count) {
   const extra = count >= 1 ? Math.min(20, getPlayerStatics(ctx.seats, ctx.turnState, ctx.stackObject.controllerSeatId).rollsExtraDice ?? 0) : 0
-  const rolled = Array.from({ length: count + extra }, () => Math.floor(Math.random() * sides) + 1)
+  const rolled = Array.from({ length: count + extra }, () => randomInt(sides) + 1)
   for (let ignored = 0; ignored < extra; ignored += 1) rolled.splice(rolled.indexOf(Math.min(...rolled)), 1)
   return rolled
 }
@@ -94,14 +108,14 @@ export const rollDie = defineOp({
   op: 'rollDie',
   decides: true,
   fields: {
-    sides: integer({ min: 2, max: 100 }), bind: optional(BINDING_NAME),
+    sides: integer({ min: 2, max: 100 }), bind: optional(lazy(() => BINDING_NAME)),
     event: optional(literal('artifact-die-rolled')),
     // Roll this many dice (0 or more) at once; the binding is { value: total,
     // results }.
-    count: optional(QUANTITY),
+    count: optional(lazy(() => QUANTITY)),
     // A penalty reported as a negative modifier (e.g. your hand size); the
     // binding is the natural roll.
-    modifier: optional(QUANTITY),
+    modifier: optional(lazy(() => QUANTITY)),
     // B3: with `count`, "ignore all but the highest roll": the binding's value is the highest result (0 with no dice).
     keep: optional(literal('highest')),
   },
@@ -212,13 +226,13 @@ export const rollDie = defineOp({
       const card = (seat?.battlefieldCards ?? []).find((c) => c.id === cardId)
       if (kind === 'clam' && seat && step.sides === 6 && getPlayerStatics(ctx.seats, ctx.turnState, seat.id).clamRerollThree === true
         && Number.isSafeInteger(idx) && idx >= 0 && idx < state.results.length && state.results[idx] === 3) {
-        state.results[idx] = Math.floor(Math.random() * step.sides) + 1
+        state.results[idx] = randomInt(step.sides) + 1
       } else if (card && seat && kind === 'reroll' && Number.isSafeInteger(idx) && idx >= 0 && idx < state.results.length) {
         const payment = getManaPayment(seat, { generic: 1 }, undefined, false, false, ctx.seats)
         if (payment && card.dieRerollUsedTurnNumber !== (ctx.turnState?.turnNumber ?? 0)) {
           spendManaPayment(seat, payment)
           card.dieRerollUsedTurnNumber = ctx.turnState?.turnNumber ?? 0
-          state.results[idx] = Math.floor(Math.random() * step.sides) + 1
+          state.results[idx] = randomInt(step.sides) + 1
         }
       } else if (card && seat && (delta === 1 || delta === -1) && Number.isSafeInteger(idx) && idx >= 0 && idx < state.results.length) {
         if (kind === 'night' && !hasUsedNightShiftThisTurn(ctx.turnState, card) && payableLife(ctx.seats, ctx.turnState, seat) >= 1) {
@@ -307,7 +321,7 @@ export const flipCoin = defineOp({
   op: 'flipCoin',
   // O17: `player` flips instead of the controller ("that player flips a coin").
   // O21D: `uncalled`: nobody calls it ("flip a coin. If it comes up heads"): the binding is { value: 'heads' } or { value: 'tails' } (the first flip: a win is heads).
-  fields: { bind: BINDING_NAME, player: optional(PLAYER_REF), uncalled: optional(literal(true)) },
+  fields: { bind: lazy(() => BINDING_NAME), player: optional(lazy(() => PLAYER_REF)), uncalled: optional(literal(true)) },
   execute(ctx, step) {
     const flipper = step.player === undefined ? undefined : resolvePlayer(ctx, step.player)
     if (step.player !== undefined && !flipper) return step.error ?? 'The player who flips the coin is no longer in the game.'
@@ -323,7 +337,7 @@ export const flipCoin = defineOp({
 // #408: The Big Idea — next time you roll a six-sided die this turn, roll two six-sided dice instead and use the total.
 export const grantNextDieDoubleD6 = defineOp({
   op: 'grantNextDieDoubleD6',
-  fields: { player: optional(PLAYER_REF) },
+  fields: { player: optional(lazy(() => PLAYER_REF)) },
   execute(ctx, step) {
     const seat = step.player ? resolvePlayer(ctx, step.player) : resolvePlayer(ctx, 'you')
     if (!seat || !ctx.turnState) return undefined

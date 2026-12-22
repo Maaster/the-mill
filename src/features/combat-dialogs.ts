@@ -1,12 +1,12 @@
 // Combat declaration (#combat-choice-dialog) and multi-blocker damage ordering (#combat-order-dialog).
 // Extracted from table-controller.ts.
 
-import type { Socket } from 'socket.io-client'
 import type { BattlefieldCard, SeatSnapshot, ServerResponse, TurnState } from '../models.ts'
+import type { TableSocket } from '../services/socket.ts'
 
 type CombatDialogsDeps = {
   doc: Document
-  socket: Socket
+  socket: TableSocket
   getSeats: () => SeatSnapshot[]
   getTurnState: () => TurnState
   ownedSeat: () => SeatSnapshot | undefined

@@ -206,6 +206,13 @@ export type ZoneCardSnapshot = {
   isHideawayFaceDown?: boolean
   hideawaySourceCardId?: string
   isHidden?: boolean
+  isFlipped?: boolean
+  isMorphedFaceDown?: boolean
+  isDisguisedFaceDown?: boolean
+  isManifestedFaceDown?: boolean
+  isCloakedFaceDown?: boolean
+  isIllusionaryMaskFaceDown?: boolean
+  faceDown?: boolean
   name: string
   type_line: string
   scryfall_uri: string

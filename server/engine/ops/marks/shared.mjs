@@ -9,6 +9,7 @@ import { copiableCharacteristics, faceDownCopyValues, faceDownPermanent } from '
 import { auraHasNothingToEnchant, findAvailableBattlefieldPosition } from '../../../rules-permanents.mjs'
 import { randomUUID } from 'node:crypto'
 import { placePrintedEntryCounters } from '../../entry-counters.mjs'
+import { isExiledWithObject } from '../../exile-and-escape-helpers.mjs'
 import { getCounterAmount, getPermanentCounterTypes } from '../../../rules-state/rules-counters.mjs'
 import { string } from '../../schema.mjs'
 
@@ -17,6 +18,29 @@ export const INSTANT_OR_SORCERY = /\b(?:Instant|Sorcery)\b/i
 export const CREATURE_CARD = /\bCreature\b/i
 export const turn = (ctx) => ctx.turnState.turnNumber
 export const sourceId = (ctx) => ctx.stackObject.sourceCardId
+
+export function isLinkedToSourceExile(ctx, card, targetSourceId = sourceId(ctx), explicitSourceCard = null) {
+  if (typeof targetSourceId !== 'string' || card?.exiledWithCardId !== targetSourceId) return false
+  if (!isExiledWithObject(card, ctx.stackObject, targetSourceId)) return false
+  if (Number.isSafeInteger(card.exiledWithSourceExits)) {
+    const snapshot = ctx.stackObject?.cardSnapshot
+    const sourceCard = (snapshot?.id === targetSourceId && Number.isSafeInteger(snapshot.battlefieldExits))
+      ? snapshot
+      : (explicitSourceCard ?? findBattlefieldCard(ctx.seats, targetSourceId)?.card ?? (snapshot?.id === targetSourceId ? snapshot : null))
+    if (sourceCard) {
+      const expectedExits = Number.isSafeInteger(sourceCard.battlefieldExits) ? sourceCard.battlefieldExits : 0
+      if (card.exiledWithSourceExits !== expectedExits) return false
+    }
+  }
+  return true
+}
+
+export function unlinkExiledCard(card) {
+  if (!card || typeof card !== 'object') return
+  delete card.exiledWithCardId
+  delete card.exiledWithSourceExits
+  delete card.exiledWithLink
+}
 
 export function addToList(card, field, value, { ignoreCase = false } = {}) {
   card[field] ??= []

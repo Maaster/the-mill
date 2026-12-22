@@ -1,12 +1,12 @@
-import { existsSync, readdirSync, readFileSync } from 'node:fs'
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { getRegisteredInstructionTypes } from '../server/rules-instructions.mjs'
 import { PENDING_KEYWORD_CHOICE_KINDS } from '../shared/pending-choice-kinds.ts'
 
 const ROOT = process.cwd()
-const FRONTEND_MAX_LINES = 750
-const SERVER_MAX_LINES = 1200
+const FRONTEND_MAX_LINES = 700
+const SERVER_MAX_LINES = 900
 
 // Card-definition directories exempt from the server logic line cap and numbered-shard ban.
 const SERVER_CARD_DATA_PREFIXES = [
@@ -37,10 +37,6 @@ const PUBLIC_FACADE_ALLOWLIST = new Set([
   'server/rules-state.mjs',
   'server/rules-mana.mjs',
   'server/rules-characteristics.mjs',
-  'server/rules-casting/stack.mjs',
-  'server/rules-casting/cost-modifiers.mjs',
-  'server/rules-stack/index.mjs',
-  'server/app/sockets/rules-gameplay-handlers.mjs',
   'server/table/table-store.mjs',
 ])
 
@@ -105,7 +101,7 @@ function resolveLocalImport(fromFile: string, specifier: string): string | null 
     join(base, 'index.mjs'),
   ]
   for (const candidate of candidates) {
-    if (existsSync(candidate)) return candidate
+    if (existsSync(candidate) && statSync(candidate).isFile()) return candidate
   }
   return null
 }
@@ -278,6 +274,62 @@ describe('Architecture Guardrails (#393 / #399 / #409 / #418)', () => {
         label: 'server/view/*',
         files: collectFiles(join(ROOT, 'server', 'view'), ['.mjs']),
       },
+      {
+        label: 'server/app/**',
+        files: collectFiles(join(ROOT, 'server', 'app'), ['.mjs']),
+      },
+      {
+        label: 'server/decks/*',
+        files: collectFiles(join(ROOT, 'server', 'decks'), ['.mjs']),
+      },
+      {
+        label: 'server/catalog/*',
+        files: collectFiles(join(ROOT, 'server', 'catalog'), ['.mjs']),
+      },
+      {
+        label: 'server/judge/**',
+        files: collectFiles(join(ROOT, 'server', 'judge'), ['.mjs']),
+      },
+      {
+        label: 'server/faces/*',
+        files: collectFiles(join(ROOT, 'server', 'faces'), ['.mjs']),
+      },
+      {
+        label: 'server/combat-rules*',
+        files: [
+          join(ROOT, 'server', 'combat-rules.mjs'),
+          ...collectFiles(join(ROOT, 'server', 'combat-rules'), ['.mjs']),
+        ],
+      },
+      {
+        label: 'server/rules-mana*',
+        files: [
+          join(ROOT, 'server', 'rules-mana.mjs'),
+          ...collectFiles(join(ROOT, 'server', 'rules-mana'), ['.mjs']),
+        ],
+      },
+      {
+        label: 'server/rules-characteristics*',
+        files: [
+          join(ROOT, 'server', 'rules-characteristics.mjs'),
+          ...collectFiles(join(ROOT, 'server', 'rules-characteristics'), ['.mjs']),
+        ],
+      },
+      {
+        label: 'server/rules-keyword-activations*',
+        files: [
+          join(ROOT, 'server', 'rules-keyword-activations.mjs'),
+          ...collectFiles(join(ROOT, 'server', 'rules-keyword-activations'), ['.mjs']),
+        ],
+      },
+      {
+        label: 'server/rules-triggers/*',
+        files: collectFiles(join(ROOT, 'server', 'rules-triggers'), ['.mjs']),
+      },
+      {
+        label: 'server/card-scripts/oracle-compiler/**',
+        files: collectFiles(join(ROOT, 'server', 'card-scripts', 'oracle-compiler'), ['.mjs']),
+      },
     ]
 
     const violations: string[] = []
@@ -304,13 +356,10 @@ describe('Architecture Guardrails (#393 / #399 / #409 / #418)', () => {
     expect(violations).toEqual([])
   })
 
-  it('forbids circular imports in src/features/spell-cast-*.ts', () => {
-    const featuresDir = join(ROOT, 'src', 'features')
-    const spellCastFiles = readdirSync(featuresDir)
-      .filter((name) => /^spell-cast-.*\.ts$/.test(name))
-      .map((name) => join(featuresDir, name))
-    expect(spellCastFiles.length).toBeGreaterThan(0)
-    expect(findCircularImports(spellCastFiles)).toEqual([])
+  it('forbids circular imports across all frontend src/**/*.ts files', () => {
+    const frontendTsFiles = collectFiles(join(ROOT, 'src'), ['.ts'])
+    expect(frontendTsFiles.length).toBeGreaterThan(0)
+    expect(findCircularImports(frontendTsFiles)).toEqual([])
   })
 
   it('ratchets the Phase 2 Freeze: only 1 instruction type and 1 pending choice kind remain', () => {

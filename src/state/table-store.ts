@@ -6,8 +6,12 @@ import {
   type TableSummary,
   type TurnState,
 } from '../models.ts'
-import { players } from '../app-shell.ts'
-import { formatSeatDisplayName } from '../domain/seat-display.ts'
+import {
+  findCardAcrossSeats,
+  formatSeatDisplayName,
+  isStackObjectFaceDown,
+  players,
+} from '../domain/card-lookup.ts'
 
 export type { GameLogEntry }
 
@@ -141,61 +145,28 @@ export function createTableStore(initialTableId = 'default') {
   }
 
   function resolveJudgeFocusForCardId(cardId: string): JudgeFocusTarget | null {
-    for (const seat of tableSeats) {
-      const bf = seat.battlefieldCards.find((c) => c.id === cardId)
-      if (bf) {
-        return {
-          cardId: bf.id,
-          name: bf.name,
-          isHiddenZone: bf.isFlipped === true,
-        }
+    const found = findCardAcrossSeats(tableSeats, cardId)
+    if (found) {
+      const { card, zone } = found
+      const isHiddenZone = zone === 'battlefield' || zone === 'phasedOut'
+        ? card.isFlipped === true
+        : zone === 'hand' || zone === 'sideboard' || zone === 'library' || zone === 'attraction' || zone === 'contraption'
+          ? true
+          : zone === 'exile'
+            ? card.isHidden === true || card.isHideawayFaceDown === true || card.isForetoldFaceDown === true
+            : false
+      return {
+        cardId: card.id,
+        name: card.name,
+        isHiddenZone,
       }
-      const hand = seat.handCards.find((c) => c.id === cardId)
-      if (hand) {
-        return {
-          cardId: hand.id,
-          name: hand.name,
-          isHiddenZone: true,
-        }
-      }
-      const gy = seat.graveyardCards.find((c) => c.id === cardId)
-      if (gy) return { cardId: gy.id, name: gy.name, isHiddenZone: false }
-      const ex = seat.exileCards.find((c) => c.id === cardId)
-      if (ex) {
-        return {
-          cardId: ex.id,
-          name: ex.name,
-          isHiddenZone: ex.isHidden === true || ex.isHideawayFaceDown === true || ex.isForetoldFaceDown === true,
-        }
-      }
-      if (seat.commanderCard?.id === cardId) return { cardId: seat.commanderCard.id, name: seat.commanderCard.name, isHiddenZone: false }
-      if (seat.partnerCommanderCard?.id === cardId) return { cardId: seat.partnerCommanderCard.id, name: seat.partnerCommanderCard.name, isHiddenZone: false }
-      if (seat.companionCard?.id === cardId) return { cardId: seat.companionCard.id, name: seat.companionCard.name, isHiddenZone: false }
-      const sb = (seat.sideboardCards ?? []).find((c) => c.id === cardId)
-      if (sb) return { cardId: sb.id, name: sb.name, isHiddenZone: true }
     }
     const stackItem = (turnState.stack ?? []).find((item) => item.id === cardId || item.sourceCardId === cardId)
     if (stackItem) {
-      const snapshot = stackItem.cardSnapshot as {
-        isMorphedFaceDown?: boolean
-        isDisguisedFaceDown?: boolean
-        isManifestedFaceDown?: boolean
-        isCloakedFaceDown?: boolean
-        isIllusionaryMaskFaceDown?: boolean
-        faceDown?: boolean
-      } | null | undefined
-      const isFaceDown = stackItem.morphCast === true
-        || stackItem.disguiseCast === true
-        || snapshot?.isMorphedFaceDown === true
-        || snapshot?.isDisguisedFaceDown === true
-        || snapshot?.isManifestedFaceDown === true
-        || snapshot?.isCloakedFaceDown === true
-        || snapshot?.isIllusionaryMaskFaceDown === true
-        || snapshot?.faceDown === true
       return {
         stackObjectId: stackItem.id,
         name: stackItem.label,
-        isHiddenZone: isFaceDown,
+        isHiddenZone: isStackObjectFaceDown(stackItem),
       }
     }
     return null

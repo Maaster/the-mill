@@ -4,7 +4,8 @@
 // - Public (`viewerSeatId = null`): strictly public zones only (NO hands, NO hidden face-down cards, not even the asker's).
 
 import { cardHasRule, getPlayerStatics, hasCrystalSkullHistoricPermission } from '../card-rules.mjs'
-import { getStaticLibraryTopView } from '../rules-casting/library-top-permissions.mjs'
+import { getSeatSideboardCards } from '../engine/sideboard.mjs'
+import { getStaticLibraryTopView } from '../rules-casting/cast-permissions.mjs'
 import {
   canViewerSeeBattlefieldCardIdentity,
   canViewerSeeExileCardIdentity,
@@ -80,7 +81,9 @@ export function findCardInGame(seats, turnState, cardId) {
     if (seat.commanderCard?.id === cardId) return { card: seat.commanderCard, seat, zone: 'commander' }
     if (seat.partnerCommanderCard?.id === cardId) return { card: seat.partnerCommanderCard, seat, zone: 'commander' }
     if (seat.companionCard?.id === cardId) return { card: seat.companionCard, seat, zone: 'companion' }
-    const sb = (seat.sideboardCards ?? []).find((c) => c.id === cardId)
+    const topCard = seat.mainDeck?.at(-1)
+    if (topCard?.id === cardId) return { card: topCard, seat, zone: 'libraryTop' }
+    const sb = getSeatSideboardCards(seat).find((c) => c.id === cardId)
     if (sb) return { card: sb, seat, zone: 'sideboard' }
   }
   const stackItem = (turnState?.stack ?? []).find((item) => item.id === cardId || item.sourceCardId === cardId || item.cardSnapshot?.id === cardId)
@@ -107,6 +110,11 @@ export function canViewerSeeLocatedCard(seats, turnState, viewerSeatId, located)
       return { visible: true }
     case 'hand':
       if (!canViewerSeeSeatHand(seats, turnState, viewerSeatId, seat)) {
+        return { visible: false, reason: HIDDEN_OR_NOT_FOUND_REASON }
+      }
+      return { visible: true }
+    case 'libraryTop':
+      if (!canViewerSeeLibraryTop(seats, turnState, viewerSeatId, seat)) {
         return { visible: false, reason: HIDDEN_OR_NOT_FOUND_REASON }
       }
       return { visible: true }

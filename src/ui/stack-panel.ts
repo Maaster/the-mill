@@ -1,5 +1,5 @@
 import type { Player, RulesStackObject, SeatSnapshot } from '../models.ts'
-import { findCardAcrossSeats } from '../domain/card-lookup.ts'
+import { findCardAcrossSeats, isStackObjectFaceDown, sanitizeCardImageUrl } from '../domain/card-lookup.ts'
 import { getSeatLabel } from './table-view-model.ts'
 
 type StackTargetSummary = {
@@ -45,24 +45,7 @@ export function buildStackItemViewModels(
     const controllerSeat = seatById.get(item.controllerSeatId) ?? { id: item.controllerSeatId, playerName: null }
     const controllerName = getSeatLabel(controllerSeat, players)
     const controllerColor = players[item.controllerSeatId - 1]?.color ?? 'mint'
-    const snapshot = item.cardSnapshot as {
-      isMorphedFaceDown?: boolean
-      isDisguisedFaceDown?: boolean
-      isManifestedFaceDown?: boolean
-      isCloakedFaceDown?: boolean
-      isIllusionaryMaskFaceDown?: boolean
-      faceDown?: boolean
-      imageUrl?: string
-    } | null | undefined
-    const isFaceDown = item.morphCast === true
-      || item.disguiseCast === true
-      || Boolean(snapshot?.isMorphedFaceDown)
-      || Boolean(snapshot?.isDisguisedFaceDown)
-      || Boolean(snapshot?.isManifestedFaceDown)
-      || Boolean(snapshot?.isCloakedFaceDown)
-      || Boolean(snapshot?.isIllusionaryMaskFaceDown)
-      || Boolean(snapshot?.faceDown)
-      || snapshot?.imageUrl === '/card-back.webp'
+    const isFaceDown = isStackObjectFaceDown(item)
     const imageUrl = isFaceDown
       ? '/card-back.webp'
       : item.cardSnapshot
@@ -223,7 +206,7 @@ export function createStackPanelController(options: StackPanelControllerOptions)
         artWrap.className = 'stack-item-art'
         if (item.imageUrl) {
           const img = document.createElement('img')
-          img.src = item.imageUrl
+          img.src = sanitizeCardImageUrl(item.imageUrl)
           img.alt = item.isFaceDown ? 'Face-down spell' : item.label
           img.draggable = false
           artWrap.append(img)

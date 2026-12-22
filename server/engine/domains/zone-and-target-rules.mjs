@@ -1,7 +1,4 @@
-import { isPermanentActiveFaceUp } from '../../faces/face-down-identity.mjs'
 import { adjustPermanentCounter, getCounterAmount } from '../../rules-state/rules-counters.mjs'
-import { findPlayerEffects } from '../../rules-state/player-effects.mjs'
-import { isExiledWithEarlierObject } from '../exile-and-escape-helpers.mjs'
 
 // Zones, Entry Rules, Targeting, Graveyard Order, Exile, Library & Command Zone.
 // Kept browser-bundle safe (no `node:*` imports) so `server/rules-characteristics.mjs`
@@ -322,100 +319,16 @@ export function guessOrPileCountThisTurn(turnState) {
   return cur && cur.turnNumber === turnState.turnNumber ? cur.count : 0
 }
 
-// ---------------------------------------------------------------------------
-// 5. Leonin Arbiter paid search exemption (CR 116.2e)
-// ---------------------------------------------------------------------------
-
-export const SEARCH_EXEMPTION_SYMBOL = Symbol.for('p63eSearchExemptionsThisTurn')
-
-export function recordSearchExemptionPaid(turnState, seatId, sourceCardId) {
-  if (!turnState || !Object.isExtensible(turnState) || !Number.isSafeInteger(seatId) || typeof sourceCardId !== 'string') return
-  const cur = turnState[SEARCH_EXEMPTION_SYMBOL]?.turnNumber === turnState.turnNumber
-    ? turnState[SEARCH_EXEMPTION_SYMBOL]
-    : (turnState[SEARCH_EXEMPTION_SYMBOL] = { turnNumber: turnState.turnNumber, bySeat: {} })
-  const set = (cur.bySeat[seatId] ??= [])
-  if (!set.includes(sourceCardId)) set.push(sourceCardId)
-}
-
-export function unpaidSearchLockArbiters(seats, turnState, seatId, cardHasRuleFn) {
-  if (!Array.isArray(seats) || !Number.isSafeInteger(seatId)) return []
-  const cur = turnState?.[SEARCH_EXEMPTION_SYMBOL]
-  const paid = cur && cur.turnNumber === turnState?.turnNumber ? (cur.bySeat[seatId] ?? []) : []
-  return seats.flatMap((controller) => (controller.battlefieldCards ?? [])
-    .filter((card) => cardHasRuleFn(card, 'cantSearchLibrariesWithPaidExemption', seats, turnState) === true
-      && !paid.includes(card.id))
-    .map((card) => ({ card, seat: controller })))
-}
-
-// ---------------------------------------------------------------------------
-// 6. Opposition Agent search controller override
-// ---------------------------------------------------------------------------
-
-export function findOpponentSearchController(seats, turnState, searchingSeatId, cardHasRuleFn) {
-  if (!Array.isArray(seats) || !Number.isSafeInteger(searchingSeatId)) return null
-  for (const seat of seats) {
-    if (seat.id === searchingSeatId || seat.isEliminated) continue
-    const source = (seat.battlefieldCards ?? []).find((card) =>
-      cardHasRuleFn(card, 'controlOpponentSearch', seats, turnState) === true)
-    if (source) return { controllerSeat: seat, sourceCard: source }
-  }
-  return null
-}
-
-// ---------------------------------------------------------------------------
-// 7. Graveyard order above helpers (Ashen Ghoul, Death Spark, Krovikan Horror, Nether Shadow)
-// ---------------------------------------------------------------------------
-
-/**
- * In seat.graveyardCards, index 0 is the bottom (oldest) and index length - 1 is the top (newest).
- * Cards "above" a card at `idx` are those at indices `idx + 1 ... length - 1`.
- * The card "directly above" it is at `idx + 1`.
- */
-export function getCardsAboveInGraveyard(seats, cardId) {
-  if (!Array.isArray(seats) || typeof cardId !== 'string') return null
-  for (const seat of seats) {
-    const gy = seat.graveyardCards ?? []
-    const idx = gy.findIndex((card) => card.id === cardId)
-    if (idx !== -1) {
-      return { seat, index: idx, above: gy.slice(idx + 1), directlyAbove: gy[idx + 1] ?? null }
-    }
-  }
-  return null
-}
-
-// ---------------------------------------------------------------------------
-// 8. Volrath's Shapeshifter top-of-graveyard creature text overlay (Layer 1)
-// ---------------------------------------------------------------------------
-
-export function getTopGraveyardCreatureForShapeshifter(card, seats) {
-  if (!card || !Array.isArray(seats)) return null
-  const controller = seats.find((seat) => (seat.battlefieldCards ?? []).some((perm) => perm.id === card.id))
-  if (!controller) return null
-  const gy = controller.graveyardCards ?? []
-  if (gy.length === 0) return null
-  const top = gy[gy.length - 1]
-  if (!top || !/\bCreature\b/i.test((top.type_line ?? '').split('//', 1)[0])) return null
-  return top
-}
-
-// Graveyard/Exile/Library Moves, Search Replacements,
-// Targeting, Phasing, Durations & Linked Cards helpers.
-// Pure leaf module (NO `node:*` imports) so `server/rules-characteristics.mjs`
-// remains 100% browser-bundle safe.
-
-
 // Enumerable Symbol keys on `turnState` survive `{ ...turnState }` step changes
 // while remaining invisible to JSON snapshots (RV42 snapshot-safe turn state).
 const ENERGY_SPENT_OR_LOST_KEY = Symbol.for('mtg.p64e.energySpentOrLostThisTurn')
 const COUNTER_PUT_ON_PERM_KEY = Symbol.for('mtg.p64e.counterPutOnPermThisTurn')
 const FIRST_TARGET_ACTIVATION_KEY = Symbol.for('mtg.p64e.firstCreatureTargetActivationUsed')
-const SURVEILLED_CARDS_KEY = Symbol.for('mtg.p64e.surveilledCardsThisTurn')
 const FIRESTORM_PHOENIX_LOCK_KEY = Symbol.for('mtg.p64e.firestormPhoenixLocks')
 const CHAOS_MOON_MODE_KEY = Symbol.for('mtg.p64e.chaosMoonMode')
 const UNPREVENTABLE_TARGET_KEY = Symbol.for('mtg.p64e.unpreventableDamageTargets')
 const PRIORITY_BOARDING_USED_KEY = Symbol.for('mtg.p64e.priorityBoardingUsed')
 const BARAL_KARI_ZEV_USED_KEY = Symbol.for('mtg.p64e.firstInstantSorceryCastCount')
-const FORAGED_THIS_TURN_KEY = Symbol.for('mtg.p64e.foragedThisTurn')
 
 function ensureTurnBucket(turnState, key, init) {
   if (!turnState || !Object.isExtensible(turnState)) return null
@@ -495,33 +408,6 @@ export function getFirstTargetingActivationReduction(seats, turnState, actorSeat
     }
   }
   return total
-}
-
-// ---------------------------------------------------------------------------
-// 4. Eye of Duskmantle & Darkblade Agent — Surveilled cards / surveilled this turn
-// ---------------------------------------------------------------------------
-export function recordSurveilledCards(turnState, seatId, cardIds = []) {
-  if (!Number.isSafeInteger(seatId)) return
-  const bucket = ensureTurnBucket(turnState, SURVEILLED_CARDS_KEY, () => ({ seats: [], bySeat: {} }))
-  if (!bucket) return
-  if (!bucket.seats.includes(seatId)) bucket.seats = [...bucket.seats, seatId]
-  const prev = bucket.bySeat[seatId] ?? []
-  const merged = [...new Set([...prev, ...(cardIds ?? []).filter((id) => typeof id === 'string')])].slice(-200)
-  bucket.bySeat = { ...bucket.bySeat, [seatId]: merged }
-}
-
-export function didSeatSurveilThisTurn(turnState, seatId) {
-  if (!turnState || !Number.isSafeInteger(seatId)) return false
-  const bucket = turnState[SURVEILLED_CARDS_KEY]
-  if (!bucket || bucket.turnNumber !== turnState.turnNumber) return false
-  return bucket.seats.includes(seatId)
-}
-
-export function wasCardSurveilledBySeatThisTurn(turnState, seatId, cardId) {
-  if (!turnState || !Number.isSafeInteger(seatId) || typeof cardId !== 'string') return false
-  const bucket = turnState[SURVEILLED_CARDS_KEY]
-  if (!bucket || bucket.turnNumber !== turnState.turnNumber) return false
-  return (bucket.bySeat?.[seatId] ?? []).includes(cardId)
 }
 
 // ---------------------------------------------------------------------------
@@ -632,44 +518,6 @@ export function getInstantOrSorceryCastCountThisTurn(turnState, seatId) {
 }
 
 // ---------------------------------------------------------------------------
-// 10. Aven Mindcensor — Opponent library search top-N limit
-// ---------------------------------------------------------------------------
-export function getOpponentSearchTopCardsLimit(seats, turnState, searcherSeatId, getRuleDefFn, hasLostFn = null) {
-  if (!Array.isArray(seats) || !Number.isSafeInteger(searcherSeatId) || typeof getRuleDefFn !== 'function') return null
-  let minLimit = null
-  for (const seat of seats) {
-    if (seat.isEliminated || seat.id === searcherSeatId) continue
-    for (const perm of seat.battlefieldCards ?? []) {
-      if (!isPermanentActiveFaceUp(perm)) continue
-      const ruleDef = getRuleDefFn(perm)
-      const limit = ruleDef?.opponentSearchTopCardsLimit
-      if (Number.isSafeInteger(limit) && limit >= 1 && !hasLostFn?.(perm, seats, turnState)) {
-        minLimit = minLimit === null ? limit : Math.min(minLimit, limit)
-      }
-    }
-  }
-  return minLimit
-}
-
-// ---------------------------------------------------------------------------
-// 11. Bruvac the Grandiloquent — Opponent mill multiplier
-// ---------------------------------------------------------------------------
-export function getOpponentMillMultiplier(seats, turnState, millingSeatId, cardHasRuleFn, hasLostFn = null) {
-  if (!Array.isArray(seats) || !Number.isSafeInteger(millingSeatId) || typeof cardHasRuleFn !== 'function') return 1
-  let doublers = 0
-  for (const seat of seats) {
-    if (seat.isEliminated || seat.id === millingSeatId) continue
-    for (const perm of seat.battlefieldCards ?? []) {
-      if (cardHasRuleFn(perm, 'opponentMillDouble', seats, turnState) === true
-        && !hasLostFn?.(perm, seats, turnState)) {
-        doublers += 1
-      }
-    }
-  }
-  return doublers > 0 ? Math.min(1024, 2 ** Math.min(doublers, 10)) : 1
-}
-
-// ---------------------------------------------------------------------------
 // 12. Disciple of Caelus Nin & The Phasing of Zhalfir — Phasing-in locks
 // ---------------------------------------------------------------------------
 export function arePermanentsPreventedFromPhasingIn(seats, turnState, cardHasRuleFn, hasLostFn = null) {
@@ -697,19 +545,6 @@ export function isPhasedGroupLockedByControlledSource(seats, group) {
     return false
   }
   return true
-}
-
-// ---------------------------------------------------------------------------
-// 13. Pardic Firecat — Graveyard name alias for spells named Flame Burst
-// ---------------------------------------------------------------------------
-export function matchesGraveyardNameAlias(card, expectedName, resolvingSpellName, getRuleDefFn) {
-  if (!card || typeof expectedName !== 'string' || typeof resolvingSpellName !== 'string') return false
-  if (typeof getRuleDefFn !== 'function') return false
-  const alias = getRuleDefFn(card)?.graveyardNameAliasForSpell
-  if (!alias || typeof alias !== 'object') return false
-  const norm = (s) => String(s ?? '').trim().toLocaleLowerCase('en')
-  return norm(alias.forSpellName) === norm(resolvingSpellName)
-    && norm(alias.asName) === norm(expectedName)
 }
 
 // ---------------------------------------------------------------------------
@@ -750,7 +585,7 @@ export function getMythUnboundCommanderReduction(seats, turnState, casterSeatId,
   if (!Array.isArray(seats) || !card || typeof isCommanderFn !== 'function' || typeof cardHasRuleFn !== 'function') return 0
   const seat = seats.find((s) => s.id === casterSeatId && !s.isEliminated)
   if (!seat || !isCommanderFn(seat, card)) return 0
-  const castCount = Math.max(0, Number(seat.commanderCastCount ?? 0))
+  const castCount = Math.max(0, Number(seat.commanderCastCounts?.[card.id] ?? seat.commanderCastCount ?? 0))
   if (castCount <= 0) return 0
   let count = 0
   for (const perm of seat.battlefieldCards ?? []) {
@@ -779,72 +614,6 @@ export function getWhipgrassClericTax(seats, turnState, card, deriveFn) {
     }
   }
   return clerics * stacks
-}
-
-// ---------------------------------------------------------------------------
-// 17. Share the Spoils — Any player during their turn may play/cast linked exiled cards
-// ---------------------------------------------------------------------------
-export function findShareTheSpoilsGrants(seats, turnState, card, actorSeatId, cardHasRuleFn, hasLostFn = null) {
-  if (!Array.isArray(seats) || !turnState || !card || turnState.activeSeatId !== actorSeatId) return []
-  if (typeof cardHasRuleFn !== 'function') return []
-  const grants = []
-  for (const seat of seats) {
-    if (seat.isEliminated) continue
-    for (const perm of seat.battlefieldCards ?? []) {
-      if (card.exiledWithCardId !== perm.id) continue
-      if (isExiledWithEarlierObject(card, perm.id, perm.battlefieldExits ?? 0)) continue
-      if (cardHasRuleFn(perm, 'shareTheSpoilsExilePlay', seats, turnState) === true
-        && !hasLostFn?.(perm, seats, turnState)) {
-        grants.push({
-          controllerSeatId: actorSeatId,
-          sourceCardId: perm.id,
-          sourceExits: perm.battlefieldExits ?? 0,
-          allowLandPlay: true,
-          anyColorMana: true,
-          shareTheSpoilsSourceId: perm.id,
-        })
-      }
-    }
-  }
-  return grants
-}
-
-// ---------------------------------------------------------------------------
-// 18. Shaman's Trance — Play lands and cast spells from other players' graveyards this turn
-// ---------------------------------------------------------------------------
-export function hasShamansTrancePermission(turnState, actorSeatId) {
-  return Boolean((turnState?.playerEffects ?? []).some((e) => e.kind === 'shamansTrancePlayOtherGraveyards'
-    && e.seatId === actorSeatId && e.turnNumber === turnState.turnNumber))
-}
-
-export function isBlockedFromOwnGraveyardByShamansTrance(turnState, actorSeatId) {
-  return Boolean((turnState?.playerEffects ?? []).some((e) => e.kind === 'shamansTranceBlockOwnGraveyard'
-    && e.seatId === actorSeatId && e.turnNumber === turnState.turnNumber))
-}
-
-// ---------------------------------------------------------------------------
-// 19. Eye of Duskmantle — Play/cast surveilled-this-turn cards from your graveyard paying life = MV
-// ---------------------------------------------------------------------------
-export function findEyeOfDuskmantleGrant(seats, turnState, card, actorSeatId, cardHasRuleFn, hasLostFn = null) {
-  if (!Array.isArray(seats) || !turnState || !card || typeof cardHasRuleFn !== 'function') return null
-  if (!wasCardSurveilledBySeatThisTurn(turnState, actorSeatId, card.id)) return null
-  const actorSeat = seats.find((s) => s.id === actorSeatId && !s.isEliminated)
-  if (!actorSeat || !(actorSeat.graveyardCards ?? []).some((c) => c.id === card.id)) return null
-  for (const perm of actorSeat.battlefieldCards ?? []) {
-    if (cardHasRuleFn(perm, 'playSurveilledFromGraveyardForLife', seats, turnState) === true
-      && !hasLostFn?.(perm, seats, turnState)) {
-      return {
-        controllerSeatId: actorSeatId,
-        sourceCardId: perm.id,
-        sourceExits: perm.battlefieldExits ?? 0,
-        allowLandPlay: true,
-        free: true,
-        payLifeEqualToManaValue: true,
-        unlimited: true,
-      }
-    }
-  }
-  return null
 }
 
 // ---------------------------------------------------------------------------
@@ -912,96 +681,30 @@ export function expireCreatureCastContinuousEffects(turnState) {
   turnState.continuousEffects = turnState.continuousEffects.filter((e) => e?.untilAnyPlayerCastsCreatureSpell !== true)
 }
 
-// ---------------------------------------------------------------------------
-// 23. Myr Welder — Linked exiled cards activated abilities helper
-// ---------------------------------------------------------------------------
-export function getLinkedExiledActivatedAbilities(card, seats, getCardRuleDefinitionFn) {
-  if (!card || !Array.isArray(seats) || typeof getCardRuleDefinitionFn !== 'function') return []
-  const out = []
-  const exits = card.battlefieldExits ?? 0
-  for (const seat of seats) {
-    for (const exiled of seat.exileCards ?? []) {
-      if (exiled.exiledWithCardId !== card.id) continue
-      if (isExiledWithEarlierObject(exiled, card.id, exits)) continue
-      const def = getCardRuleDefinitionFn(exiled)
-      const acts = def?.activatedAbilities ?? []
-      if (acts.length > 0) {
-        out.push(...structuredClone(acts))
-      }
-    }
-  }
-  return out
-}
-
-// ---------------------------------------------------------------------------
-// 24. Corpseberry Cultivator — Forage tracking
-// ---------------------------------------------------------------------------
-export function recordForageThisTurn(turnState, seatId) {
-  if (!Number.isSafeInteger(seatId)) return
-  const bucket = ensureTurnBucket(turnState, FORAGED_THIS_TURN_KEY, () => ({ bySeat: {} }))
-  if (!bucket) return
-  bucket.bySeat = { ...bucket.bySeat, [seatId]: (bucket.bySeat[seatId] ?? 0) + 1 }
-}
-
-// ---------------------------------------------------------------------------
-// 25. Fasting — Optional skip draw step static check
-// ---------------------------------------------------------------------------
-export function findOptionalSkipDrawStepSources(seats, turnState, activeSeatId, cardHasRuleFn, hasLostFn = null) {
-  if (!Array.isArray(seats) || !Number.isSafeInteger(activeSeatId) || typeof cardHasRuleFn !== 'function') return []
-  const seat = seats.find((s) => s.id === activeSeatId && !s.isEliminated)
-  if (!seat) return []
-  const out = []
-  for (const perm of seat.battlefieldCards ?? []) {
-    if (cardHasRuleFn(perm, 'optionalSkipDrawStepGainTwoLife', seats, turnState) === true
-      && !hasLostFn?.(perm, seats, turnState)) {
-      out.push(perm)
-    }
-  }
-  return out
-}
-
-// ---------------------------------------------------------------------------
-// 26. Unpredictable Cyclone — Cycling draw replacement check
-// ---------------------------------------------------------------------------
-export function hasUnpredictableCycloneReplacement(seats, turnState, cyclerSeatId, cycledCardId, cycledCardTypeLine, cardHasRuleFn, hasLostFn = null) {
-  if (!Array.isArray(seats) || !Number.isSafeInteger(cyclerSeatId) || typeof cardHasRuleFn !== 'function') return null
-  if (/\bLand\b/i.test(String(cycledCardTypeLine ?? ''))) return null
-  const seat = seats.find((s) => s.id === cyclerSeatId && !s.isEliminated)
-  if (!seat) return null
-  for (const perm of seat.battlefieldCards ?? []) {
-    if (perm.id === cycledCardId) continue
-    if (cardHasRuleFn(perm, 'cyclingDrawReplacementExileCast', seats, turnState) === true
-      && !hasLostFn?.(perm, seats, turnState)) {
-      return perm
-    }
-  }
-  return null
-}
-
-export function sharesCardType(typeLineA, typeLineB) {
-  const CARD_TYPES = ['Artifact', 'Battle', 'Creature', 'Enchantment', 'Instant', 'Kindred', 'Land', 'Planeswalker', 'Sorcery']
-  const frontA = String(typeLineA ?? '').split('//', 1)[0].split(/\s+[—-]\s+/, 1)[0]
-  const frontB = String(typeLineB ?? '').split('//', 1)[0].split(/\s+[—-]\s+/, 1)[0]
-  return CARD_TYPES.some((t) => new RegExp(`\\b${t}\\b`, 'i').test(frontA) && new RegExp(`\\b${t}\\b`, 'i').test(frontB))
-}
-
-// ---------------------------------------------------------------------------
-// 27. Non-intrusive map tag for discard event source controller (Psychic Purge)
-//     — survives event shallow-copying in withObjectExits while preserving
-//     card-discarded event shape for frozen migration snapshots.
-// ---------------------------------------------------------------------------
-const DISCARD_SOURCE_CONTROLLER_BY_CARD_ID = new Map()
-
-export function tagDiscardEventSourceController(event, controllerSeatId) {
-  if (event && typeof event.cardId === 'string' && Number.isSafeInteger(controllerSeatId)) {
-    if (DISCARD_SOURCE_CONTROLLER_BY_CARD_ID.size > 256) DISCARD_SOURCE_CONTROLLER_BY_CARD_ID.clear()
-    DISCARD_SOURCE_CONTROLLER_BY_CARD_ID.set(event.cardId, controllerSeatId)
-  }
-  return event
-}
-
-export function getDiscardEventSourceController(event) {
-  return event?.type === 'card-discarded' && typeof event.cardId === 'string'
-    ? DISCARD_SOURCE_CONTROLLER_BY_CARD_ID.get(event.cardId)
-    : undefined
-}
+export {
+  SEARCH_EXEMPTION_SYMBOL,
+  recordSearchExemptionPaid,
+  unpaidSearchLockArbiters,
+  findOpponentSearchController,
+  getCardsAboveInGraveyard,
+  getTopGraveyardCreatureForShapeshifter,
+  recordSurveilledCards,
+  didSeatSurveilThisTurn,
+  wasCardSurveilledBySeatThisTurn,
+  recordForageThisTurn,
+  getOpponentSearchTopCardsLimit,
+  getOpponentMillMultiplier,
+  matchesGraveyardNameAlias,
+  findShareTheSpoilsGrants,
+  hasShamansTrancePermission,
+  isBlockedFromOwnGraveyardByShamansTrance,
+  findEyeOfDuskmantleGrant,
+  getLinkedExiledActivatedAbilities,
+  findOptionalSkipDrawStepSources,
+  hasUnpredictableCycloneReplacement,
+  sharesCardType,
+  tagDiscardEventSourceController,
+  syncDiscardEventControllers,
+  withDiscardLookupTurnState,
+  getDiscardEventSourceController,
+} from './library-and-graveyard-rules.mjs'

@@ -452,6 +452,8 @@ export function getTreasureOnlyManaPayment(seat, manaCost) {
 // ============================================================================
 // 9. Sorcery Damage Tracking (Backdraft)
 // ============================================================================
+const RECORDED_SORCERY_DAMAGE_EVENTS = new WeakSet()
+
 export function recordSorcerySpellDamage(turnState, stackObject, amount) {
   if (!turnState || !Object.isExtensible(turnState) || !stackObject || !(amount > 0)) return
   if (stackObject.kind !== 'spell') return
@@ -468,6 +470,47 @@ export function recordSorcerySpellDamage(turnState, stackObject, amount) {
   }
   prev.damage += amount
   bucket.counts[key] = prev
+}
+
+export function recordSorceryDamageEvents(seats, turnState, events, resolvingStackObject = null) {
+  if (!turnState || !Object.isExtensible(turnState) || !Array.isArray(events) || events.length === 0) return
+  for (const event of events) {
+    if (!event || typeof event !== 'object' || event.type !== 'damage-dealt') continue
+    if (RECORDED_SORCERY_DAMAGE_EVENTS.has(event)) continue
+    const amount = Number(event.amount)
+    if (!(amount > 0)) continue
+    const candidateStack = (resolvingStackObject?.kind === 'spell' ? resolvingStackObject : null)
+      ?? (typeof event.stackObjectId === 'string' ? (turnState.stack ?? []).find((s) => s.id === event.stackObjectId) : null)
+    if (candidateStack?.kind === 'spell' && /\bSorcery\b/i.test(candidateStack.cardSnapshot?.type_line ?? '')) {
+      RECORDED_SORCERY_DAMAGE_EVENTS.add(event)
+      const existing = turnState[SORCERY_DAMAGE_HISTORY]?.turnNumber === turnState.turnNumber
+        ? turnState[SORCERY_DAMAGE_HISTORY]?.counts?.[candidateStack.id]
+        : undefined
+      if (event.sourceIsSpell === true && existing && existing.damage >= amount) continue
+      recordSorcerySpellDamage(turnState, candidateStack, amount)
+      continue
+    }
+    const typeLine = String(event.sourceCardTypeLine ?? event.typeLine ?? '')
+    const isSorceryEvent = (event.sourceIsSpell === true || typeof event.stackObjectId === 'string')
+      && /\bSorcery\b/i.test(typeLine)
+    if (isSorceryEvent) {
+      RECORDED_SORCERY_DAMAGE_EVENTS.add(event)
+      const spellId = String(event.stackObjectId ?? event.sourceCardId ?? `sorcery:${event.sourceName ?? 'spell'}`)
+      const existing = turnState[SORCERY_DAMAGE_HISTORY]?.turnNumber === turnState.turnNumber
+        ? turnState[SORCERY_DAMAGE_HISTORY]?.counts?.[spellId]
+        : undefined
+      if (event.sourceIsSpell === true && existing && existing.damage >= amount) continue
+      const controllerSeatId = Number.isSafeInteger(event.sourceControllerSeatId)
+        ? event.sourceControllerSeatId
+        : Number.isSafeInteger(event.seatId) ? event.seatId : turnState.activeSeatId
+      recordSorcerySpellDamage(turnState, {
+        id: spellId,
+        kind: 'spell',
+        controllerSeatId,
+        cardSnapshot: { name: event.sourceName ?? 'Sorcery', type_line: typeLine },
+      }, amount)
+    }
+  }
 }
 
 export function getSorcerySpellsCastBySeatThisTurn(turnState, seatId) {

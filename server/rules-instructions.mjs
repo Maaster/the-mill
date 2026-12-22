@@ -8,11 +8,7 @@ import {
 } from './engine/index.mjs'
 
 export { moveResolvedSpellToGraveyard } from './rules-casting/rules-spell-zones.mjs'
-export {
-  canAuraEnchantCreature,
-  moveResolvedCreatureToBattlefield,
-  returnAugmentCardToHand,
-} from './rules-permanents.mjs'
+export { moveResolvedCreatureToBattlefield } from './rules-permanents.mjs'
 export { executeRuleInstruction } from './rules-resolution.mjs'
 
 const INSTRUCTION_TYPES = new Set([

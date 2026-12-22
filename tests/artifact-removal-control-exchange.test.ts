@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { initCatalogSqlJs as initSqlJs } from './support/catalog-sql-compat'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { getBattlefieldTriggeredAbilities, getCardActivatedAbilityDefinition } from '../server/card-rules.mjs'
-import { ruleDefinitionWithStatics as getCardRuleDefinition } from './support/rule-view'
+import { ruleDefinitionWithStatics as getCardRuleDefinition } from './support/compiled'
 import {
   advanceCombatStep,
   beginTurn,

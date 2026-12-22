@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { initCatalogSqlJs as initSqlJs } from './support/catalog-sql-compat'
 import { describe, expect, it } from 'vitest'
-import { answerProliferate } from './support/proliferate'
+import { answerProliferate } from './support/table-helpers'
 import {
   activateLandAbility,
   playBasicLand,

@@ -1,6 +1,6 @@
 import { deriveCardCharacteristics, findBattlefieldCard, isCreature } from '../rules-characteristics.mjs'
 import { getCardRuleDefinition, hasBolasCitadelLibraryPermission, hasCrystalSkullHistoricPermission, hasLunarWhaleTopOfLibraryPermission, hasMysticForgeLibraryPermission, isHistoricCard, getCardSpellDefinition, getPlayerStatics } from '../card-rules.mjs'
-import { matchingTopOfLibraryPlayPermissions } from '../rules-casting/library-top-permissions.mjs'
+import { matchingTopOfLibraryPlayPermissions } from '../rules-casting/cast-permissions.mjs'
 import { manaValueOf, spellFaceKind } from '../faces/spell-faces.mjs'
 import { costColors } from '../faces/face-facts.mjs'
 

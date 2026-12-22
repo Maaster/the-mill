@@ -15,8 +15,10 @@ import {
   collectAiManaSources,
   estimateTotalAvailableMana,
   parseManaCostString,
+  planManaForCost,
   solveManaForCost,
 } from './mana-solver.mjs'
+import { pickInitialTargetsForSpell, planSpellCast } from './spell-casting-planner.mjs'
 import {
   MANDATORY_DECISION_KINDS,
   canBlockerBlockAttacker,
@@ -44,7 +46,10 @@ export {
   getPendingChoiceActions,
   parseManaCostString,
   pickAttackSacrificeAnswer,
+  pickInitialTargetsForSpell,
   pickTargetGroupAnswer,
+  planManaForCost,
+  planSpellCast,
   simulateCombatExchange,
   solveManaForCost,
 }
@@ -79,7 +84,10 @@ export function chooseAction(seats, turnState, seatId, options = {}) {
   // Tier 3: Combat declarations (declare attackers / blockers before passing)
   const attacks = candidates.filter((a) => a.kind === 'declare-attacker')
   if (attacks.length > 0) {
-    // 85% chance to declare another attacker so games actually progress to lethal
+    const forced = attacks.filter((a) => a.isForcedAttacker === true)
+    if (forced.length > 0) {
+      return rng.weightedPick(forced, (a) => a.weight ?? 1)
+    }
     if (rng.next() < 0.85) {
       return rng.weightedPick(attacks, (a) => a.weight ?? 1)
     }
@@ -106,7 +114,6 @@ export function chooseAction(seats, turnState, seatId, options = {}) {
 
   if (proactive.length > 0) {
     const pass = candidates.find((a) => a.kind === 'pass-priority')
-    // High probability of taking a proactive play, small chance to pass/hold up mana
     if (!pass || rng.next() < 0.9) {
       return rng.weightedPick(proactive, (a) => a.weight ?? 1)
     }

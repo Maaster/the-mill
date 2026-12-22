@@ -11,7 +11,7 @@ import { getCounterAmount } from '../server/rules-state/rules-counters.mjs'
 import { declareBlocker } from '../server/combat-rules.mjs'
 import { tapBasicLandForMana } from '../server/rules-mana.mjs'
 import { expireEndOfTurnEffects } from '../server/rules-state.mjs'
-import { authoredByNames } from './support/authored-lookup'
+import { authoredByNames } from './support/compiled'
 const family = authoredByNames(["Cloudkill","Restore Balance","Kheru Lich Lord"])
 const __imp_family_1 = authoredByNames(["Menacing Ogre","Wheel of Misfortune","Goblin Game","Stronghold Gambit","Call to the Void","Malik, Grim Manipulator","Truth or Consequences","Trap the Trespassers","Mob Verdict"])
 const __imp_family_2 = authoredByNames(["Tainted Remedy","Plague Drone"])

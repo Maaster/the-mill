@@ -87,6 +87,9 @@ export function createTokenOnBattlefield(seats, payload) {
   if (!seat || !sourceCard || tokens.some((token) => !token || !isValidCardTokens([token]))) {
     return { ok: false, error: 'That card has no matching token to create.' }
   }
+  if (seat.battlefieldCards.length + tokens.length > 500) {
+    return { ok: false, error: 'Battlefield card limit (500) reached.' }
+  }
 
   const x = Number.isFinite(sourceCard.x) ? sourceCard.x : 50
   const y = Number.isFinite(sourceCard.y) ? sourceCard.y : 50
@@ -245,6 +248,8 @@ export function copyCardToBattlefield(seats, payload) {
     || (card.mana_cost !== undefined && (typeof card.mana_cost !== 'string' || card.mana_cost.length > 120))
     || (card.backImageUrl !== undefined && !isValidCardImageUrl(card.backImageUrl))
     || (card.loyalty !== undefined && (typeof card.loyalty !== 'string' || card.loyalty.length > 24))
+    || (card.oracle_text !== undefined && card.oracle_text !== null
+      && (typeof card.oracle_text !== 'string' || card.oracle_text.length > 10000))
     || !isValidCardKeywords(card.keywords)
     || !isValidKeywordValues(card.keywordValues)
     || !isValidKeywordCosts(card.keywordCosts)
@@ -257,6 +262,9 @@ export function copyCardToBattlefield(seats, payload) {
 
   const targetSeat = seats.find((seat) => seat.id === payload.targetSeatId)
   if (!targetSeat) return { ok: false, error: 'That battlefield does not exist.' }
+  if (targetSeat.battlefieldCards.length >= 500) {
+    return { ok: false, error: 'Battlefield card limit (500) reached.' }
+  }
 
   targetSeat.battlefieldCards.push({
     id: crypto.randomUUID(),

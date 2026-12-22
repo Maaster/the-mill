@@ -1,7 +1,7 @@
 // Comprehensive Rules domain effect operations: tokens-creation.
 
 import { cardHasRule } from '../../../card-rules.mjs'
-import { deriveCardCharacteristics, findBattlefieldCard, isCreature } from '../../../rules-characteristics.mjs'
+import { deriveCardCharacteristics, findBattlefieldCard } from '../../../rules-characteristics.mjs'
 import {
   canAuraEnchantCreature,
   createCardCopyTokenForRules,
@@ -18,7 +18,6 @@ import { triggeredAbility } from '../../ability-builders.mjs'
 import { countDistinctKeywordsAmongControlledCreatures, ODRIC_KEYWORDS } from '../../domains/combat-statics.mjs'
 import { applyCounterPutMultiplier, isOffBattlefieldInsectCreature } from '../../domains/tokens-and-counters.mjs'
 import { matchesObject, OBJECT_FILTER } from '../../filters.mjs'
-import { replaceTarget } from '../../new-targets.mjs'
 import { cardTypeLineInZone } from '../../object-characteristics.mjs'
 import { evaluateQuantity, QUANTITY } from '../../quantities.mjs'
 import { BINDING_NAME, liveSourceEntry, OBJECT_SET, PLAYER_REF, resolveObjects, resolvePlayer } from '../../refs.mjs'
@@ -26,22 +25,17 @@ import { arrayOf, boolean, integer, json, literal, optional, string } from '../.
 import { defineOp } from '../define.mjs'
 import { attackTargetOptions, COMBAT_STEPS, recordChosenAttack } from '../tokens.mjs'
 import {
-  adaptP64fDecision,
   defineAdaptedOp,
   isCreatureCard,
   isLostCheck,
-  normalizeP64fAnswer,
   opponentsInTurnOrder,
   readBoundCardIds,
-  seatsInTurnOrder,
   slotCardId,
-  slotVal,
 } from './op-context-helpers.mjs'
-import { applyTreasureConversionEffects } from './op-continuous-helpers.mjs'
 import {
   applyExtraExceptionsToToken,
+  applyTreasureConversionEffects,
   findCardAnywhere,
-  lookupCardAcrossZones,
   putOntoBattlefieldClean,
 } from './op-zone-helpers.mjs'
 import { randomUUID } from 'node:crypto'
@@ -508,104 +502,6 @@ export const exileOtherTokensCreatedWithSource = defineOp({
 })
 
 // ---------------------------------------------------------------------------
-// 29. Lightning Storm damage: deals 3 + chargeCounters on stack spell to any target
-// ---------------------------------------------------------------------------
-export const lightningStormDamage = defineOp({
-  op: 'lightningStormDamage',
-  fields: {},
-  execute(ctx) {
-    const amount = 3 + (Number.isSafeInteger(ctx.stackObject?.chargeCounters) ? ctx.stackObject.chargeCounters : 0)
-    const firstTarget = ctx.stackObject?.targets?.[0]
-    const rawCardId = ctx.stackObject?.targetCardId ?? ctx.legacyInstruction?.targetCardId ?? firstTarget?.cardId
-    const targetCardId = typeof rawCardId === 'string' && rawCardId !== 'targetCard' ? rawCardId : undefined
-    const rawSeatId = ctx.stackObject?.targetSeatId ?? ctx.legacyInstruction?.targetSeatId ?? firstTarget?.seatId
-    const targetSeatId = Number.isSafeInteger(rawSeatId) ? rawSeatId : undefined
-    if (typeof targetCardId === 'string') {
-      return { branch: [{ op: 'dealDamage', targetCardId, amount }] }
-    } else if (Number.isSafeInteger(targetSeatId)) {
-      return { branch: [{ op: 'dealDamage', targetSeatId, amount }] }
-    }
-    return undefined
-  },
-  describe: () => 'deal 3 plus charge counters on Lightning Storm damage to its target',
-})
-
-// ---------------------------------------------------------------------------
-// 24. Lightning Storm: add 2 charge counters to Lightning Storm on stack and
-//     optionally change its target.
-// ---------------------------------------------------------------------------
-export const lightningStormRetarget = defineOp({
-  op: 'lightningStormRetarget',
-  decides: true,
-  fields: {},
-  execute(ctx, _step, resume = {}) {
-    const stormId = ctx.stackObject?.sourceStackObjectId ?? ctx.stackObject?.sourceCardId
-    const storm = (ctx.turnState?.stack ?? []).find((s) => s.kind === 'spell' && (s.id === stormId || s.sourceCardId === stormId || s.cardSnapshot?.id === stormId))
-    if (!storm) return undefined
-    if (!resume.state) {
-      storm.chargeCounters = (Number.isSafeInteger(storm.chargeCounters) ? storm.chargeCounters : 0) + 2
-      if (storm.cardSnapshot) storm.cardSnapshot.chargeCounters = storm.chargeCounters
-      const options = [{ value: '__keep__', label: 'Keep current target' }]
-      for (const s of ctx.seats) {
-        if (!s.isEliminated) options.push({ value: `seat:${s.id}`, label: `Player ${s.id}` })
-        for (const p of s.battlefieldCards ?? []) {
-          const chars = deriveCardCharacteristics(p, ctx.turnState.continuousEffects ?? [], ctx.seats, ctx.turnState)
-          if (isCreature(p, chars) || /\b(?:Planeswalker|Battle)\b/i.test(chars.typeLine ?? p.type_line ?? '')) {
-            options.push({ value: `card:${p.id}`, label: p.name })
-          }
-        }
-      }
-      return {
-        decision: {
-          type: 'chooseOption',
-          chooserSeatId: ctx.stackObject.controllerSeatId,
-          prompt: 'Lightning Storm: choose a new target, or keep the current target.',
-          options,
-        },
-        state: { stormStackId: storm.id },
-      }
-    }
-    const answer = resume.answer?.value
-    if (typeof answer !== 'string' || answer === '__keep__') return undefined
-    const liveStorm = (ctx.turnState?.stack ?? []).find((s) => s.id === resume.state.stormStackId)
-    if (!liveStorm) return undefined
-    if (answer.startsWith('card:')) {
-      const newCardId = answer.slice(5)
-      if (Array.isArray(liveStorm.targets) && liveStorm.targets.length > 0) {
-        const old = liveStorm.targets[0]
-        const { seatId: _s, ...rest } = old
-        replaceTarget(ctx.seats, liveStorm, 0, { ...rest, cardId: newCardId })
-      }
-      liveStorm.targetCardId = newCardId
-      delete liveStorm.targetSeatId
-      for (const inst of liveStorm.instructions ?? []) {
-        if (inst.targetCardId !== undefined || inst.targetSeatId !== undefined) {
-          inst.targetCardId = newCardId
-          delete inst.targetSeatId
-        }
-      }
-    } else if (answer.startsWith('seat:')) {
-      const newSeatId = Number(answer.slice(5))
-      if (Array.isArray(liveStorm.targets) && liveStorm.targets.length > 0) {
-        const old = liveStorm.targets[0]
-        const { cardId: _c, ...rest } = old
-        replaceTarget(ctx.seats, liveStorm, 0, { ...rest, seatId: newSeatId })
-      }
-      liveStorm.targetSeatId = newSeatId
-      delete liveStorm.targetCardId
-      for (const inst of liveStorm.instructions ?? []) {
-        if (inst.targetCardId !== undefined || inst.targetSeatId !== undefined) {
-          inst.targetSeatId = newSeatId
-          delete inst.targetCardId
-        }
-      }
-    }
-    return undefined
-  },
-  describe: () => 'add two charge counters to Lightning Storm and optionally change its target',
-})
-
-// ---------------------------------------------------------------------------
 // 29. Lucy MacLean (#77): Have target player create a token copy of bound token; draw if opponent created it.
 // ---------------------------------------------------------------------------
 const p64aLucyMacLeanCopyToken = defineOp({
@@ -820,8 +716,6 @@ export const TOKENS_COPY_AND_CASCADE_OPS = [
   createTokenAndMillRepeat,
   exileNonCastNontokenCreaturesThisTurn,
   exileOtherTokensCreatedWithSource,
-  lightningStormDamage,
-  lightningStormRetarget,
   p64aLucyMacLeanCopyToken,
   p64dMobilizeX,
   p64dOdricBloodTokens,

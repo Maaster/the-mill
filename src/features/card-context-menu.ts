@@ -3,81 +3,21 @@
 // and composition root delegating item building to card-context-menu-visibility.ts
 // and action dispatch to card-context-menu-actions.ts.
 
-import type { Socket } from 'socket.io-client'
 import type {
-  BattlefieldCard,
-  LandManaAbilityOption,
-  SeatSnapshot,
+  CardContextMenuOptions,
+  ContextSearchZone,
   ServerResponse,
-  TurnState,
 } from '../models.ts'
-import type { ActivationDialog, PromptDialog } from '../ui/prompt-dialog.ts'
-import type { SpellSourceZone } from './spell-cast-controller.ts'
-import type { LandSourceZone, PlayLandChoices } from './land-controller.ts'
-import type { createAbilityActivationController } from './ability-activation-controller.ts'
-import type { initializeLibraryActions } from './library-actions.ts'
+import type { CardContextMenuDeps } from './card-context-menu-keyword-prompts.ts'
 import {
   buildCardContextMenuItems,
   type MenuItemDescriptor,
 } from './card-context-menu-visibility.ts'
 import { createCardContextMenuActions } from './card-context-menu-actions.ts'
 
+export type { CardContextMenuOptions, ContextSearchZone } from '../models.ts'
+export type { CardContextMenuDeps } from './card-context-menu-keyword-prompts.ts'
 export type { MenuItemDescriptor } from './card-context-menu-visibility.ts'
-
-export type ContextSearchZone = 'library' | 'attraction' | 'contraption' | 'special'
-
-export type CardContextMenuOptions = {
-  isTransformed?: boolean
-  showTransform?: boolean
-  showSort?: boolean
-  showBattlefield?: boolean
-  tokenId?: string
-}
-
-export type CardContextMenuDeps = {
-  socket: Socket
-  activationDialog: ActivationDialog
-  promptDialog: PromptDialog
-  libraryActions: ReturnType<typeof initializeLibraryActions>
-  getSeats: () => SeatSnapshot[]
-  getTurnState: () => TurnState
-  ownedSeat: () => SeatSnapshot | undefined
-  getSelectedBattlefieldCardIds: () => Set<string>
-  getSeatDisplayName: (seat: Pick<SeatSnapshot, 'id' | 'playerName'>) => string
-  showTableNotice: (message: string, state?: 'error' | 'success') => void
-  getCardActionIds: (cardId: string | undefined) => string[]
-  getActionBattlefieldCards: (cardId: string | undefined) => BattlefieldCard[]
-  emitCardAction: (
-    cardIds: string[],
-    fallbackError: string,
-    emitOne: (cardId: string, acknowledge: (error: Error | null, response: ServerResponse) => void) => void,
-    successMessage?: string,
-  ) => void
-  openRulesCastDialog: (card: SeatSnapshot['handCards'][number], sourceZone?: SpellSourceZone) => void
-  playLand: (cardId: string, choices?: PlayLandChoices, sourceZone?: LandSourceZone) => void
-  requestLandManaChoice: (cardId: string, options: LandManaAbilityOption[]) => void
-  getLandManaAbilityChoices: (card: BattlefieldCard | undefined) => LandManaAbilityOption[]
-  getLandManaAbilityLabel: (option: LandManaAbilityOption) => string
-  openRegenerateCostDialog: ReturnType<typeof createAbilityActivationController>['openRegenerateCostDialog']
-  openEquipCostDialog: ReturnType<typeof createAbilityActivationController>['openEquipCostDialog']
-  activateKeywordAbility: ReturnType<typeof createAbilityActivationController>['activateKeywordAbility']
-  openKeywordAbilityTargetDialog: ReturnType<typeof createAbilityActivationController>['openKeywordAbilityTargetDialog']
-  openSpecializeAbilityDialog: ReturnType<typeof createAbilityActivationController>['openSpecializeAbilityDialog']
-  openCrewAbilityDialog: ReturnType<typeof createAbilityActivationController>['openCrewAbilityDialog']
-  openCraftAbilityDialog: ReturnType<typeof createAbilityActivationController>['openCraftAbilityDialog']
-  runLandActivation: ReturnType<typeof createAbilityActivationController>['runLandActivation']
-  getLandActivatedAbilityLabel: ReturnType<typeof createAbilityActivationController>['getLandActivatedAbilityLabel']
-  getKeywordAbilityManaCost: ReturnType<typeof createAbilityActivationController>['getKeywordAbilityManaCost']
-  openCombatChoice: (kind: 'attacker' | 'blocker', cardId: string) => void
-  openLibrarySearch: (seatId: number, zone?: ContextSearchZone) => void
-  moveCardToLibrary: (id: string, targetSeatId: number, position?: 'top' | 'bottom') => Promise<void>
-  sortOwnedHandByManaValue: (seatId: number) => Promise<void>
-  openCardInspect?: (cardId: string) => void
-  openAskJudge?: (cardId: string) => void
-  openChangePrinting?: (cardId: string) => void
-  paySearchLockExemption?: (cardId: string, cardName?: string) => void
-  discardCirclingVultures?: (cardId: string) => void
-}
 
 function queryCardContextMenuDom() {
   const libraryContextMenu = document.querySelector<HTMLDivElement>('#library-context-menu')!
@@ -202,7 +142,7 @@ export function createCardContextMenuController(deps: CardContextMenuDeps) {
     zone: ContextSearchZone = 'library',
   ): void {
     event.preventDefault()
-    if (!ownedSeat() || (getTurnState().rulesEnabled === true && zone === 'library')) {
+    if (deps.isTableReadOnly?.() || !ownedSeat() || (getTurnState().rulesEnabled === true && zone === 'library')) {
       closeLibraryContextMenu()
       return
     }

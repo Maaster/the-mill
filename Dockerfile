@@ -22,6 +22,7 @@ COPY --chown=node:node --from=build /app/server ./server
 COPY --chown=node:node --from=build /app/shared ./shared
 COPY --chown=node:node --from=build /app/scripts/sync-card-images.mjs ./scripts/sync-card-images.mjs
 COPY --chown=node:node --from=build /app/dist ./dist
+COPY --chown=node:node --from=build /app/data/cards.sqlite.gz ./seed/cards.sqlite.gz
 COPY --chown=node:node --from=build /app/docs/reference/MagicCompRules.txt ./docs/reference/MagicCompRules.txt
 COPY --chown=node:node docker-entrypoint.sh ./docker-entrypoint.sh
 

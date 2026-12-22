@@ -429,14 +429,27 @@ const p65aPureIntentionsDelay = defineOp({
     createDelayedTrigger(ctx, {
       label: 'Pure Intentions: Return cards discarded by an opponent this turn from your graveyard to your hand.',
       when: {
-        events: ['card-discarded', 'cards-discarded'],
-        filterSeatId: 'controller',
-        discardedByOpponent: true,
-        thisTurnOnly: true,
-        repeating: true,
+        events: ['card-discarded'],
+        seat: 'you',
       },
-      bindings: { discardedCards: 'eventDiscardedCards' },
-      program: [{ op: 'returnBoundGraveyardCardsToHand', cardsFrom: 'discardedCards' }],
+      repeat: 'thisTurn',
+      expires: 'endOfTurn',
+      eventBindings: {
+        discardedCards: 'eventCard',
+        discardCause: 'eventSourceController',
+      },
+      program: [
+        {
+          do: 'if',
+          condition: {
+            playerMatches: {
+              player: { binding: 'discardCause' },
+              where: { relation: 'opponent' },
+            },
+          },
+          then: [{ op: 'returnBoundGraveyardCardsToHand', cards: 'discardedCards' }],
+        },
+      ],
     })
     return undefined
   },

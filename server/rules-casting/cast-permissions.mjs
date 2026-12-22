@@ -1,3 +1,4 @@
+import { getPlayerStatics } from '../card-rules.mjs'
 import { recordSpellCast } from '../engine/cast-history.mjs'
 import { consumeNextCreatureSpellEntryGrants } from '../engine/counter-helpers.mjs'
 import { noteGlobalNoncreatureSpellCast } from '../engine/domains/combat-and-damage-shields.mjs'
@@ -5,13 +6,13 @@ import { consumeNextSpellOfTypeFreeGrant } from '../engine/domains/combat-static
 import { expireCreatureCastContinuousEffects } from '../engine/domains/zone-and-target-rules.mjs'
 import { clearExileState, linkExiledCard, endOneAmongPlayGroup } from '../engine/exile-and-escape-helpers.mjs'
 import { useExilePlayStatic } from '../engine/exile-play-statics.mjs'
+import { matchesObject } from '../engine/filters.mjs'
 import { noteFreeCastStaticUse } from '../engine/spell-cast-helpers.mjs'
 import { recordSpellCastThisGame } from '../engine/damage-history.mjs'
 import { evaluateCondition } from '../engine/quantities.mjs'
 import { graveyardKeywordGrants, useGraveyardCastStatic } from './graveyard-cast-statics.mjs'
 import { putCardIntoGraveyard } from '../rules-state/graveyard-moves.mjs'
-import { useTopOfLibraryPlayPermission } from './library-top-permissions.mjs'
-import { manaSpentRecord } from '../rules-mana/mana-spent.mjs'
+import { manaSpentRecord } from '../rules-mana/mana-restrictions.mjs'
 import { consumePlayerEffects, findPlayerEffects, useNextSpellEffects } from '../rules-state/player-effects.mjs'
 import { setPrepared } from '../faces/prepared.mjs'
 import { findBattlefieldCard } from '../rules-characteristics.mjs'
@@ -296,5 +297,56 @@ export function consumeCastPermissionsAndRecordSpellCast(ctx, response) {
     exiledWithCardIdBeforeCast,
     exiledWithLinkBeforeCast,
     priorSpellCastCount,
+  }
+}
+
+// --- Static top-of-library play permissions & view (SZ3 / B1) ---
+const CARD_TYPES = ['Artifact', 'Battle', 'Creature', 'Enchantment', 'Instant', 'Kindred', 'Land', 'Planeswalker', 'Sorcery']
+function cardTypesOf(card) {
+  const front = String(card?.card_faces?.[0]?.type_line ?? card?.type_line ?? '').split('//', 1)[0].split(/\s+[—-]\s+/, 1)[0]
+  return CARD_TYPES.filter((t) => new RegExp(`\\b${t}\\b`, 'i').test(front))
+}
+
+export function matchingTopOfLibraryPlayPermissions(seats, turnState, seatId, card) {
+  const seat = seats.find((item) => item.id === seatId)
+  if (!seat || !card) return []
+  const used = new Set((turnState?.topOfLibraryPlayUses ?? [])
+    .filter((use) => use?.turnNumber === turnState?.turnNumber)
+    .map((use) => `${use.sourceCardId}\0${use.sourceExits ?? 0}`))
+  return getPlayerStatics(seats, turnState ?? {}, seatId).topOfLibraryPlayFilters.filter((entry) => {
+    if (entry.oncePerTurn && used.has(`${entry.sourceCardId}\0${entry.sourceExits ?? 0}`)) return false
+    if (entry.sharesTypeWithExiledWithSource === true) {
+      const types = new Set(cardTypesOf(card))
+      const hasMatch = seats.some((s) => (s.exileCards ?? []).some((ex) =>
+        ex.exiledWithCardId === entry.sourceCardId && cardTypesOf(ex).some((t) => types.has(t))))
+      if (!hasMatch) return false
+    }
+    return matchesObject({ seats, turnState: turnState ?? {}, bindings: {}, subject: null,
+      stackObject: { controllerSeatId: entry.controllerSeatId, sourceCardId: entry.sourceCardId } },
+    card, seat, entry.filter)
+  })
+}
+
+export function hasStaticTopOfLibraryPlayPermission(seats, turnState, seatId, card) {
+  return matchingTopOfLibraryPlayPermissions(seats, turnState, seatId, card).length > 0
+}
+
+export function useTopOfLibraryPlayPermission(turnState, grant) {
+  if (!grant?.oncePerTurn) return
+  turnState.topOfLibraryPlayUses = [
+    ...(turnState.topOfLibraryPlayUses ?? []).filter((use) => use?.turnNumber === turnState.turnNumber),
+    { sourceCardId: grant.sourceCardId, sourceExits: grant.sourceExits ?? 0, turnNumber: turnState.turnNumber },
+  ].slice(-100)
+}
+
+export function getStaticLibraryTopView(seats, turnState, seat) {
+  const top = seat?.mainDeck?.at(-1)
+  if (!top) return { revealed: false, lookedAt: false, playable: false }
+  const statics = getPlayerStatics(seats, turnState ?? {}, seat.id)
+  return {
+    revealed: statics.revealTopOfLibrary,
+    lookedAt: statics.lookAtTopOfLibrary,
+    playable: (statics.revealTopOfLibrary || statics.lookAtTopOfLibrary)
+      && hasStaticTopOfLibraryPlayPermission(seats, turnState, seat.id, top),
   }
 }

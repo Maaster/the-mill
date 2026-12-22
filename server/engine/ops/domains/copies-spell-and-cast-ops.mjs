@@ -1,13 +1,13 @@
 // Comprehensive Rules domain effect operations: copies-permanent-spell.
 
-import { getCardRuleDefinition, getCardSpell } from '../../../card-rules.mjs'
+import { getCardRuleDefinition, getCardSpell, getCardSpellDefinition } from '../../../card-rules.mjs'
 import { findBattlefieldCard } from '../../../rules-characteristics.mjs'
 import { getManaPayment, spendManaPayment } from '../../../rules-mana.mjs'
-import { copyCreatureTokenForRules, createCardCopyTokenForRules, createCopyToken } from '../../../rules-permanents.mjs'
+import { copyCreatureTokenForRules } from '../../../rules-permanents.mjs'
 import { copyStackObjectForRules } from '../../../rules-stack/rules-stack-copies.mjs'
-import { adjustPermanentCounterForRules, getRuntimeArray } from '../../../rules-state.mjs'
+import { getRuntimeArray } from '../../../rules-state.mjs'
 import { replaceTokenCreation } from '../../../rules-state/rules-tokens.mjs'
-import { inferTargetsFromInstructions } from '../../../rules-targeting.mjs'
+import { inferTargetsFromInstructions, isLegalTarget, sourceWithAnnouncedX } from '../../../rules-targeting.mjs'
 import { moveCardToExile } from '../../../table/card-movement.mjs'
 import { applyTokenCopyExceptions } from '../../copy-exceptions.mjs'
 import { linkExiledCard } from '../../exile-and-escape-helpers.mjs'
@@ -17,21 +17,11 @@ import { randomInt } from '../../random.mjs'
 import { BINDING_NAME } from '../../refs.mjs'
 import { arrayOf, boolean, integer, literal, optional, string } from '../../schema.mjs'
 import { defineOp } from '../define.mjs'
-import {
-  adaptP64fDecision,
-  defineAdaptedOp,
-  getStackObjectByIdOrLki,
-  normalizeP64fAnswer,
-  permanentTypeOf,
-  readBoundCardIds,
-  slotCardId,
-  slotVal,
-} from './op-context-helpers.mjs'
-import { pushContinuous } from './op-continuous-helpers.mjs'
-import { findCardInAnyZone, lookupCardAcrossZones } from './op-zone-helpers.mjs'
+import { getStackObjectByIdOrLki, permanentTypeOf } from './op-context-helpers.mjs'
+import { findCardInAnyZone } from './op-zone-helpers.mjs'
 import { randomUUID } from 'node:crypto'
 
-function castCardCopyOntoStack(ctx, caster, card, { free = false, sourceZone = 'exile', garthTemplate = null } = {}) {
+function castCardCopyOntoStack(ctx, caster, card, { free = false, sourceZone = 'exile', garthTemplate = null, xValue = undefined } = {}) {
   const copySnap = structuredClone(card)
   const permType = garthTemplate?.permanentType ?? permanentTypeOf(copySnap.type_line)
   if (permType) {
@@ -56,10 +46,15 @@ function castCardCopyOntoStack(ctx, caster, card, { free = false, sourceZone = '
     instructions = structuredClone(spellDef?.effect ?? spellDef?.instructions ?? [])
     targets = inferTargetsFromInstructions(instructions)
   }
-  const manaCost = garthTemplate?.manaCostObj
-    ?? getCardSpell(copySnap)?.manaCost
+  const baseManaCost = garthTemplate?.manaCostObj
+    ?? getCardSpell(copySnap)?.cost?.mana
+    ?? getCardSpellDefinition(copySnap)?.manaCost
     ?? getCardRuleDefinition(copySnap)?.permanentSpell?.manaCost
     ?? parseManaCostString(copySnap.mana_cost)
+  const announcedX = Number.isSafeInteger(xValue) && xValue >= 0 ? xValue : undefined
+  const manaCost = announcedX !== undefined
+    ? { ...baseManaCost, generic: (baseManaCost?.generic ?? 0) + announcedX }
+    : baseManaCost
   if (!free) {
     const payment = getManaPayment(caster, manaCost, undefined, false, false, ctx.seats)
     if (!payment) return { ok: false, error: 'Insufficient mana to cast the copy.' }
@@ -77,6 +72,7 @@ function castCardCopyOntoStack(ctx, caster, card, { free = false, sourceZone = '
     cardSnapshot: copySnap,
     instructions,
     targets,
+    ...(announcedX !== undefined ? { xValue: announcedX } : {}),
     ...(permType ? { permanentType: permType } : {}),
     ...(free ? { castWithoutPayingManaCost: true, freeCast: true } : {}),
     ...(targets.length > 0 ? { copyTargetSelectionPending: true, copyTargetIndex: 0 } : {}),
@@ -132,8 +128,9 @@ const GARTH_CARD_TEMPLATES = {
     colors: ['U'],
     oracle_text: 'Target player draws X cards.',
     manaCostObj: { generic: 0, blue: 2 },
+    variableManaCost: true,
     targets: [{ seatId: 'targetSeat', requirePlayer: true }],
-    program: [{ op: 'draw', players: { seat: { slot: 'targetSeatId' } }, amount: 1 }],
+    program: [{ op: 'draw', players: { seat: { slot: 'targetSeatId' } }, amount: { stackX: { max: 999 } } }],
   },
   Terror: {
     name: 'Terror',
@@ -143,8 +140,13 @@ const GARTH_CARD_TEMPLATES = {
     colors: ['B'],
     oracle_text: "Destroy target nonartifact, nonblack creature. It can't be regenerated.",
     manaCostObj: { generic: 1, black: 1 },
-    targets: [{ cardId: 'targetCard', requirePermanent: true, requireCreature: true, where: { not: { types: ['Artifact'] }, notColor: 'B' } }],
-    program: [{ op: 'destroy', objects: { card: { slot: 'targetCardId' } }, cantRegenerate: true }],
+    targets: [{
+      cardId: 'targetCard',
+      requirePermanent: true,
+      requireCreature: true,
+      where: { allOf: [{ not: { types: ['Artifact'] } }, { not: { hasColor: 'B' } }] },
+    }],
+    program: [{ op: 'destroy', objects: { card: { slot: 'targetCardId' } }, cantBeRegenerated: true }],
   },
   'Shivan Dragon': {
     name: 'Shivan Dragon',
@@ -196,136 +198,6 @@ function parseManaCostString(manaCostStr) {
   }
   return cost
 }
-
-// ---------------------------------------------------------------------------
-// 38. Taskmaster, Mercenary Mimic (#76): Until your next turn, becomes a copy
-//     of up to one target creature on BF or creature card in GY, except name
-//     Taskmaster, Mercenary Mimic and legendary Human Mercenary Villain creature.
-// ---------------------------------------------------------------------------
-const p64eTaskmasterCopy = defineOp({
-  op: 'p64eTaskmasterCopy',
-  fields: {},
-  execute(ctx) {
-    const src = findBattlefieldCard(ctx.seats, ctx.stackObject.sourceCardId)
-    const targetId = slotCardId(ctx)
-    if (!src || typeof targetId !== 'string') return undefined
-    let template = findBattlefieldCard(ctx.seats, targetId)?.card ?? null
-    if (!template) {
-      for (const s of ctx.seats) {
-        const c = (s.graveyardCards ?? []).find((x) => x.id === targetId)
-        if (c) { template = c; break }
-      }
-    }
-    if (!template) return undefined
-    const parsedPower = Number.parseInt(String(template.power ?? ''), 10)
-    const parsedToughness = Number.parseInt(String(template.toughness ?? ''), 10)
-    pushContinuous(ctx, {
-      sourceCardId: src.card.id,
-      controllerSeatId: ctx.stackObject.controllerSeatId,
-      duration: 'untilControllerNextTurn',
-      expiresForSeatId: ctx.stackObject.controllerSeatId,
-      grantedAtTurnNumber: ctx.turnState.turnNumber ?? 1,
-      createdTurnNumber: ctx.turnState.turnNumber ?? 1,
-      controllerCompletedTurnsAtCreation: ctx.turnState.completedTurnsBySeatId?.[ctx.stackObject.controllerSeatId] ?? 0,
-      targetCardId: src.card.id,
-      affectedExits: { [src.card.id]: src.card.battlefieldExits ?? 0 },
-      layer: 'copy',
-      operation: {
-        type: 'copyCharacteristics',
-        name: 'Taskmaster, Mercenary Mimic',
-        typeLine: 'Legendary Creature — Human Mercenary Villain',
-        colors: [...(template.colors ?? [])],
-        power: Number.isSafeInteger(parsedPower) ? parsedPower : 0,
-        toughness: Number.isSafeInteger(parsedToughness) ? parsedToughness : 0,
-        keywords: [...(template.keywords ?? [])],
-        sourceTemplateCard: structuredClone(template),
-      },
-    })
-    return undefined
-  },
-  describe: () => 'Taskmaster copy battlefield creature or graveyard creature card until next turn',
-})
-
-const p64fBloodthirstyAdversaryResolve = defineAdaptedOp({
-  op: 'p64fBloodthirstyAdversaryResolve',
-  fields: {
-    count: integer({ min: 1, max: 99 }),
-    targetIds: optional(arrayOf(string({ maxLength: 64 }))),
-    bind: BINDING_NAME,
-  },
-  execute(ctx, step) {
-    const controller = ctx.seats.find((s) => s.id === ctx.stackObject.controllerSeatId && !s.isEliminated)
-    if (!controller) return undefined
-    const live = findBattlefieldCard(ctx.seats, ctx.stackObject.sourceCardId)
-    if (live) {
-      adjustPermanentCounterForRules(live.seat, live.card, '+1/+1', step.count, ctx.events, ctx.turnState)
-    }
-    const targetIds = Array.isArray(step.targetIds) && step.targetIds.length > 0
-      ? step.targetIds
-      : (ctx.stackObject.targets ?? []).map((t) => t?.cardId).filter((id) => typeof id === 'string')
-    const copies = []
-    controller.exileCards ??= []
-    for (const cid of targetIds) {
-      const idx = (controller.graveyardCards ?? []).findIndex((c) => c.id === cid)
-      if (idx === -1) continue
-      const [card] = controller.graveyardCards.splice(idx, 1)
-      card.exiledFaceDown = false
-      controller.exileCards.push(card)
-      ctx.events.push({ type: 'card-exiled', cardId: card.id, seatId: controller.id, cardName: card.name, fromZone: 'graveyard' })
-      copies.push({ cardId: card.id, seatId: controller.id, zone: 'exile', copyCard: structuredClone(card) })
-    }
-    controller.graveyardCount = (controller.graveyardCards ?? []).length
-    ctx.bindings[step.bind] = copies
-    return undefined
-  },
-  describe: () => 'put +1/+1 counters on source, exile targeted graveyard spells, and bind copies',
-})
-
-// ---------------------------------------------------------------------------
-// 8. Twilight Diviner (#70): copy one of the bound entering creatures
-// ---------------------------------------------------------------------------
-const p64fTwilightDivinerCopy = defineAdaptedOp({
-  op: 'p64fTwilightDivinerCopy',
-  decides: true,
-  fields: {
-    entering: BINDING_NAME,
-  },
-  execute(ctx, step, resume = {}) {
-    const controller = ctx.seats.find((s) => s.id === ctx.stackObject.controllerSeatId && !s.isEliminated)
-    if (!controller) return undefined
-    const ids = readBoundCardIds(ctx, step.entering)
-    const candidates = ids.map((id) => {
-      const live = findBattlefieldCard(ctx.seats, id)
-      if (live) return { cardId: id, card: live.card }
-      const lki = (ctx.turnState?.lastKnownInformation ?? []).findLast((e) => e.cardId === id)
-      return lki?.card ? { cardId: id, card: lki.card } : null
-    }).filter(Boolean)
-    if (candidates.length === 0) return undefined
-
-    let chosenCard = candidates[0].card
-    if (candidates.length > 1) {
-      if (resume.stage !== 'chosen') {
-        return {
-          suspend: {
-            stage: 'chosen',
-            decision: {
-              kind: 'chooseOption',
-              chooserSeatId: controller.id,
-              prompt: 'Twilight Diviner: choose one of those creatures to copy.',
-              options: candidates.map((c) => ({ value: c.cardId, label: c.card.name ?? c.cardId })),
-            },
-          },
-        }
-      }
-      const picked = candidates.find((c) => c.cardId === resume.answer?.value)
-      chosenCard = picked ? picked.card : candidates[0].card
-    }
-
-    createCardCopyTokenForRules(ctx.seats, ctx.turnState, controller, chosenCard, {}, ctx.events)
-    return undefined
-  },
-  describe: () => 'create a token copy of one of the bound entering creatures',
-})
 
 // ============================================================================
 // #3 Chef's Kiss: Gain control of target spell that targets only a single
@@ -384,13 +256,16 @@ const p65aChefsKiss = defineOp({
         seen.add(key)
         filtered.push(cand)
       }
-      // Check current target too if it's still legal and not you/yours.
-      if (typeof currentTarget?.seatId === 'number' && currentTarget.seatId !== youSeatId) {
-        addIfAllowed({ kind: 'seat', id: currentTarget.seatId, target: structuredClone(currentTarget) })
-      } else if (typeof currentTarget?.cardId === 'string') {
-        const holder = findBattlefieldCard(ctx.seats, currentTarget.cardId)
-        if (holder && holder.seat.id !== youSeatId) {
-          addIfAllowed({ kind: 'card', id: currentTarget.cardId, target: structuredClone(currentTarget) })
+      // Check current target too if it's still legal under the new controller and not you/yours.
+      const spellCard = spellObj.cardSnapshot ? sourceWithAnnouncedX(spellObj.cardSnapshot, spellObj.xValue) : null
+      if (currentTarget && isLegalTarget(ctx.seats, ctx.turnState, currentTarget, spellObj.controllerSeatId, spellCard, 'spell')) {
+        if (typeof currentTarget.seatId === 'number' && currentTarget.seatId !== youSeatId) {
+          addIfAllowed({ kind: 'seat', id: currentTarget.seatId, target: structuredClone(currentTarget) })
+        } else if (typeof currentTarget.cardId === 'string') {
+          const holder = findBattlefieldCard(ctx.seats, currentTarget.cardId)
+          if (holder && holder.seat.id !== youSeatId) {
+            addIfAllowed({ kind: 'card', id: currentTarget.cardId, target: structuredClone(currentTarget) })
+          }
         }
       }
       for (const c of rawCandidates) addIfAllowed(c)
@@ -413,70 +288,6 @@ const p65aChefsKiss = defineOp({
     reselectRandomExcludingYou(original)
     reselectRandomExcludingYou(copy)
     return undefined
-  },
-})
-
-// ============================================================================
-// #37 Mimeoplasm, Revered One: As Mimeoplasm enters, exile up to X creature
-//     cards from your graveyard; enters with 3 +1/+1 counters per exiled card.
-// ============================================================================
-const p65aMimeoplasmEntry = defineOp({
-  op: 'p65aMimeoplasmEntry',
-  decides: true,
-  fields: {},
-  execute(ctx, _step, resume = {}) {
-    const seat = ctx.seats.find((s) => s.id === ctx.stackObject.controllerSeatId && !s.isEliminated)
-    const mimeo = findBattlefieldCard(ctx.seats, ctx.stackObject.sourceCardId)
-    const mimeoCardId = mimeo?.card?.id ?? ctx.stackObject.sourceCardId
-    const mimeoExits = mimeo?.card?.battlefieldExits ?? ctx.stackObject.cardSnapshot?.battlefieldExits ?? 0
-    if (!seat || typeof mimeoCardId !== 'string') return undefined
-    const maxX = Math.max(0, Number.isSafeInteger(ctx.stackObject.xValue) ? ctx.stackObject.xValue
-      : (Number.isSafeInteger(ctx.stackObject.cardSnapshot?.spellXValue) ? ctx.stackObject.cardSnapshot.spellXValue
-        : (Number.isSafeInteger(mimeo?.card?.announcedX) ? mimeo.card.announcedX
-          : (Number.isSafeInteger(mimeo?.card?.resolvedXValue) ? mimeo.card.resolvedXValue : 0))))
-    if (resume?.state) {
-      const picked = Array.isArray(resume.answer?.cardIds)
-        ? resume.answer.cardIds
-        : Array.isArray(resume.answer?.selectedCardIds)
-          ? resume.answer.selectedCardIds
-        : (typeof resume.answer?.value === 'string' && resume.answer.value ? [resume.answer.value] : [])
-      let exiledCount = 0
-      for (const cid of picked.slice(0, maxX)) {
-        const gIdx = (seat.graveyardCards ?? []).findIndex((c) => c.id === cid)
-        if (gIdx < 0) continue
-        const card = seat.graveyardCards[gIdx]
-        const moved = moveCardToExile(ctx.seats, { id: card.id, sourceZone: 'graveyard', sourceSeatId: seat.id, targetSeatId: seat.id })
-        if (!moved.ok) continue
-        linkExiledCard(card, ctx.stackObject, mimeoCardId)
-        ctx.events.push({ type: 'card-exiled', seatId: seat.id, cardId: card.id, cardName: card.name, from: 'graveyard' })
-        exiledCount += 1
-      }
-      if (exiledCount > 0) {
-        if (mimeo) {
-          adjustPermanentCounterForRules(mimeo.seat, mimeo.card, '+1/+1', exiledCount * 3, ctx.events, ctx.turnState)
-        } else if (ctx.stackObject?.kind === 'spell') {
-          ctx.stackObject.entryPlusOneCounters = Math.min(999,
-            (Number.isSafeInteger(ctx.stackObject.entryPlusOneCounters) ? ctx.stackObject.entryPlusOneCounters : 0) + exiledCount * 3)
-        }
-      }
-      return undefined
-    }
-    if (maxX <= 0) return undefined
-    const candidates = (seat.graveyardCards ?? [])
-      .filter((c) => /\bCreature\b/i.test(String(c?.type_line ?? '')))
-      .map((c) => ({ id: c.id, name: c.name, seatId: seat.id }))
-    if (candidates.length === 0) return undefined
-    return {
-      decision: {
-        type: 'chooseObjects',
-        chooserSeatId: seat.id,
-        prompt: `Mimeoplasm, Revered One: Exile up to ${maxX} creature card(s) from your graveyard.`,
-        min: 0,
-        max: Math.min(maxX, candidates.length),
-        options: candidates,
-      },
-      state: { maxX },
-    }
   },
 })
 
@@ -665,6 +476,24 @@ export const p65cCastCardCopies = defineOp({
       if (state.phase === 'confirmCast' && resume.answer?.value === 'yes') {
         const tpl = GARTH_CARD_TEMPLATES[state.chosenName]
         if (!tpl) return undefined
+        if (tpl.variableManaCost === true) {
+          let maxX = 0
+          while (maxX < 99 && getManaPayment(controller, { ...tpl.manaCostObj, generic: (tpl.manaCostObj.generic ?? 0) + maxX + 1 }, undefined, false, false, ctx.seats)) {
+            maxX += 1
+          }
+          if (maxX > 0) {
+            return {
+              decision: {
+                type: 'chooseNumber',
+                chooserSeatId: controller.id,
+                prompt: `Choose X for ${tpl.name} (0–${maxX}).`,
+                min: 0,
+                max: maxX,
+              },
+              state: { phase: 'chooseX', chosenName: state.chosenName, maxX },
+            }
+          }
+        }
         const cardObj = {
           id: randomUUID(),
           ownerSeatId: controller.id,
@@ -678,7 +507,36 @@ export const p65cCastCardCopies = defineOp({
           ...(tpl.power !== undefined ? { power: tpl.power, toughness: tpl.toughness } : {}),
           scryfall_uri: `garth:${tpl.name}`,
         }
-        castCardCopyOntoStack(ctx, controller, cardObj, { free: false, sourceZone: 'outside', garthTemplate: tpl })
+        castCardCopyOntoStack(ctx, controller, cardObj, {
+          free: false,
+          sourceZone: 'outside',
+          garthTemplate: tpl,
+          ...(tpl.variableManaCost === true ? { xValue: 0 } : {}),
+        })
+      }
+      if (state.phase === 'chooseX') {
+        const tpl = GARTH_CARD_TEMPLATES[state.chosenName]
+        if (!tpl) return undefined
+        const rawX = Number(resume.answer?.value ?? resume.answer?.number ?? 0)
+        const chosenX = Number.isSafeInteger(rawX) ? Math.max(0, Math.min(state.maxX ?? 0, rawX)) : 0
+        const cardObj = {
+          id: randomUUID(),
+          ownerSeatId: controller.id,
+          name: tpl.name,
+          mana_cost: tpl.mana_cost,
+          cmc: tpl.cmc,
+          type_line: tpl.type_line,
+          colors: tpl.colors,
+          keywords: tpl.keywords ?? [],
+          oracle_text: tpl.oracle_text,
+          scryfall_uri: `garth:${tpl.name}`,
+        }
+        castCardCopyOntoStack(ctx, controller, cardObj, {
+          free: false,
+          sourceZone: 'outside',
+          garthTemplate: tpl,
+          xValue: chosenX,
+        })
       }
       return undefined
     }
@@ -890,11 +748,7 @@ export const p65cCopyCastSpellWithExceptions = defineOp({
 })
 
 export const COPIES_SPELL_AND_CAST_OPS = [
-  p64eTaskmasterCopy,
-  p64fBloodthirstyAdversaryResolve,
-  p64fTwilightDivinerCopy,
   p65aChefsKiss,
-  p65aMimeoplasmEntry,
   p65aMizzixCopySpell,
   p65cAshlingCopy,
   p65cCastCardCopies,

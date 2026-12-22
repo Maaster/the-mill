@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { loadCommanderCardMap } from './support/game-fixtures'
-import { siegeTable } from './support/tf3-table'
+import { siegeTable } from './support/c3-table'
 import {
   getBattlefieldTriggeredAbilities,
   getCardAdventureSpellDefinition,

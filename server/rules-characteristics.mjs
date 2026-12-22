@@ -1,6 +1,5 @@
 export {
   CHARACTERISTIC_LAYERS,
-  IDOL_OF_FALSE_GODS_CARD_ID,
   canIgnoreOpponentHexproofForTargeting,
   effectLayer,
   effectSourceEntry,
@@ -38,7 +37,7 @@ export {
   isTargetableCardFrom,
   isValidKeywordCosts,
   isValidKeywordValues,
-} from './rules-characteristics/layer-abilities.mjs'
+} from './rules-characteristics/protection-and-keyword-checks.mjs'
 
 export {
   abilityLoss,

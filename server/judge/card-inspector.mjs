@@ -109,7 +109,7 @@ export function inspectCardForJudge({
   }
   const access = canViewerSeeLocatedCard(seats, turnState, viewerSeatId, located)
   if (!access.visible) {
-    if (located.zone === 'hand' || located.zone === 'sideboard') {
+    if (located.zone === 'hand' || located.zone === 'sideboard' || located.zone === 'libraryTop') {
       return {
         found: false,
         visible: false,

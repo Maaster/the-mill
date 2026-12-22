@@ -6,19 +6,11 @@ import { canSacrificePermanentForRules, getRuntimeArray, sacrificePermanentForRu
 import { noteLinkedControl, noteTemporaryControl } from '../../../rules-state/control-effects.mjs'
 import { createDelayedTrigger } from '../../delayed.mjs'
 import { matchesObject, OBJECT_FILTER } from '../../filters.mjs'
-import { BINDING_NAME, OBJECT_SET, resolveObjects } from '../../refs.mjs'
+import { BINDING_NAME, OBJECT_SET, PLAYER_REF, resolveObjects, resolvePlayer } from '../../refs.mjs'
 import { optional, string } from '../../schema.mjs'
 import { defineOp } from '../define.mjs'
-import {
-  adaptP64fDecision,
-  defineAdaptedOp,
-  liveSeatsInTurnOrder,
-  normalizeP64fAnswer,
-  slotCardId,
-  slotVal,
-} from './op-context-helpers.mjs'
-import { pushContinuous } from './op-continuous-helpers.mjs'
-import { lookupCardAcrossZones, transferLastingControl } from './op-zone-helpers.mjs'
+import { defineAdaptedOp, liveSeatsInTurnOrder, slotCardId } from './op-context-helpers.mjs'
+import { movePermanentControl, pushContinuous, transferLastingControl } from './op-zone-helpers.mjs'
 import { randomUUID } from 'node:crypto'
 
 // ---------------------------------------------------------------------------
@@ -229,15 +221,13 @@ const p65aErietteGainControl = defineOp({
     if (!youSeat) return undefined
     const prevSeat = targetEntry.seat
     if (prevSeat.id !== youSeat.id) {
-      const idx = prevSeat.battlefieldCards.indexOf(targetEntry.card)
-      if (idx >= 0) {
-        prevSeat.battlefieldCards.splice(idx, 1)
-        targetEntry.card.position = findAvailableBattlefieldPosition(youSeat)
-        youSeat.battlefieldCards.push(targetEntry.card)
-        targetEntry.card.summoningSick = true
-        noteLinkedControl(targetEntry.card, prevSeat.id, youSeat.id, auraEntry.card.id)
-        ctx.events.push({ type: 'control-changed', cardId: targetEntry.card.id, previousSeatId: prevSeat.id, seatId: youSeat.id })
+      if (deriveCardCharacteristics(targetEntry.card, ctx.turnState.continuousEffects ?? [], ctx.seats, ctx.turnState).cantChangeControl === true) {
+        return undefined
       }
+      noteLinkedControl(targetEntry.card, prevSeat.id, youSeat.id, auraEntry.card.id)
+      if (!movePermanentControl(prevSeat, youSeat, targetEntry.card, ctx)) return undefined
+      targetEntry.card.position = findAvailableBattlefieldPosition(youSeat)
+      targetEntry.card.summoningSick = true
     }
     pushContinuous(ctx, {
       targetCardId: targetEntry.card.id,
@@ -275,35 +265,28 @@ const p65aGildedDrakeExchange = defineOp({
         : (typeof ctx.stackObject.targetCardId === 'string' ? ctx.stackObject.targetCardId : null))
     const oppEntry = targetId ? findBattlefieldCard(ctx.seats, targetId) : null
 
+    const drakeChars = drake ? deriveCardCharacteristics(drake.card, ctx.turnState.continuousEffects ?? [], ctx.seats, ctx.turnState) : null
+    const oppChars = oppEntry ? deriveCardCharacteristics(oppEntry.card, ctx.turnState.continuousEffects ?? [], ctx.seats, ctx.turnState) : null
     const targetIsLegalCreature = Boolean(
       oppEntry
       && oppEntry.seat.id !== youSeatId
       && drake
       && drake.seat.id === youSeatId
-      && isCreature(oppEntry.card, deriveCardCharacteristics(oppEntry.card, ctx.turnState.continuousEffects ?? [], ctx.seats, ctx.turnState))
+      && isCreature(oppEntry.card, oppChars)
+      && drakeChars?.cantChangeControl !== true
+      && oppChars?.cantChangeControl !== true
       && ctx.stackObject.targetBecameIllegal !== true,
     )
 
     if (targetIsLegalCreature && drake && oppEntry) {
       const oppSeat = oppEntry.seat
       const youSeat = drake.seat
-      const drakeIdx = youSeat.battlefieldCards.indexOf(drake.card)
-      const oppIdx = oppSeat.battlefieldCards.indexOf(oppEntry.card)
-      if (drakeIdx >= 0 && oppIdx >= 0) {
-        youSeat.battlefieldCards.splice(drakeIdx, 1)
-        oppSeat.battlefieldCards.splice(oppIdx, 1)
-        const posForOpp = findAvailableBattlefieldPosition(oppSeat)
-        const posForYou = findAvailableBattlefieldPosition(youSeat)
-        drake.card.position = posForOpp
-        oppEntry.card.position = posForYou
-        oppSeat.battlefieldCards.push(drake.card)
-        youSeat.battlefieldCards.push(oppEntry.card)
+      if (transferLastingControl(ctx, drake.card, youSeat, oppSeat)
+        && transferLastingControl(ctx, oppEntry.card, oppSeat, youSeat)) {
+        drake.card.position = findAvailableBattlefieldPosition(oppSeat)
+        oppEntry.card.position = findAvailableBattlefieldPosition(youSeat)
         drake.card.summoningSick = true
         oppEntry.card.summoningSick = true
-        ctx.events.push(
-          { type: 'control-changed', cardId: drake.card.id, previousSeatId: youSeat.id, seatId: oppSeat.id },
-          { type: 'control-changed', cardId: oppEntry.card.id, previousSeatId: oppSeat.id, seatId: youSeat.id },
-        )
         return undefined
       }
     }
@@ -327,7 +310,9 @@ export const rotateControl = defineOp({
     const raw = ctx.bindings?.[step.directionFrom]
     const dir = String(typeof raw === 'string' ? raw : (Array.isArray(raw) ? raw[0] : raw)?.value ?? '').toLocaleLowerCase('en')
     if (dir !== 'left' && dir !== 'right') return undefined
-    const liveSeats = (ctx.seats ?? []).filter((seat) => !seat.isEliminated && seat.resumeToken)
+    const allSeats = ctx.seats ?? []
+    const anyClaimed = allSeats.some((seat) => Boolean(seat?.resumeToken))
+    const liveSeats = allSeats.filter((seat) => seat && !seat.isEliminated && (!anyClaimed || Boolean(seat.resumeToken))).sort((a, b) => a.id - b.id)
     if (liveSeats.length < 2) return undefined
     const snapshots = liveSeats.map((seat) => ({
       seat,
@@ -347,13 +332,7 @@ export const rotateControl = defineOp({
     const effects = getRuntimeArray(ctx.turnState, 'continuousEffects')
     for (const { card, fromSeat, toSeat } of assignments) {
       if (fromSeat.id === toSeat.id) continue
-      const idx = (fromSeat.battlefieldCards ?? []).findIndex((c) => c.id === card.id)
-      if (idx < 0) continue
-      fromSeat.battlefieldCards.splice(idx, 1)
-      fromSeat.battlefieldCount = fromSeat.battlefieldCards.length
-      toSeat.battlefieldCards ??= []
-      toSeat.battlefieldCards.push(card)
-      toSeat.battlefieldCount = toSeat.battlefieldCards.length
+      if (!transferLastingControl(ctx, card, fromSeat, toSeat)) continue
       card.controllerSeatId = toSeat.id
       card.summoningSick = true
       effects.push({
@@ -367,22 +346,60 @@ export const rotateControl = defineOp({
         timestamp: ctx.turnState.nextEffectTimestamp ?? 1,
       })
       ctx.turnState.nextEffectTimestamp = (ctx.turnState.nextEffectTimestamp ?? 1) + 1
-      ctx.events.push({
-        type: 'control-changed',
-        cardId: card.id,
-        fromSeatId: fromSeat.id,
-        toSeatId: toSeat.id,
-        seatId: toSeat.id,
-      })
     }
     return undefined
   },
   describe: () => 'rotate control of permanents in chosen direction',
 })
 
+// ---------------------------------------------------------------------------
+// 24. Garland, Royal Kidnapper (#49): gain control while opponent is monarch
+// ---------------------------------------------------------------------------
+const p64fGainControlWhileMonarch = defineAdaptedOp({
+  op: 'p64fGainControlWhileMonarch',
+  fields: {
+    monarchPlayer: PLAYER_REF,
+    objects: OBJECT_SET,
+  },
+  execute(ctx, step) {
+    const monarch = resolvePlayer(ctx, step.monarchPlayer)
+    const controller = ctx.seats.find((s) => s.id === ctx.stackObject.controllerSeatId && !s.isEliminated)
+    if (!monarch || !controller) return undefined
+    // CR 611.2b: if that player is no longer the monarch on resolution, control doesn't change.
+    if (ctx.turnState.monarchSeatId !== monarch.id) return undefined
+    for (const { card, seat } of resolveObjects(ctx, step.objects)) {
+      if (seat.id !== controller.id
+        && deriveCardCharacteristics(card, ctx.turnState.continuousEffects ?? [], ctx.seats, ctx.turnState).cantChangeControl === true) {
+        continue
+      }
+      noteLinkedControl(card, seat.id, controller.id, ctx.stackObject.sourceCardId, {
+        controlLinkedWhileMonarchSeatId: monarch.id,
+      })
+      if (seat.id !== controller.id) {
+        const idx = (seat.battlefieldCards ?? []).findIndex((c) => c.id === card.id)
+        if (idx !== -1) seat.battlefieldCards.splice(idx, 1)
+        seat.battlefieldCount = (seat.battlefieldCards ?? []).length
+        controller.battlefieldCards ??= []
+        controller.battlefieldCards.push(card)
+        controller.battlefieldCount = controller.battlefieldCards.length
+        if (Array.isArray(ctx.turnState.attackers)) {
+          ctx.turnState.attackers = ctx.turnState.attackers.filter((a) => a.cardId !== card.id)
+        }
+        if (Array.isArray(ctx.turnState.blockers)) {
+          ctx.turnState.blockers = ctx.turnState.blockers.filter((b) => b.cardId !== card.id && b.attackerId !== card.id)
+        }
+        ctx.events.push({ type: 'permanent-control-changed', cardId: card.id, previousSeatId: seat.id, seatId: controller.id })
+      }
+    }
+    return undefined
+  },
+  describe: () => 'gain control of permanent for as long as target opponent is the monarch',
+})
+
 export const ZONES_CONTROL_OWNERSHIP_OPS = [
   p64aMagusOfTheUnseen,
   p64eRootwaterMatriarch,
+  p64fGainControlWhileMonarch,
   p64fOrderOfSuccession,
   p65aErietteGainControl,
   p65aGildedDrakeExchange,

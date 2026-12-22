@@ -24,7 +24,7 @@ import {
 } from '../server/rules-engine.mjs'
 import { resolveTopOfStack } from '../server/rules-resolution.mjs'
 import { addTargetGroup } from '../src/features/target-group-prompt'
-import { chooseTargetGroup } from './support/target-group-sync'
+import { chooseTargetGroup } from './support/table-helpers'
 import { familyTable } from './support/family-table'
 import { loadCommanderCardMap } from './support/game-fixtures'
 

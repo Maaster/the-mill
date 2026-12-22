@@ -26,7 +26,7 @@ export const TURN_STEPS = [
   'cleanup',
 ]
 
-export const TURN_STEP_LABELS = {
+const TURN_STEP_LABELS = {
   untap: 'Untap step',
   upkeep: 'Upkeep',
   draw: 'Draw step',
@@ -42,16 +42,10 @@ export const TURN_STEP_LABELS = {
   cleanup: 'Cleanup',
 }
 
-const COMBAT_STEPS = new Set(['declareAttackers', 'declareBlockers', 'firstStrikeDamage', 'combatDamage', 'endOfCombat'])
-
 export const MANA_COLORS = ['white', 'blue', 'black', 'red', 'green', 'colorless']
 
 export function getCombatStepLabel(step) {
   return TURN_STEP_LABELS[step] ?? 'Waiting for a player'
-}
-
-export function isCombatStep(step) {
-  return COMBAT_STEPS.has(step)
 }
 
 export function findBattlefieldCard(seats, cardId) {
@@ -117,8 +111,9 @@ export function hasLandQuality(card, quality, seats, turnState) {
   const landQualities = getLandQualities(card, seats, turnState)
   if (!landQualities) return false
   if (quality.any) return true
-  const hasQualifier = quality.nonbasic || quality.subtype || quality.supertype
+  const hasQualifier = quality.artifact || quality.nonbasic || quality.subtype || quality.supertype
   if (!hasQualifier) return false
+  if (quality.artifact && !landQualities.supertypes.has('artifact')) return false
   if (quality.nonbasic && landQualities.supertypes.has('basic')) return false
   if (quality.subtype && !landQualities.subtypes.has(quality.subtype)) return false
   if (quality.supertype && !landQualities.supertypes.has(quality.supertype)) return false

@@ -8,6 +8,7 @@
 //            so `{ assimilatedWithSource: true }` matches permanents assimilated with the source.
 
 import { randomUUID } from 'node:crypto'
+import { isBattlefieldEntryProhibitedFromZone } from '../../card-rules.mjs'
 import { noteLastingControl } from '../../rules-state/control-effects.mjs'
 import { replacedCounterAmount } from '../../rules-state/counter-replacements.mjs'
 import { deriveCardCharacteristics, findBattlefieldCard } from '../../rules-characteristics.mjs'
@@ -120,10 +121,14 @@ function assimilateOneCard(ctx, cardId, controller) {
   const found = findCardInNonBattlefieldZone(seats, cardId)
   if (!found) return null
   const { seat: ownerSeat, field, zone, index, card } = found
-  // Only permanent cards can enter the battlefield (CR 304.4 / 307.4 / 701.72b).
-  const head = String(card.type_line ?? '').split(/\s+[—-]\s+/, 1)[0]
+  // Only permanent cards can enter the battlefield (CR 304.4 / 307.4 / 701.72b); split '//' first for DFCs/adventures.
+  const frontFaceTypeLine = String(card.card_faces?.[0]?.type_line ?? card.type_line ?? '').split('//', 1)[0]
+  const head = frontFaceTypeLine.split(/\s+[—-]\s+/, 1)[0]
   if (/\b(?:Instant|Sorcery)\b/i.test(head)) return null
+  if (isBattlefieldEntryProhibitedFromZone(seats, card, zone, turnState)) return null
 
+  const prevExiledWithCardId = card.exiledWithCardId
+  const prevExiledWithSourceExits = card.exiledWithSourceExits
   ownerSeat[field].splice(index, 1)
   updateZoneCount(ownerSeat, field)
   card.ownerSeatId = Number.isSafeInteger(card.ownerSeatId) ? card.ownerSeatId : ownerSeat.id
@@ -133,12 +138,22 @@ function assimilateOneCard(ctx, cardId, controller) {
   // Place onto the battlefield under controller's control, then apply the +1/+1 counter
   // and permanent Borg artifact creature type-changing effects.
   const result = putPermanentCardOntoBattlefield(seats, turnState, controller, card, events, zone)
+  if (!result?.ok || result.entered === false) {
+    if (!findBattlefieldCard(seats, card.id) && !findCardInNonBattlefieldZone(seats, card.id)) {
+      if (prevExiledWithCardId !== undefined) card.exiledWithCardId = prevExiledWithCardId
+      if (prevExiledWithSourceExits !== undefined) card.exiledWithSourceExits = prevExiledWithSourceExits
+      ownerSeat[field].splice(Math.min(index, ownerSeat[field].length), 0, card)
+      updateZoneCount(ownerSeat, field)
+    }
+    return null
+  }
   const entered = result?.card ?? card
-  if (entered && controller.battlefieldCards?.some((p) => p.id === entered.id)) {
-    pushAssimilateTypeEffects(ctx, entered.id, controller.id)
-    addOnePlusOneCounter(ctx, controller, entered, controller.id)
+  const enteredBf = findBattlefieldCard(seats, entered.id)
+  if (entered && enteredBf) {
+    pushAssimilateTypeEffects(ctx, entered.id, enteredBf.seat.id)
+    addOnePlusOneCounter(ctx, enteredBf.seat, entered, controller.id)
     stampAssimilatedLink(ctx, entered)
-    return { cardId: entered.id, seatId: controller.id }
+    return { cardId: entered.id, seatId: enteredBf.seat.id }
   }
   return null
 }

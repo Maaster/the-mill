@@ -1,18 +1,18 @@
-import type { BattlefieldCard, SeatSnapshot } from '../models.ts'
-import type { socket as SocketInstance } from '../services/socket.ts'
+import type { BattlefieldCard, CardContextMenuOptions, SeatSnapshot } from '../models.ts'
+import type { TableSocket } from '../services/socket.ts'
 import type { TableStore } from '../state/table-store.ts'
 import { getSeatDisplayName } from '../state/table-store.ts'
-import { buildCardInspectData } from './card-inspect.ts'
+import { buildCardInspectData } from '../domain/card-inspect-model.ts'
+import { sanitizeCardImageUrl } from '../domain/card-lookup.ts'
 import type { createCardPreview } from './card-preview.ts'
-
-type CardPreview = ReturnType<typeof createCardPreview>
 import { BATTLEFIELD_CARD_HEIGHT, BATTLEFIELD_CARD_WIDTH } from '../domain/card-placement.ts'
 import { getDungeonRooms, isDungeonCard } from '../../shared/dungeon-rooms.ts'
 import { getClassLevelLabel } from '../../shared/class-level.ts'
-import type { CardContextMenuOptions } from '../features/card-context-menu.ts'
+
+type CardPreview = ReturnType<typeof createCardPreview>
 
 export type BattlefieldRendererDeps = {
-  socket: typeof SocketInstance
+  socket: TableSocket
   store: TableStore
   cardPreview: CardPreview
   setCardDragImage: (event: DragEvent, element: HTMLElement) => void
@@ -97,6 +97,7 @@ export function createBattlefieldRenderer(deps: BattlefieldRendererDeps) {
 
     const tableSeats = store.getSeats()
     const turnState = store.getTurnState()
+    const isReadOnly = typeof store.isTableReadOnly === 'function' && store.isTableReadOnly()
     const selectedBattlefieldCardIds = store.getSelectedCardIds()
 
     for (const card of seat.battlefieldCards) {
@@ -146,10 +147,10 @@ export function createBattlefieldRenderer(deps: BattlefieldRendererDeps) {
       cardButton.setAttribute('aria-label', cardLabel)
       cardButton.setAttribute('aria-pressed', String(selectedBattlefieldCardIds.has(card.id)))
       cardButton.title = cardLabel
-      cardButton.draggable = socket.connected && Boolean(store.ownedSeat()) && (!turnState.rulesEnabled || seat.isMine)
+      cardButton.draggable = !isReadOnly && socket.connected && Boolean(store.ownedSeat()) && (!turnState.rulesEnabled || seat.isMine)
       cardButton.style.left = `${Number.isFinite(card.x) ? card.x : 50}%`
       cardButton.style.top = `${Number.isFinite(card.y) ? card.y : 50}%`
-      cardButton.style.setProperty('--card-rotation', `${card.rotation ?? 0}deg`)
+      cardButton.style.setProperty('--card-rotation', `${Number.isFinite(card.rotation) ? card.rotation : 0}deg`)
       cardButton.dataset.battlefieldCardId = card.id
       const battlefieldDetails = showFaceDownBack
         ? null
@@ -286,13 +287,17 @@ export function createBattlefieldRenderer(deps: BattlefieldRendererDeps) {
         },
       ))
       cardButton.addEventListener('dragstart', (event) => {
+        if (typeof store.isTableReadOnly === 'function' && store.isTableReadOnly()) {
+          event.preventDefault()
+          return
+        }
         setCardDragImage(event, cardButton.querySelector('img') ?? cardButton)
         event.dataTransfer?.setData('application/x-the-mill-card', JSON.stringify({ source: 'battlefield', id: card.id }))
         if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'
       })
 
       const image = document.createElement('img')
-      image.src = imageUrl
+      image.src = sanitizeCardImageUrl(imageUrl)
       image.alt = imageName
       cardButton.append(image)
       if (isFaceDownPeek) {
@@ -386,7 +391,7 @@ export function createBattlefieldRenderer(deps: BattlefieldRendererDeps) {
         counterDisplay.type = 'button'
         counterDisplay.className = 'card-plus-one-counters'
         counterDisplay.textContent = `${signedCounterCount}/${signedCounterCount}`
-        counterDisplay.disabled = !socket.connected || !store.ownedSeat() || turnState.rulesEnabled === true
+        counterDisplay.disabled = isReadOnly || !socket.connected || !store.ownedSeat() || turnState.rulesEnabled === true
         counterDisplay.setAttribute('aria-label', `Counter modifier: ${signedCounterCount}/${signedCounterCount}. Left-click or press Up to add one; right-click or press Down to remove one.`)
         counterDisplay.title = 'Left-click or press Up to add one; right-click or press Down to remove one.'
         counterDisplay.addEventListener('click', (event) => {
@@ -413,7 +418,7 @@ export function createBattlefieldRenderer(deps: BattlefieldRendererDeps) {
         counterDisplay.type = 'button'
         counterDisplay.className = startingLoyaltyCounter === undefined ? 'card-number-counter' : 'card-number-counter card-loyalty-counter'
         counterDisplay.textContent = String(counterCount)
-        counterDisplay.disabled = !socket.connected || !store.ownedSeat() || turnState.rulesEnabled === true
+        counterDisplay.disabled = isReadOnly || !socket.connected || !store.ownedSeat() || turnState.rulesEnabled === true
         counterDisplay.setAttribute('aria-label', `${counterName}: ${counterCount}. Left-click or press Up to add one; right-click or press Down to remove one.`)
         counterDisplay.title = `${counterName}: left-click/Up +1; right-click/Down -1.`
         counterDisplay.addEventListener('click', (event) => {
@@ -499,7 +504,7 @@ export function createBattlefieldRenderer(deps: BattlefieldRendererDeps) {
             control.type = 'button'
             control.className = 'card-pt-control'
             control.textContent = value
-            control.disabled = !socket.connected || !store.ownedSeat()
+            control.disabled = isReadOnly || !socket.connected || !store.ownedSeat()
             control.setAttribute('aria-label', `${label}: ${value}. Left-click or press Up to add one; right-click or press Down to subtract one.`)
             control.title = `${label}: ${value}. Left-click or press Up to add one; right-click or press Down to subtract one.`
             control.addEventListener('click', (event) => {

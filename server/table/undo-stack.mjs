@@ -2,7 +2,11 @@
 // Uses symbol-aware deep cloning so runtime Symbol-keyed buckets on turnState
 // (e.g. combat restrictions, layer histories) are preserved faithfully.
 
-export const DEFAULT_MAX_UNDO_DEPTH = 20
+import { cloneWithSymbols } from '../util/clone-with-symbols.mjs'
+
+export { cloneWithSymbols }
+
+const DEFAULT_MAX_UNDO_DEPTH = 20
 
 const LIVE_SEAT_KEYS = [
   'ownerSocketId',
@@ -12,49 +16,6 @@ const LIVE_SEAT_KEYS = [
   'isAi',
   'autoPassEnabled',
 ]
-
-export function cloneWithSymbols(value, seen = new WeakMap()) {
-  if (value === null || typeof value !== 'object') return value
-  if (seen.has(value)) return seen.get(value)
-  if (value instanceof Date) return new Date(value.getTime())
-  if (value instanceof RegExp) return new RegExp(value.source, value.flags)
-  if (Array.isArray(value)) {
-    const copy = []
-    seen.set(value, copy)
-    for (let i = 0; i < value.length; i += 1) {
-      copy[i] = cloneWithSymbols(value[i], seen)
-    }
-    for (const sym of Object.getOwnPropertySymbols(value)) {
-      copy[sym] = cloneWithSymbols(value[sym], seen)
-    }
-    return copy
-  }
-  if (value instanceof Map) {
-    const copy = new Map()
-    seen.set(value, copy)
-    for (const [k, v] of value.entries()) {
-      copy.set(cloneWithSymbols(k, seen), cloneWithSymbols(v, seen))
-    }
-    return copy
-  }
-  if (value instanceof Set) {
-    const copy = new Set()
-    seen.set(value, copy)
-    for (const v of value.values()) {
-      copy.add(cloneWithSymbols(v, seen))
-    }
-    return copy
-  }
-  const copy = {}
-  seen.set(value, copy)
-  for (const key of Object.keys(value)) {
-    copy[key] = cloneWithSymbols(value[key], seen)
-  }
-  for (const sym of Object.getOwnPropertySymbols(value)) {
-    copy[sym] = cloneWithSymbols(value[sym], seen)
-  }
-  return copy
-}
 
 export function createUndoStack({ maxDepth = DEFAULT_MAX_UNDO_DEPTH } = {}) {
   const stack = []

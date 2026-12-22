@@ -8,7 +8,7 @@
 // state before it is used.
 
 import { normalizeSpell, facesWithin } from './card-definition.mjs'
-import { notedOnSource } from './combat-and-notes.mjs'
+import { notedOnSource } from './counter-helpers.mjs'
 import { ventureProhibited } from './player-and-venture-rules.mjs'
 import { createHash } from 'node:crypto'
 import { getManaPayment, spendManaPayment } from '../rules-mana.mjs'
@@ -21,12 +21,14 @@ import { getPermanentCounterTypes } from '../rules-state/rules-counters.mjs'
 import { getRoomDoorFaces, getUnlockedRoomDoors, isRoomCard } from '../faces/room-rules.mjs'
 import { isLegalTarget } from '../rules-targeting.mjs'
 import { noteTargetExits } from './target-groups.mjs'
-import { cardHasRule, getCardKeywordAbilitySummary, getCardSpellDefinition } from '../card-rules.mjs'
+import { cardHasRule, doesBattlefieldProhibitLifePaymentForCosts, getCardKeywordAbilitySummary, getCardSpellDefinition } from '../card-rules.mjs'
 import { hasLostAllAbilities } from '../rules-characteristics.mjs'
 import { getExtraVoteCount, getVoteChooserSeatId } from './domains/combat-statics.mjs'
 import { isFaceDownInExile } from './exile-and-escape-helpers.mjs'
 import { STANDARD_DUNGEONS, createStandardDungeonCard, createUndercityDungeonCard, planDungeonVenture } from '../../shared/dungeon-rooms.ts'
 import { getSeatSideboardCards } from './sideboard.mjs'
+import { randomInt } from './random.mjs'
+import { payableLife } from './spell-cast-helpers.mjs'
 
 const COLOR_OPTIONS = [
   { value: 'W', label: 'White' },
@@ -316,7 +318,11 @@ function cardIsInZone(ctx, option) {
 // The players who vote, starting with the resolving object's controller and
 // going in seat order.
 function votersInOrder(ctx) {
-  const voters = ctx.seats.filter((seat) => seat.resumeToken && !seat.isEliminated).sort((first, second) => first.id - second.id)
+  const anyClaimed = ctx.seats.some((seat) => Boolean(seat?.resumeToken))
+  const voters = ctx.seats
+    .filter((seat) => !seat.isEliminated && (!anyClaimed || Boolean(seat.resumeToken)))
+    .sort((first, second) => first.id - second.id)
+  if (ctx.turnState?.turnOrderReversed === true) voters.reverse()
   const start = voters.findIndex((seat) => seat.id === ctx.stackObject.controllerSeatId)
   return start > 0 ? [...voters.slice(start), ...voters.slice(0, start)] : voters
 }
@@ -556,7 +562,7 @@ export const DECISION_STEP_HANDLERS = {
       return { advance: true }
     }
     if (step.random === true) {
-      ctx.bindings[step.bind] = { seatId: options[Math.floor(Math.random() * options.length)].seatId }
+      ctx.bindings[step.bind] = { seatId: options[randomInt(options.length)].seatId }
       return { advance: true }
     }
     return { decision: { type: 'choosePlayer', chooserSeatId: chooser.id, prompt: step.prompt,
@@ -678,7 +684,13 @@ export const DECISION_STEP_HANDLERS = {
   payCost(ctx, step, answer) {
     const payer = resolvePlayer(ctx, step.payer)
     const payRestrictions = step.cumulativeUpkeep === true ? 'cumulative-upkeep' : undefined
-    const affordable = (mana, life = 0) => Boolean(payer && (life === 0 || payer.lifeTotal >= life) && getManaPayment(payer, mana, payRestrictions, false, false, ctx.seats))
+    const canPayPhyrexianLife = (life) => life <= 0 || (
+      Number.isSafeInteger(payer?.lifeTotal)
+      && payer.lifeTotal >= life
+      && !doesBattlefieldProhibitLifePaymentForCosts(ctx.seats)
+      && payableLife(ctx.seats, ctx.turnState, payer) >= life
+    )
+    const affordable = (mana, life = 0) => Boolean(payer && canPayPhyrexianLife(life) && getManaPayment(payer, mana, payRestrictions, false, false, ctx.seats))
     const rawPrinted = step.manaCostOf !== undefined ? manaCostOfObjects(ctx, step.manaCostOf) : step.mana
     if (!rawPrinted) return { branch: step.else ?? [] }
     const printed = step.reduceGeneric > 0
@@ -709,6 +721,7 @@ export const DECISION_STEP_HANDLERS = {
       ? text.replaceAll('{X}', `{${mana.generic ?? 0}}`) : text
     return { decision: { type: 'payCost', chooserSeatId: payer.id, prompt: shown(step.prompt), mana: structuredClone(mana),
       canPay: ways.length > 0, payLabel: shown(step.payLabel ?? 'Pay'), declineLabel: step.declineLabel ?? 'Decline',
+      ...(step.cumulativeUpkeep === true ? { cumulativeUpkeep: true } : {}),
       ...(mana.hybrid ? { ways: ways.map(({ value, label }) => ({ value, label })) } : {}) } }
   },
 }

@@ -2,11 +2,15 @@ import { readFileSync } from 'node:fs'
 import { sanitizeRulesRuntimeState } from '../rules-engine.mjs'
 import { writeFileAtomicSync } from '../util/atomic-file.mjs'
 import { hydrateSavedSeats, serializeSeatsForSave } from './seat-persistence.mjs'
-import { buildNormalizedTurnState, hydrateSavedTurnState } from './turn-state-persistence.mjs'
+import {
+  buildNormalizedTurnState,
+  hydrateSavedTurnState,
+  serializeTurnStateForSave,
+} from './turn-state-persistence.mjs'
 
 export { buildNormalizedTurnState }
 
-export const TABLE_STATE_SCHEMA_VERSION = 2
+const TABLE_STATE_SCHEMA_VERSION = 2
 
 function readSavedTable(filePath) {
   if (!filePath) return null
@@ -37,6 +41,17 @@ function sanitizeGameLogEntries(entries) {
   return sanitized
 }
 
+export function loadTableSnapshot(filePath, defaultSeats, { beforeTurnStateHydrate = null } = {}) {
+  const savedTable = readSavedTable(filePath)
+  const seats = savedTable ? hydrateSavedSeats(savedTable.seats, defaultSeats) : defaultSeats
+  if (typeof beforeTurnStateHydrate === 'function') {
+    beforeTurnStateHydrate(seats)
+  }
+  const turnState = hydrateSavedTurnState(savedTable?.turnState ?? null, seats)
+  const gameLog = savedTable ? sanitizeGameLogEntries(savedTable.gameLog) : []
+  return { seats, turnState, gameLog }
+}
+
 export function loadTableState(filePath, defaultSeats) {
   const savedTable = readSavedTable(filePath)
   if (!savedTable) return defaultSeats
@@ -63,11 +78,12 @@ export function saveTableState(
   gameLog = [],
 ) {
   const savedSeats = serializeSeatsForSave(seats)
+  const savedTurnState = serializeTurnStateForSave(turnState)
   const savedLog = sanitizeGameLogEntries(gameLog)
   writeFileAtomicSync(filePath, JSON.stringify({
     schemaVersion: TABLE_STATE_SCHEMA_VERSION,
     seats: savedSeats,
-    turnState,
+    turnState: savedTurnState,
     gameLog: savedLog,
   }))
 }

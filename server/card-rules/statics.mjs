@@ -25,6 +25,7 @@ import {
   refreshBattlefieldRuleEffects as refreshBattlefieldRuleEffectsImpl,
 } from './card-rule-battlefield.mjs'
 import { clearSectorsIfNoSpaceSculptor } from '../engine/domains/tokens-and-counters.mjs'
+import { isFaceDownPermanent } from '../faces/face-down-identity.mjs'
 import { cardHasRule, getCardRuleDefinition, isPermanentActiveFaceUp, storedSurfaces } from './surfaces.mjs'
 
 // GA1: the abilities statics grant a permanent ("enchanted creature has
@@ -516,10 +517,7 @@ export function getBattlefieldContinuousEffects(seats, turnState = null) {
 export function doesOrbOfDreamsApply(seats, enteringCardId) {
   return seats.some((seat) => (seat.battlefieldCards ?? []).some((card) =>
     card.id !== enteringCardId
-    && card.isMorphedFaceDown !== true
-    && card.isDisguisedFaceDown !== true
-    && card.isCloakedFaceDown !== true
-    && card.isManifestedFaceDown !== true
+    && !isFaceDownPermanent(card)
     && cardHasRule(card, 'permanentsEnterTapped') === true))
 }
 

@@ -1,6 +1,7 @@
 // Browser controls for generic effect-engine decisions. One renderer per
 // decision type; the server validates every submitted answer again.
 
+import { sanitizeCardImageUrl } from '../domain/card-lookup.ts'
 import type { EffectDecision, PendingKeywordChoice } from '../models.ts'
 
 type DecisionSelection = { value: string } | { values: string[] }
@@ -63,7 +64,7 @@ function cardOptionButton(
   element.className = 'decision-card-choice landcycling-card-choice'
   element.disabled = disabled
   const image = document.createElement('img')
-  image.src = imageUrl
+  image.src = sanitizeCardImageUrl(imageUrl)
   image.alt = ''
   image.loading = 'lazy'
   const caption = document.createElement('span')
@@ -339,7 +340,7 @@ export function createEffectDecisionControls(
           item.className = 'decision-look-card landcycling-card-choice'
           if (card.imageUrl) {
             const image = document.createElement('img')
-            image.src = card.imageUrl
+            image.src = sanitizeCardImageUrl(card.imageUrl)
             image.alt = ''
             image.loading = 'lazy'
             item.append(image)

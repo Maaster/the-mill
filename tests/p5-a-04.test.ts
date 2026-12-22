@@ -13,7 +13,7 @@ import { declareBlocker } from '../server/combat-rules.mjs'
 import { getCounterAmount } from '../server/rules-state/rules-counters.mjs'
 import { clientCastOptions, clientCastTargets, findCastCard } from '../server/rules-casting/client-cast.mjs'
 import { castSpell as __imp_castSpell_1, activateLandAbility } from '../server/rules-engine.mjs'
-import { chooseTargetGroup } from './support/target-group-sync'
+import { chooseTargetGroup } from './support/table-helpers'
 
 describe("a16c-additional-landfall", () => {
   const NAMES = ['Ancient Greenwarden', 'Traveling Chocobo', 'Steppe Lynx', 'Forest', 'Soul Warden', 'Storm Crow', 'Grizzly Bears', 'Wind Drake']

@@ -12,7 +12,7 @@ import { destroyCreatureForRules } from '../server/rules-state/rules-destruction
 import { createRulesRuntimeState } from '../server/rules-engine.mjs'
 import { resolveTopOfStack } from '../server/rules-resolution.mjs'
 import { performStateBasedActions } from '../server/rules-state.mjs'
-import { authoredByNames } from './support/authored-lookup'
+import { authoredByNames } from './support/compiled'
 import { table as baseTable, table as makeTable } from './support/c3-table'
 import { familyTable } from './support/family-table'
 import { loadCommanderCardMap } from './support/game-fixtures'

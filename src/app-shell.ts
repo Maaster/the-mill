@@ -1,4 +1,4 @@
-import type { Player } from './models.ts'
+import { players } from './domain/card-lookup.ts'
 import {
   renderGameplayDialogsTemplate,
   renderSeatAndInspectDialogsTemplate,
@@ -13,12 +13,7 @@ import {
   renderTableContextMenusTemplate,
 } from './ui/shell-table-template.ts'
 
-export const players: Player[] = [
-  { id: 1, seat: 'Northwest seat', color: 'coral' },
-  { id: 2, seat: 'Northeast seat', color: 'cerulean' },
-  { id: 3, seat: 'Southwest seat', color: 'mint' },
-  { id: 4, seat: 'Southeast seat', color: 'gold' },
-]
+export { players }
 
 export function renderAppShell(): string {
   return `

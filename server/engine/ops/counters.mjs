@@ -1,6 +1,6 @@
 // Putting counters on permanents, removing them, and doubling them.
 
-import { noteCounterRemover } from '../combat-and-notes.mjs'
+import { findBattlefieldCard } from '../../rules-characteristics.mjs'
 import { randomInt } from '../random.mjs'
 import {
   adjustPermanentCounter,
@@ -11,13 +11,14 @@ import {
 } from '../../rules-state/rules-counters.mjs'
 import { adjustPermanentCounterForRules } from '../../rules-state.mjs'
 import { replacedCounterAmount, replacedPlayerCounterAmount } from '../../rules-state/counter-replacements.mjs'
-import { addTurnEntryCounterGrant, canReceiveCounters, chosenOf, placeCounters, removalsOf, takeCounters, counterAddedEvent, noteCounterPutters } from '../counter-helpers.mjs'
+import { addTurnEntryCounterGrant, canReceiveCounters, chosenOf, counterAddedEvent, noteCounterPutters, noteCounterRemover, placeCounters, removalsOf, takeCounters } from '../counter-helpers.mjs'
 import { OBJECT_FILTER } from '../filters.mjs'
 import { QUANTITY, evaluateQuantity } from '../quantities.mjs'
 import { BINDING_NAME, OBJECT_SET, PLAYER_REF, PLAYER_SET, resolveObjects, resolvePlayer, resolvePlayers } from '../refs.mjs'
 import { arrayOf, boolean, integer, json, literal, optional, string } from '../schema.mjs'
 import { defineOp } from './define.mjs'
 import { notePlusOneCounterPutThisTurn } from '../domains/turn-event-tracking.mjs'
+import { putTimeCountersOnExiledCard } from '../exile-and-escape-helpers.mjs'
 
 const COUNTER_TYPE = {
   kind: 'counterType',
@@ -731,4 +732,104 @@ export const addPlayerCounters = defineOp({
     return undefined
   },
   describe: () => 'add player counters',
+})
+
+// Exiled card time counters, suspend grants, and up-to player counter removal.
+function exiledCard(ctx, step) {
+  const bound = step.cardFrom === undefined ? undefined : [ctx.bindings?.[step.cardFrom]].flat()[0]
+  const cardId = step.source === true ? ctx.stackObject.sourceCardId : step.card ?? bound?.cardId ?? bound?.value
+  if (typeof cardId !== 'string') return null
+  for (const seat of ctx.seats) {
+    const card = (seat.exileCards ?? []).find((item) => item.id === cardId)
+    if (card) return { card, seat }
+  }
+  return null
+}
+
+export function changeExiledCardTimeCounters(ctx, card, ownerSeatId, change, amount) {
+  let changed = 0
+  for (let index = 0; index < amount; index += 1) {
+    const current = Number.isSafeInteger(card.timeCounters) ? card.timeCounters : 0
+    if (change === 'remove' && current <= 0) break
+    if (change === 'add' && current >= 999) break
+    card.timeCounters = current + (change === 'add' ? 1 : -1)
+    changed += 1
+    ctx.events.push({ type: change === 'add' ? 'counter-added' : 'counter-removed', cardId: card.id, seatId: ownerSeatId,
+      counterType: 'time', amount: 1, remaining: card.timeCounters, inExile: true,
+      removedBySeatId: ctx.stackObject.controllerSeatId })
+    if (change === 'remove' && card.timeCounters === 0 && card.suspendInExile === true) {
+      card.suspendReadyToCast = true
+      ctx.events.push({ type: 'suspend-last-counter-removed', cardId: card.id, seatId: card.suspendControllerSeatId,
+        name: card.name, typeLine: card.type_line, scryfallUri: card.scryfall_uri, keywords: card.keywords ?? [],
+        timeCounters: 0, suspendInExile: true, suspendControllerSeatId: card.suspendControllerSeatId })
+    }
+  }
+  return changed
+}
+
+export const changeExiledTimeCounters = defineOp({
+  op: 'changeExiledTimeCounters',
+  fields: {
+    source: optional(literal(true)),
+    cardFrom: optional(BINDING_NAME),
+    change: literal('add', 'remove'),
+    amount: QUANTITY,
+  },
+  execute(ctx, step) {
+    if ((step.source === true) === (step.cardFrom !== undefined)) return step.error ?? 'Name the card: the source or a binding.'
+    const found = exiledCard(ctx, step)
+    if (!found) return undefined
+    const amount = evaluateQuantity(ctx, step.amount)
+    if (!Number.isSafeInteger(amount) || amount <= 0) return undefined
+    changeExiledCardTimeCounters(ctx, found.card, found.card.ownerSeatId ?? found.seat.id, step.change, Math.min(amount, 999))
+    return undefined
+  },
+  describe: (step) => `${step.change} time counters on a card in exile`,
+})
+export const suspendExiledCard = defineOp({
+  op: 'suspendExiledCard',
+  fields: {
+    card: optional(string({ maxLength: 64 })),
+    cardFrom: optional(BINDING_NAME),
+    amount: QUANTITY,
+  },
+  execute(ctx, step) {
+    if ((step.card !== undefined) === (step.cardFrom !== undefined)) return step.error ?? 'Name the exiled card.'
+    const found = exiledCard(ctx, step)
+    if (!found || found.card.isToken === true) return undefined
+    const amount = evaluateQuantity(ctx, step.amount)
+    if (!Number.isSafeInteger(amount) || amount <= 0) return undefined
+    putTimeCountersOnExiledCard(found.card, found.card.ownerSeatId ?? found.seat.id, Math.min(amount, 999), { gainsSuspend: true })
+    ctx.events.push({ type: 'suspend-applied', cardId: found.card.id, seatId: found.card.ownerSeatId ?? found.seat.id,
+      timeCounters: found.card.timeCounters })
+    return undefined
+  },
+  describe: () => 'put time counters on an exiled card; it gains suspend',
+})
+
+const STOP = '__stop__'
+export const removePlayerCountersUpTo = defineOp({
+  op: 'removePlayerCountersUpTo',
+  decides: true,
+  fields: { player: PLAYER_REF, amount: QUANTITY },
+  execute(ctx, step, resume = {}) {
+    const state = resume.state?.playerCounterRemoval
+      ?? { seatId: resolvePlayer(ctx, step.player)?.id, remaining: Math.max(0, Math.min(99, evaluateQuantity(ctx, step.amount))) }
+    const seat = ctx.seats.find((entry) => entry.id === state.seatId && !entry.isEliminated)
+    if (!seat) return undefined
+    if (resume.state) {
+      const kind = resume.answer?.value
+      if (kind === STOP || typeof kind !== 'string' || getCounterAmount(seat, kind) <= 0) return undefined
+      adjustPermanentCounter(seat, kind, -1)
+      ctx.events.push({ type: 'counter-removed', seatId: seat.id, counterType: kind, amount: 1 })
+      state.remaining -= 1
+    }
+    const kinds = getPlayerCounterTypes(seat).filter((kind) => typeof kind === 'string' && getCounterAmount(seat, kind) > 0).slice(0, 20)
+    if (state.remaining <= 0 || kinds.length === 0) return undefined
+    return { decision: { type: 'chooseOption', chooserSeatId: ctx.stackObject.controllerSeatId,
+      prompt: `Remove a counter from ${seat.name ?? `Player ${seat.id}`} (${state.remaining} left), or stop.`,
+      options: [...kinds.map((kind) => ({ value: kind, label: `${kind} (${getCounterAmount(seat, kind)})` })), { value: STOP, label: 'Stop removing counters' }] },
+    state: { playerCounterRemoval: state } }
+  },
+  describe: () => 'remove up to N counters from a player',
 })

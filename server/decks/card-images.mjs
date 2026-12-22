@@ -1,14 +1,13 @@
 import {
   createReadStream,
   existsSync,
-  mkdirSync,
   readdirSync,
   readFileSync,
   statSync,
-  unlinkSync,
 } from 'node:fs'
 import { mkdir, rename, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { readBoundedResponseBuffer } from '../app/site-auth.mjs'
 import { SCRYFALL_USER_AGENT } from '../version.mjs'
 import { writeFileAtomicSync } from '../util/atomic-file.mjs'
 
@@ -354,16 +353,16 @@ export function createCardImageStore(imagesDir, options = {}) {
     }
   }
 
-  function handleHttpRequest(request, response, requestPath, requestUrl) {
+  function handleHttpRequest(request, response, requestPath, requestUrl, extraHeaders = {}) {
     if (!requestPath.startsWith('/api/card-images/')) return false
     if (request.method !== 'GET' && request.method !== 'HEAD') {
-      response.writeHead(405, { Allow: 'GET, HEAD' }).end('Method not allowed')
+      response.writeHead(405, { Allow: 'GET, HEAD', ...extraHeaders }).end('Method not allowed')
       return true
     }
 
     const match = requestPath.match(LOCAL_IMAGE_PATH_RE)
     if (!match) {
-      response.writeHead(404, { 'Cache-Control': 'no-store' }).end('Not found')
+      response.writeHead(404, { 'Cache-Control': 'no-store', ...extraHeaders }).end('Not found')
       return true
     }
 
@@ -372,7 +371,7 @@ export function createCardImageStore(imagesDir, options = {}) {
     const h2 = match[3].toLowerCase()
     const id = match[4].toLowerCase()
     if (h1 !== id[0] || h2 !== id[1]) {
-      response.writeHead(404, { 'Cache-Control': 'no-store' }).end('Not found')
+      response.writeHead(404, { 'Cache-Control': 'no-store', ...extraHeaders }).end('Not found')
       return true
     }
 
@@ -394,6 +393,7 @@ export function createCardImageStore(imagesDir, options = {}) {
           'Content-Length': String(stats.size),
           'Cache-Control': version ? 'public, max-age=31536000, immutable' : 'public, max-age=86400',
           'X-Card-Image-Source': 'local',
+          ...extraHeaders,
         }
         response.writeHead(200, headers)
         if (request.method === 'HEAD') {
@@ -401,7 +401,7 @@ export function createCardImageStore(imagesDir, options = {}) {
         } else {
           const stream = createReadStream(filePath)
           stream.on('error', () => {
-            if (!response.headersSent) response.writeHead(500)
+            if (!response.headersSent) response.writeHead(500, extraHeaders)
             response.end()
           })
           stream.pipe(response)
@@ -416,6 +416,7 @@ export function createCardImageStore(imagesDir, options = {}) {
       Location: upstreamUrl,
       'Cache-Control': 'no-store',
       'X-Card-Image-Source': 'scryfall-redirect',
+      ...extraHeaders,
     }).end()
     return true
   }
@@ -425,12 +426,15 @@ export function createCardImageStore(imagesDir, options = {}) {
     while (attempt <= retryLimit) {
       if (signal.aborted) return { status: 'cancelled' }
       try {
+        const requestSignal = signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(15_000)])
+          : AbortSignal.timeout(15_000)
         const res = await fetchImpl(entry.url, {
           headers: {
             Accept: 'image/webp,*/*;q=0.8',
             'User-Agent': SCRYFALL_USER_AGENT,
           },
-          signal,
+          signal: requestSignal,
         })
         if (res.status === 429 || (res.status >= 500 && res.status <= 599)) {
           if (attempt < retryLimit) {
@@ -445,7 +449,7 @@ export function createCardImageStore(imagesDir, options = {}) {
         if (!res.ok) {
           return { status: 'failed', error: `HTTP ${res.status} for ${entry.url}` }
         }
-        const bytes = Buffer.from(await res.arrayBuffer())
+        const bytes = await readBoundedResponseBuffer(res, 8_000_000)
         if (!isWebpBuffer(bytes)) {
           return { status: 'failed', error: `Invalid WebP response for ${entry.url}` }
         }
@@ -643,8 +647,4 @@ export function createCardImageStore(imagesDir, options = {}) {
     syncFromCatalog,
     cancelSync,
   }
-}
-
-export function deleteLocalCardImageForTest(filePath) {
-  if (filePath && existsSync(filePath)) unlinkSync(filePath)
 }

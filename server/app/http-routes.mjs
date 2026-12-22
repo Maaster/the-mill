@@ -7,6 +7,14 @@ import { listPlayerProfiles } from '../table/player-profiles.mjs'
 import { deleteSavedDeck, getSavedDeckSummary, setSavedDeckPlayerAssignment } from '../decks/saved-decks.mjs'
 import { SCRYFALL_USER_AGENT } from '../version.mjs'
 import { buildBoardstateExport, buildBoardstateExportFilename } from '../table/boardstate-export.mjs'
+import {
+  BASE_SECURITY_HEADERS,
+  createConcurrencyLimiter,
+  createSlidingRateLimiter,
+  getClientIp,
+  isHttpsRequest,
+  readBoundedResponseJson,
+} from './site-auth.mjs'
 
 const CONTENT_TYPES = {
   '.css': 'text/css; charset=utf-8',
@@ -20,7 +28,7 @@ const CONTENT_TYPES = {
   '.woff2': 'font/woff2',
 }
 
-export function parseAllowedOrigins(rawValue) {
+function parseAllowedOrigins(rawValue) {
   if (typeof rawValue !== 'string' || !rawValue.trim()) return []
   const origins = []
   for (const entry of rawValue.split(',')) {
@@ -52,21 +60,24 @@ export function resolveAllowedOrigin(origin, req = null, env = process.env) {
   }
   const normalizedOrigin = parsedOrigin.origin
 
+  const configuredOrigins = parseAllowedOrigins(env?.ALLOWED_ORIGINS)
+  if (configuredOrigins.length > 0) {
+    return configuredOrigins.includes(normalizedOrigin) ? normalizedOrigin : null
+  }
+
   const reqHost = typeof req?.headers?.host === 'string' ? req.headers.host.trim() : ''
   if (reqHost) {
     try {
       const normalizedReqHost = new URL(`${parsedOrigin.protocol}//${reqHost}`).host
       if (parsedOrigin.host.toLowerCase() === normalizedReqHost.toLowerCase()) {
+        if (isHttpsRequest(req) && parsedOrigin.protocol !== 'https:') {
+          return null
+        }
         return normalizedOrigin
       }
     } catch {
       // Ignore malformed Host header.
     }
-  }
-
-  const configuredOrigins = parseAllowedOrigins(env?.ALLOWED_ORIGINS)
-  if (configuredOrigins.length > 0) {
-    return configuredOrigins.includes(normalizedOrigin) ? normalizedOrigin : null
   }
 
   if (env?.NODE_ENV !== 'production') {
@@ -120,11 +131,13 @@ export function createSocketIoCorsOptions(env = process.env) {
   }
 }
 
-export function respondJson(response, status, data, request = response?.req) {
+export function respondJson(response, status, data, request = response?.req, extraHeaders = {}) {
   response.writeHead(status, {
+    ...BASE_SECURITY_HEADERS,
     'Content-Type': 'application/json; charset=utf-8',
     'Cache-Control': 'no-store',
     ...buildCorsHeaders(request),
+    ...extraHeaders,
   })
   response.end(JSON.stringify(data))
 }
@@ -134,7 +147,10 @@ export async function readJsonRequest(request, { maxBytes = 1_000_000 } = {}) {
   let bodyLength = 0
   for await (const chunk of request) {
     bodyLength += chunk.length
-    if (bodyLength > maxBytes) throw new Error('Request body is too large.')
+    if (bodyLength > maxBytes) {
+      request.destroy?.()
+      throw new Error('Request body is too large.')
+    }
     chunks.push(chunk)
   }
   return JSON.parse(Buffer.concat(chunks).toString('utf8'))
@@ -170,7 +186,15 @@ export function createHttpRequestHandler(ctx, testRouteHandler = null) {
     withLocalImages,
     savedDecks,
     playerProfiles,
+    siteAuth = null,
+    trustProxy = true,
   } = ctx
+
+  const rootStaticDir = typeof staticDir === 'string' && staticDir ? resolve(staticDir) : staticDir
+  const apiRateLimiter = testMode
+    ? null
+    : createSlidingRateLimiter({ windowMs: 10_000, maxRequests: 400 })
+  const scryfallProxyLimiter = createConcurrencyLimiter(4, 40)
 
   const resolveTableCtx = (tableIdParam) => {
     if (!tableManager) return ctx
@@ -178,22 +202,80 @@ export function createHttpRequestHandler(ctx, testRouteHandler = null) {
     return tableManager.getTable(id)
   }
 
-  return async function handleHttpRequest(request, response) {
+  const safeCatalogStatus = () => {
+    try {
+      return cardCatalog?.getStatus?.() ?? { ready: false, cardCount: 0, importedAt: null }
+    } catch {
+      return { ready: false, cardCount: 0, importedAt: null }
+    }
+  }
+
+  const safeCatalogCall = (fn, fallback) => {
+    try {
+      return fn()
+    } catch {
+      return fallback
+    }
+  }
+
+  async function routeHttpRequest(request, response) {
     let requestPath
     let requestUrl
     try {
       requestUrl = new URL(request.url ?? '/', 'http://localhost')
       requestPath = decodeURIComponent(requestUrl.pathname)
     } catch {
-      response.writeHead(400).end('Bad request')
+      response.writeHead(400, BASE_SECURITY_HEADERS).end('Bad request')
+      return
+    }
+    if (requestPath.includes('\0')) {
+      response.writeHead(400, BASE_SECURITY_HEADERS).end('Bad request')
       return
     }
 
     if (requestPath.startsWith('/socket.io')) return
 
     if (requestPath.startsWith('/api/') && request.method === 'OPTIONS') {
-      response.writeHead(204, buildCorsHeaders(request)).end()
+      response.writeHead(204, { ...BASE_SECURITY_HEADERS, ...buildCorsHeaders(request) }).end()
       return
+    }
+
+    if (siteAuth && requestPath.startsWith('/api/auth/')) {
+      const handled = await siteAuth.handleAuthRoute(request, response, requestPath, buildCorsHeaders(request))
+      if (handled) return
+    }
+
+    if (siteAuth?.enabled && !siteAuth.isAuthenticated(request)) {
+      const isPublicLoginAsset = (request.method === 'GET' || request.method === 'HEAD')
+        && (requestPath === '/the-mill-logo.png' || requestPath === '/favicon.ico')
+      if (!isPublicLoginAsset) {
+        if (requestPath.startsWith('/api/')) {
+          return respondJson(response, 401, { ok: false, error: 'Authentication required.' }, request)
+        }
+        if ((request.method === 'GET' || request.method === 'HEAD') && (!extname(requestPath) || requestPath === '/index.html')) {
+          siteAuth.serveLoginPage(request, response, request.url ?? '/', buildCorsHeaders(request))
+          return
+        }
+        response.writeHead(401, {
+          ...BASE_SECURITY_HEADERS,
+          'Content-Type': 'text/plain; charset=utf-8',
+        }).end('Authentication required')
+        return
+      }
+    }
+
+    if (apiRateLimiter && requestPath.startsWith('/api/') && !requestPath.startsWith('/api/card-images/')) {
+      const ip = getClientIp(request, { trustProxy })
+      const rateCheck = apiRateLimiter.allow(ip)
+      if (!rateCheck.allowed) {
+        return respondJson(
+          response,
+          429,
+          { ok: false, error: 'Too many requests. Please slow down.' },
+          request,
+          { 'Retry-After': String(rateCheck.retryAfterSec) },
+        )
+      }
     }
 
     if (requestPath === '/api/version' && request.method === 'GET') {
@@ -281,8 +363,10 @@ export function createHttpRequestHandler(ctx, testRouteHandler = null) {
       return respondJson(response, 200, { ok: true, frame })
     }
     if (tableMatch && request.method === 'DELETE') {
-      const res = tableManager.deleteTable(tableMatch[1])
-      return respondJson(response, res.ok ? 200 : 404, res)
+      const targetId = tableMatch[1]
+      const existed = tableManager.hasTable(targetId) || targetId === 'default'
+      const res = tableManager.deleteTable(targetId)
+      return respondJson(response, res.ok ? 200 : (existed ? 400 : 404), res)
     }
 
     if (requestPath === '/api/boardstate/export' && request.method === 'GET') {
@@ -303,6 +387,7 @@ export function createHttpRequestHandler(ctx, testRouteHandler = null) {
       const payload = buildBoardstateExport(targetCtx, { frontendVersion })
       const filename = buildBoardstateExportFilename(payload)
       const headers = {
+        ...BASE_SECURITY_HEADERS,
         'Content-Type': 'application/json; charset=utf-8',
         'Cache-Control': 'no-store',
         ...buildCorsHeaders(request),
@@ -335,22 +420,31 @@ export function createHttpRequestHandler(ctx, testRouteHandler = null) {
     }
 
     if (requestPath === '/api/card-catalog/status' && request.method === 'GET') {
-      return respondJson(response, 200, { ...cardCatalog.getStatus(), importing: cardCatalog.isImporting() })
+      const status = safeCatalogStatus()
+      const importing = safeCatalogCall(() => Boolean(cardCatalog?.isImporting?.()), false)
+      return respondJson(response, 200, { ...status, importing })
     }
 
     if (requestPath === '/api/card-images/status' && request.method === 'GET') {
-      const catalogStatus = cardCatalog.getStatus()
-      const imageCount = catalogStatus.ready && typeof cardCatalog.getImageCount === 'function'
-        ? cardCatalog.getImageCount()
+      const catalogStatus = safeCatalogStatus()
+      const imageCount = catalogStatus.ready && typeof cardCatalog?.getImageCount === 'function'
+        ? safeCatalogCall(() => cardCatalog.getImageCount(), 0)
         : 0
+      const { imagesDir: _omitImagesDir, ...publicImageStatus } = cardImageStore.getStatus({ imageCount })
       return respondJson(response, 200, {
         catalogReady: catalogStatus.ready,
-        ...cardImageStore.getStatus({ imageCount }),
+        ...publicImageStatus,
       })
     }
 
     if (requestPath.startsWith('/api/card-images/')
-      && cardImageStore.handleHttpRequest(request, response, requestPath, requestUrl)) {
+      && cardImageStore.handleHttpRequest(
+        request,
+        response,
+        requestPath,
+        requestUrl,
+        { ...BASE_SECURITY_HEADERS, ...buildCorsHeaders(request) },
+      )) {
       return
     }
 
@@ -369,17 +463,24 @@ export function createHttpRequestHandler(ctx, testRouteHandler = null) {
       }
 
       try {
-        const upstream = await fetch('https://api.scryfall.com/cards/collection', {
-          method: 'POST',
-          headers: {
-            Accept: 'application/json',
-            'Content-Type': 'application/json',
-            'User-Agent': SCRYFALL_USER_AGENT,
-          },
-          body: JSON.stringify({ identifiers }),
+        const { status: upstreamStatus, result } = await scryfallProxyLimiter(async () => {
+          const upstream = await fetch('https://api.scryfall.com/cards/collection', {
+            method: 'POST',
+            headers: {
+              Accept: 'application/json',
+              'Content-Type': 'application/json',
+              'User-Agent': SCRYFALL_USER_AGENT,
+            },
+            body: JSON.stringify({ identifiers }),
+            redirect: 'error',
+            signal: AbortSignal.timeout(10000),
+          })
+          return {
+            status: upstream.status,
+            result: await readBoundedResponseJson(upstream, 5_000_000),
+          }
         })
-        const result = await upstream.json()
-        return respondJson(response, upstream.status, result)
+        return respondJson(response, upstreamStatus, result)
       } catch (error) {
         return respondJson(response, 502, {
           details: error instanceof Error ? `Scryfall collection lookup failed: ${error.message}` : 'Scryfall collection lookup failed.',
@@ -395,11 +496,18 @@ export function createHttpRequestHandler(ctx, testRouteHandler = null) {
       try {
         const upstreamUrl = new URL('https://api.scryfall.com/cards/named')
         upstreamUrl.searchParams.set('exact', exactName)
-        const upstream = await fetch(upstreamUrl, {
-          headers: { Accept: 'application/json', 'User-Agent': SCRYFALL_USER_AGENT },
+        const { status: upstreamStatus, result } = await scryfallProxyLimiter(async () => {
+          const upstream = await fetch(upstreamUrl, {
+            headers: { Accept: 'application/json', 'User-Agent': SCRYFALL_USER_AGENT },
+            redirect: 'error',
+            signal: AbortSignal.timeout(10000),
+          })
+          return {
+            status: upstream.status,
+            result: await readBoundedResponseJson(upstream, 5_000_000),
+          }
         })
-        const result = await upstream.json()
-        return respondJson(response, upstream.status, result)
+        return respondJson(response, upstreamStatus, result)
       } catch (error) {
         return respondJson(response, 502, {
           details: error instanceof Error ? `Scryfall named-card lookup failed: ${error.message}` : 'Scryfall named-card lookup failed.',
@@ -467,8 +575,10 @@ export function createHttpRequestHandler(ctx, testRouteHandler = null) {
     }
 
     if (requestPath === '/api/cards/named' && request.method === 'GET') {
-      const status = cardCatalog.getStatus()
-      const card = status.ready ? cardCatalog.findPlayableCardByName(requestUrl.searchParams.get('exact') ?? '') : undefined
+      const status = safeCatalogStatus()
+      const card = status.ready
+        ? safeCatalogCall(() => cardCatalog.findPlayableCardByName(requestUrl.searchParams.get('exact') ?? ''), undefined)
+        : undefined
       return respondJson(response, 200, { ready: status.ready, card: withLocalImages(card ?? null) })
     }
 
@@ -476,11 +586,13 @@ export function createHttpRequestHandler(ctx, testRouteHandler = null) {
       const query = requestUrl.searchParams.get('query')?.trim() ?? ''
       const exact = requestUrl.searchParams.get('exact') === '1' || requestUrl.searchParams.get('exact') === 'true'
       if (query.length > 120) return respondJson(response, 400, { error: 'The card search query is too long.' })
-      const status = cardCatalog.getStatus()
+      const status = safeCatalogStatus()
       const rawCards = status.ready && query.length >= (exact ? 1 : 2)
-        ? (exact && typeof cardCatalog.findCardsByExactName === 'function'
-          ? cardCatalog.findCardsByExactName(query)
-          : cardCatalog.findCardsByNameFragment(query))
+        ? safeCatalogCall(() => (
+          exact && typeof cardCatalog.findCardsByExactName === 'function'
+            ? cardCatalog.findCardsByExactName(query)
+            : cardCatalog.findCardsByNameFragment(query)
+        ), [])
         : []
       const cards = withLocalImages(rawCards.map((card) => ({
         id: card.id,
@@ -507,10 +619,13 @@ export function createHttpRequestHandler(ctx, testRouteHandler = null) {
     }
 
     if (requestPath === '/api/cards/supplemental' && request.method === 'GET') {
-      const status = cardCatalog.getStatus()
+      const status = safeCatalogStatus()
+      const cards = status.ready
+        ? safeCatalogCall(() => cardCatalog.findSupplementalCards(), [])
+        : []
       return respondJson(response, 200, {
         ready: status.ready,
-        cards: status.ready ? withLocalImages(cardCatalog.findSupplementalCards()) : [],
+        cards: status.ready ? withLocalImages(cards) : [],
       })
     }
 
@@ -534,13 +649,13 @@ export function createHttpRequestHandler(ctx, testRouteHandler = null) {
         } else {
           return respondJson(response, 400, { error: 'Card names are invalid.' })
         }
-        const status = cardCatalog.getStatus()
+        const status = safeCatalogStatus()
         if (!status.ready) return respondJson(response, 200, { ready: false, data: [], not_found: [], results: [] })
         const data = []
         const not_found = []
         const results = []
         for (const identifier of identifiers) {
-          const card = resolveCatalogCollectionEntry(cardCatalog, identifier)
+          const card = safeCatalogCall(() => resolveCatalogCollectionEntry(cardCatalog, identifier), undefined)
           if (card) {
             data.push(card)
             results.push(card)
@@ -572,24 +687,27 @@ export function createHttpRequestHandler(ctx, testRouteHandler = null) {
       if (handled) return
     }
 
-    let filePath = resolve(staticDir, `.${requestPath}`)
-    if (filePath !== staticDir && !filePath.startsWith(`${staticDir}${sep}`)) {
-      response.writeHead(403).end('Forbidden')
+    let filePath = resolve(rootStaticDir, `.${requestPath}`)
+    if (filePath !== rootStaticDir && !filePath.startsWith(`${rootStaticDir}${sep}`)) {
+      response.writeHead(403, BASE_SECURITY_HEADERS).end('Forbidden')
       return
     }
 
     if (!existsSync(filePath) || !statSync(filePath).isFile()) {
       if (extname(requestPath)) {
-        response.writeHead(404).end('Not found')
+        response.writeHead(404, BASE_SECURITY_HEADERS).end('Not found')
         return
       }
-      filePath = join(staticDir, 'index.html')
+      filePath = join(rootStaticDir, 'index.html')
       if (!existsSync(filePath) || !statSync(filePath).isFile()) {
-        response.writeHead(503, { 'Content-Type': 'text/plain; charset=utf-8' }).end('Frontend build not available')
+        response.writeHead(503, { ...BASE_SECURITY_HEADERS, 'Content-Type': 'text/plain; charset=utf-8' }).end('Frontend build not available')
         return
       }
     }
 
+    for (const [headerName, headerVal] of Object.entries(BASE_SECURITY_HEADERS)) {
+      response.setHeader(headerName, headerVal)
+    }
     const ext = extname(filePath)
     response.setHeader('Content-Type', CONTENT_TYPES[ext] ?? 'application/octet-stream')
     if (ext === '.html') {
@@ -608,5 +726,18 @@ export function createHttpRequestHandler(ctx, testRouteHandler = null) {
       }
     })
     stream.pipe(response)
+  }
+
+  return async function handleHttpRequest(request, response) {
+    try {
+      await routeHttpRequest(request, response)
+    } catch (error) {
+      console.error('Unhandled error in HTTP request handler:', error)
+      if (!response.headersSent) {
+        respondJson(response, 500, { ok: false, error: 'Internal server error.' }, request)
+      } else if (!response.writableEnded) {
+        response.end()
+      }
+    }
   }
 }

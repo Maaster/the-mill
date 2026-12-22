@@ -16,7 +16,7 @@ import { expireEndOfTurnEffects, performStateBasedActions } from '../server/rule
 import { getPendingRulesChoiceForSeat } from '../server/table-view.mjs'
 import { resolveLandcycling } from '../server/table/library-actions.mjs'
 import { describedEffect, removesXCounters } from '../src/features/ability-labels'
-import { countedTargetOf } from '../src/features/declared-ability-targets'
+import { countedTargetOf } from '../src/features/ability-targets.ts'
 import { manaCostText } from '../shared/mana-cost'
 import { divideAmountText, dividedX, entwineIsOptionalCost } from '../src/features/spell-cast-choices'
 import { addTargetGroup } from '../src/features/target-group-prompt'
@@ -24,7 +24,7 @@ import { addSeat } from './support/table-helpers'
 import { castOfferTable as b24Table } from './support/family-table'
 import { familyTable } from './support/family-table'
 import { loadCommanderCardMap } from './support/game-fixtures'
-import { chooseTargetGroup } from './support/target-group-sync'
+import { chooseTargetGroup } from './support/table-helpers'
 
 describe("rv45-b25-review", () => {
   // RV45 review of B25 (round 45): each test failed on the reviewed code.

@@ -1,7 +1,9 @@
 // Pre-game sideboard editor, Companion declaration, and active Wish play/cast controls.
 
-import type { Socket } from 'socket.io-client'
-import type { HandCard, SeatSnapshot, ServerResponse, SideboardCard, TurnState } from '../models'
+import { sanitizeCardImageUrl } from '../domain/card-lookup.ts'
+import type { HandCard, SeatSnapshot, ServerResponse, SideboardCard, TurnState } from '../models.ts'
+import { parseCardSpec } from '../services/deck-data.ts'
+import type { TableSocket } from '../services/socket.ts'
 
 type SideboardEntryInput = {
   name: string
@@ -14,10 +16,10 @@ export function parseSideboardText(text: string): SideboardEntryInput[] {
   for (const rawLine of text.split(/\r?\n/)) {
     const line = rawLine.trim()
     if (!line || /^\/\/|^#|^side\s*board:?$/i.test(line)) continue
-    const match = line.match(/^(?:(\d+)x?\s+)?(.+?)(?:\s+\([A-Z0-9]{2,6}\)(?:\s+\d+[a-z]?)?)?$/i)
+    const match = line.match(/^(?:(\d+)\s*x?\s+)?(.+)$/i)
     if (!match) continue
     const quantity = match[1] ? Number.parseInt(match[1], 10) : 1
-    const name = match[2].trim()
+    const { name } = parseCardSpec(match[2])
     if (!name || !Number.isSafeInteger(quantity) || quantity < 1) continue
     const key = name.toLocaleLowerCase('en')
     const existing = byKey.get(key)
@@ -41,10 +43,11 @@ type SideboardControllerOptions = {
   cardInput: HTMLInputElement
   clearButton: HTMLButtonElement
   status: HTMLElement
-  socket: Socket
+  socket: TableSocket
   cardPreview: { attach: (el: HTMLElement, imageUrl: string, name: string) => void }
   getOwnedSeat: () => SeatSnapshot | undefined
   getTurnState: () => TurnState
+  isTableReadOnly?: () => boolean
   onDragStart: (event: DragEvent, item: HTMLElement, name: string) => void
   onMoveCard: (name: string, x: number, y: number) => Promise<void>
   onPlaySideboardCard: (card: HandCard) => void
@@ -70,6 +73,7 @@ export function createSideboardController(options: SideboardControllerOptions): 
     cardPreview,
     getOwnedSeat,
     getTurnState,
+    isTableReadOnly = () => false,
     onDragStart,
     onMoveCard,
     onPlaySideboardCard,
@@ -87,7 +91,7 @@ export function createSideboardController(options: SideboardControllerOptions): 
   }
 
   async function runSideboardMutation(payload: Record<string, unknown>, pendingText: string, successText: string): Promise<void> {
-    if (!socket.connected || !getOwnedSeat()) return
+    if (!socket.connected || !getOwnedSeat() || isTableReadOnly()) return
     status.dataset.state = 'loading'
     status.textContent = pendingText
     try {
@@ -134,7 +138,8 @@ export function createSideboardController(options: SideboardControllerOptions): 
     toggle.setAttribute('aria-expanded', String(open))
     drawer.hidden = !open
 
-    const editable = Boolean(seat) && socket.connected && canEditSideboard(turnState)
+    const readOnly = isTableReadOnly()
+    const editable = !readOnly && Boolean(seat) && socket.connected && canEditSideboard(turnState)
     editorForm.hidden = !editable
     clearButton.disabled = !editable || (seat?.sideboardCount ?? seat?.sideboard.length ?? 0) === 0
 
@@ -157,7 +162,7 @@ export function createSideboardController(options: SideboardControllerOptions): 
       return
     }
 
-    const canPlayWish = Boolean(seat?.canPlayFromSideboard) && turnState.rulesEnabled && socket.connected
+    const canPlayWish = !readOnly && Boolean(seat?.canPlayFromSideboard) && turnState.rulesEnabled && socket.connected
     const firstCardByName = new Map<string, HandCard>()
     for (const card of individualCards) {
       const key = card.name.toLocaleLowerCase('en')
@@ -172,19 +177,20 @@ export function createSideboardController(options: SideboardControllerOptions): 
       const item = document.createElement('button')
       item.type = 'button'
       item.className = 'sideboard-card'
-      item.draggable = Boolean(seat) && socket.connected && !turnState.rulesEnabled
+      item.draggable = !readOnly && Boolean(seat) && socket.connected && !turnState.rulesEnabled
       item.title = canPlayWish
         ? `Play or cast ${entry.name} from outside the game (Wish).`
-        : `Hold Ctrl to zoom. ${turnState.rulesEnabled ? `${entry.name} is outside the game in your sideboard.` : `Drag ${entry.name} onto your battlefield, or click to add it.`}`
+        : `Hold Ctrl to zoom. ${turnState.rulesEnabled || readOnly ? `${entry.name} is outside the game in your sideboard.` : `Drag ${entry.name} onto your battlefield, or click to add it.`}`
       item.setAttribute('aria-label', `${entry.quantity} copies of ${entry.name}`)
       item.addEventListener('dragstart', (event) => {
-        if (getTurnState().rulesEnabled === true) {
+        if (getTurnState().rulesEnabled === true || isTableReadOnly()) {
           event.preventDefault()
           return
         }
         onDragStart(event, item, entry.name)
       })
       item.addEventListener('click', () => {
+        if (isTableReadOnly()) return
         if (canPlayWish && card) {
           onPlaySideboardCard(card)
           return
@@ -193,7 +199,7 @@ export function createSideboardController(options: SideboardControllerOptions): 
       })
 
       const image = document.createElement('img')
-      image.src = entry.imageUrl
+      image.src = sanitizeCardImageUrl(entry.imageUrl)
       image.alt = ''
       const nameEl = document.createElement('span')
       nameEl.className = 'sideboard-card-name'

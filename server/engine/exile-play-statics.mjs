@@ -65,7 +65,7 @@ export function exilePlayStatic(seats, turnState, card, actorSeatId, forLand = f
     if (forLand && grant.allowLandPlay !== true) continue
     if (grant.linkedToSource === true && (card.exiledWithCardId !== grant.sourceCardId
       || isExiledWithEarlierObject(card, grant.sourceCardId, grant.sourceExits))) continue
-    if (typeof grant.withCounter === 'string' && !(Number(card.counters?.[grant.withCounter] ?? 0) > 0)) continue
+    if (typeof grant.withCounter === 'string' && !(getCounterAmount(card, grant.withCounter) > 0)) continue
     if (grant.ownedByControllerOnly === true && ownerSeatId !== actorSeatId) continue
     if (grant.notOwnedByController === true && ownerSeatId === actorSeatId) continue
     const meta = getExiledCardMeta(card)

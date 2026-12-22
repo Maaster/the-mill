@@ -4,9 +4,12 @@ import { getPlayerStatics } from '../../card-rules.mjs'
 import { deriveCardCharacteristics, findBattlefieldCard } from '../../rules-characteristics.mjs'
 import { isLegalTarget } from '../../rules-targeting.mjs'
 import { putPermanentCardOntoBattlefield } from '../../rules-permanents.mjs'
+import { clearCardAttachments } from '../../rules-state.mjs'
 import { discardFromHandForRules } from '../../rules-state/rules-discard.mjs'
 import { adjustPermanentCounter, getCounterAmount, getPermanentCounterTypes } from '../../rules-state/rules-counters.mjs'
+import { removePermanentFromCombat } from '../combat-restrictions.mjs'
 import { clearExileState } from '../exile-and-escape-helpers.mjs'
+import { randomInt } from '../random.mjs'
 import { BINDING_NAME, PLAYER_REF, resolvePlayer } from '../refs.mjs'
 import { integer, optional, string } from '../schema.mjs'
 import { defineOp } from './define.mjs'
@@ -59,7 +62,7 @@ function buildSelectableWords(ctx, chooserSeatId, minLength = 1) {
     if (seat.isEliminated) continue
     for (const perm of seat.battlefieldCards ?? []) extractWordsFromCard(perm, minLength, dynamicWords)
     for (const gy of seat.graveyardCards ?? []) extractWordsFromCard(gy, minLength, dynamicWords)
-    for (const cmd of seat.commandCards ?? []) extractWordsFromCard(cmd, minLength, dynamicWords)
+    for (const cmd of [seat.commanderCard, seat.partnerCommanderCard].filter(Boolean)) extractWordsFromCard(cmd, minLength, dynamicWords)
     for (const ex of seat.exileCards ?? []) {
       if (!ex?.faceDown && !ex?.isExiledFaceDown) extractWordsFromCard(ex, minLength, dynamicWords)
     }
@@ -87,7 +90,7 @@ function completeNameWords(name) {
 function rollSingleD6ForSeat(ctx, seatId, sourceCardId) {
   const statics = getPlayerStatics(ctx.seats, ctx.turnState, seatId)
   const extra = Math.min(20, statics?.rollsExtraDice ?? 0)
-  const rolled = Array.from({ length: 1 + extra }, () => Math.floor(Math.random() * 6) + 1)
+  const rolled = Array.from({ length: 1 + extra }, () => randomInt(6) + 1)
   for (let i = 0; i < extra; i += 1) rolled.splice(rolled.indexOf(Math.min(...rolled)), 1)
   const dieBonus = Number.isSafeInteger(statics?.dieRollBonus) ? statics.dieRollBonus : 0
   const result = Math.max(1, rolled[0] + dieBonus)
@@ -250,7 +253,7 @@ export const burningCinderTap = defineOp({
     }
     ctx.turnState.delayedTriggers ??= []
     ctx.turnState.delayedTriggers.push({
-      id: `burning-cinder-${tappedCardId}-${ctx.turnState.turnNumber ?? 1}-${Math.floor(Math.random() * 1e6)}`,
+      id: `burning-cinder-${tappedCardId}-${ctx.turnState.turnNumber ?? 1}-${randomInt(1_000_000)}`,
       controllerSeatId: ctx.stackObject?.controllerSeatId ?? tapper.id,
       sourceCardId: ctx.stackObject?.sourceCardId ?? tappedCardId,
       when: { events: ['turn-end-step-begins'] },
@@ -403,7 +406,7 @@ export const freeForAllUpkeep = defineOp({
       }
     }
     if (pool.length === 0) return undefined
-    const chosen = pool[Math.floor(Math.random() * pool.length)]
+    const chosen = pool[randomInt(pool.length)]
     const idx = chosen.holder.exileCards.indexOf(chosen.card)
     if (idx < 0) return undefined
     chosen.holder.exileCards.splice(idx, 1)
@@ -461,6 +464,9 @@ export const gerrymanderLands = defineOp({
       })
       countsBySeat.set(seat.id, lands.length)
       for (const land of lands) {
+        clearCardAttachments(ctx.seats, land.id)
+        removePermanentFromCombat(ctx.turnState, land.id)
+        land.battlefieldExits = (Number.isSafeInteger(land.battlefieldExits) ? land.battlefieldExits : 0) + 1
         const idx = seat.battlefieldCards.indexOf(land)
         if (idx >= 0) seat.battlefieldCards.splice(idx, 1)
         seat.battlefieldCount = seat.battlefieldCards.length
@@ -474,7 +480,7 @@ export const gerrymanderLands = defineOp({
       }
     }
     for (let i = exiledPool.length - 1; i > 0; i -= 1) {
-      const j = Math.floor(Math.random() * (i + 1))
+      const j = randomInt(i + 1)
       const tmp = exiledPool[i]
       exiledPool[i] = exiledPool[j]
       exiledPool[j] = tmp
@@ -668,11 +674,11 @@ export const ricochetTrigger = defineOp({
       const lowest = Math.min(...rolls.map((r) => r.roll))
       contenders = rolls.filter((r) => r.roll === lowest).map((r) => r.seat)
     }
-    const winner = contenders[Math.floor(Math.random() * contenders.length)]
+    const winner = contenders[randomInt(contenders.length)]
     if (!winner) return undefined
 
-    const template = stackObj.instructions?.[0]?.targets?.[0]
-    if (template && !isLegalTarget(ctx.seats, ctx.turnState, stackObj, template, { seatId: winner.id })) {
+    const template = stackObj.instructions?.[0]?.targets?.[0] ?? targets[0] ?? {}
+    if (!isLegalTarget(ctx.seats, ctx.turnState, { ...template, seatId: winner.id }, stackObj.controllerSeatId, stackObj.sourceCard ?? stackObj.cardSnapshot ?? stackObj, stackObj.kind)) {
       return undefined
     }
     const prevSeatId = singleSeatFromTargets ? targets[0].seatId : stackObj.targetSeatId

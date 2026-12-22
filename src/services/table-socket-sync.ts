@@ -1,5 +1,5 @@
 import type { GameLogEntry, JudgeEntry, JudgeStatus, SeatSnapshot, ServerResponse, ServerVersionPayload, TableSummary, TableSyncPayload, TurnState, ZoneViewerEntry } from '../models.ts'
-import type { socket as SocketInstance } from './socket.ts'
+import type { TableSocket } from './socket.ts'
 import { fetchScryfallCollection } from './deck-data.ts'
 import type { TableStore } from '../state/table-store.ts'
 import { clearSeatResumeToken, loadSeatResumeToken } from '../state/table-store.ts'
@@ -18,7 +18,7 @@ export type CardMutationEventName =
   | 'set-dungeon-room'
 
 export type TableSocketSyncDeps = {
-  socket: typeof SocketInstance
+  socket: TableSocket
   store: TableStore
   connectionDot: HTMLElement
   connectionLabel: HTMLElement
@@ -42,6 +42,9 @@ export type TableSocketSyncDeps = {
   onTableMetaUpdated?: (meta: TableSummary) => void
   onTableNotFound?: (error: string) => void
   onTableDeleted?: () => void
+  isViewingHistoricalReplayFrame?: () => boolean
+  onUpdateLiveSnapshot?: (seats: SeatSnapshot[], turnState: TurnState) => void
+  onApplyReadOnlyLocks?: () => void
   initialServerVersion?: ServerVersionPayload | null
   zoneAnimator: {
     captureBeforeRender(): void
@@ -83,6 +86,9 @@ export function createTableSocketSync(deps: TableSocketSyncDeps) {
     onTableMetaUpdated,
     onTableNotFound,
     onTableDeleted,
+    isViewingHistoricalReplayFrame,
+    onUpdateLiveSnapshot,
+    onApplyReadOnlyLocks,
     initialServerVersion = null,
     zoneAnimator,
     judgeDrawer,
@@ -368,6 +374,9 @@ export function createTableSocketSync(deps: TableSocketSyncDeps) {
     if (nextSeats === null && nextTurnState === null) return
 
     if (nextSeats !== null) {
+      const effectiveTurnState = nextTurnState ?? store.getTurnState()
+      onUpdateLiveSnapshot?.(nextSeats, effectiveTurnState)
+      if (isViewingHistoricalReplayFrame?.()) return
       if (nextTurnState !== null) {
         store.setTurnState(nextTurnState)
       }
@@ -376,6 +385,8 @@ export function createTableSocketSync(deps: TableSocketSyncDeps) {
     }
 
     if (nextTurnState !== null) {
+      onUpdateLiveSnapshot?.(store.getSeats(), nextTurnState)
+      if (isViewingHistoricalReplayFrame?.()) return
       zoneAnimator.captureBeforeRender()
       const prevTurnState = store.getTurnState()
       const prevRulesEnabled = prevTurnState.rulesEnabled === true
@@ -392,6 +403,9 @@ export function createTableSocketSync(deps: TableSocketSyncDeps) {
       onRenderSideboard(mine)
       onUpdateLibraryControls()
       onRenderPlanechaseAndSubgameHud?.()
+      if (typeof store.isTableReadOnly === 'function' && store.isTableReadOnly()) {
+        onApplyReadOnlyLocks?.()
+      }
       zoneAnimator.animateAfterRender(store.getSeats(), nextTurnState.stack ?? [])
     }
   }
@@ -416,6 +430,8 @@ export function createTableSocketSync(deps: TableSocketSyncDeps) {
       store.setTableMeta?.(payload.tableMeta)
       onTableMetaUpdated?.(payload.tableMeta)
     }
+    onUpdateLiveSnapshot?.(payload.seats, payload.turnState)
+    if (isViewingHistoricalReplayFrame?.()) return
     store.setTurnState(payload.turnState)
     onRenderTable(payload.seats)
   }
@@ -428,6 +444,7 @@ export function createTableSocketSync(deps: TableSocketSyncDeps) {
 
   const handleTableDeleted = (payload: { tableId: string }): void => {
     if (destroyed || payload?.tableId !== tableId) return
+    clearSeatResumeToken(tableId)
     showTableNotice('This table was deleted.')
     onTableDeleted?.()
   }

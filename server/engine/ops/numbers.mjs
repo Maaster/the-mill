@@ -1,4 +1,5 @@
 import { OBJECT_FILTER, isFaceDownObject, matchesObject } from '../filters.mjs'
+import { randomInt } from '../random.mjs'
 import { BINDING_NAME, PLAYER_REF, resolvePlayer } from '../refs.mjs'
 import { boolean, integer, literal, optional, string } from '../schema.mjs'
 import { QUANTITY, evaluateQuantity } from '../quantities.mjs'
@@ -74,7 +75,14 @@ export const bindRandomHandCard = defineOp({
     if (step.anyOwner === true) {
       const exiled = ctx.seats.flatMap((holder) => (holder.exileCards ?? []).filter((card) => typeof card.id === 'string'
         && (step.where === undefined || matchesObject(ctx, card, holder, step.where))).map((card) => ({ cardId: card.id, seatId: holder.id })))
-      ctx.bindings[step.bind] = exiled.length > 0 ? exiled[Math.floor(Math.random() * exiled.length)] : null
+      if (step.count !== undefined) {
+        const pool = [...exiled]
+        const picked = []
+        while (picked.length < step.count && pool.length > 0) picked.push(pool.splice(randomInt(pool.length), 1)[0])
+        ctx.bindings[step.bind] = picked
+        return undefined
+      }
+      ctx.bindings[step.bind] = exiled.length > 0 ? exiled[randomInt(exiled.length)] : null
       return undefined
     }
     const seat = resolvePlayer(ctx, step.player)
@@ -83,11 +91,11 @@ export const bindRandomHandCard = defineOp({
     if (step.count !== undefined) {
       const pool = [...hand]
       const picked = []
-      while (picked.length < step.count && pool.length > 0) picked.push(pool.splice(Math.floor(Math.random() * pool.length), 1)[0])
+      while (picked.length < step.count && pool.length > 0) picked.push(pool.splice(randomInt(pool.length), 1)[0])
       ctx.bindings[step.bind] = picked.map((card) => ({ cardId: card.id, seatId: seat.id }))
       return undefined
     }
-    const card = hand.length > 0 ? hand[Math.floor(Math.random() * hand.length)] : null
+    const card = hand.length > 0 ? hand[randomInt(hand.length)] : null
     ctx.bindings[step.bind] = card ? { cardId: card.id, seatId: seat.id } : null
     return undefined
   },

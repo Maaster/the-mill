@@ -16,7 +16,7 @@ import { randomInt } from '../../random.mjs'
 import { evaluateQuantity } from '../../quantities.mjs'
 import { resolvePlayer } from '../../refs.mjs'
 import { string } from '../../schema.mjs'
-import { LAND_CARD, turn, sourceId, addToList } from './shared.mjs'
+import { LAND_CARD, turn, sourceId, addToList, isLinkedToSourceExile, unlinkExiledCard } from './shared.mjs'
 import { markAbilityDoneThisTurn, markSourceFlag } from '../../domains/multiface-and-rooms.mjs'
 import { cardHasRule } from '../../../card-rules/surfaces.mjs'
 
@@ -219,7 +219,7 @@ export const PERMANENT_MARKS = {
   // A random card exiled with this permanent returns to its owner's hand.
   randomLinkedExileToHand: (ctx, card) => {
     const linked = ctx.seats.flatMap((owner) => (owner.exileCards ?? []).map((entry) => ({ owner, entry })))
-      .filter(({ entry }) => entry.exiledWithCardId === card.id)
+      .filter(({ entry }) => isLinkedToSourceExile(ctx, entry, card.id, card))
     if (linked.length === 0) return undefined
     const { owner, entry } = linked[randomInt(linked.length)]
     const cardOwner = ctx.seats.find((seat) => seat.id === (entry.ownerSeatId ?? owner.id) && !seat.isEliminated)
@@ -227,7 +227,7 @@ export const PERMANENT_MARKS = {
     const moved = moveCardToHand(ctx.seats, { id: entry.id, targetSeatId: cardOwner.id })
     if (!moved.ok) return moved.error
     delete entry.faceDown
-    delete entry.exiledWithCardId
+    unlinkExiledCard(entry)
     ctx.events.push({ type: 'card-moved', seatId: cardOwner.id, cardId: entry.id, cardName: entry.name,
       fromZone: 'exile', toZone: 'hand', sourceCardId: card.id })
     return undefined
@@ -434,7 +434,7 @@ export const PERMANENT_MARKS = {
   // Mangara's Tome: the face-down cards exiled with this permanent, shuffled.
   linkedExilePileShuffled: (ctx, card) => {
     card.mangaraTomeExilePileCardIds = ctx.seats.flatMap((seat) => seat.exileCards ?? [])
-      .filter((entry) => entry.exiledWithCardId === card.id && entry.faceDown === true)
+      .filter((entry) => isLinkedToSourceExile(ctx, entry, card.id, card) && entry.faceDown === true)
       .map((entry) => entry.id)
     shuffleCards(card.mangaraTomeExilePileCardIds)
   },

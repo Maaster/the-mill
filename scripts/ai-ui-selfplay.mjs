@@ -1,16 +1,13 @@
 #!/usr/bin/env node
-// CLI wrapper for running Playwright 2-AI browser UI self-play (#358).
+// CLI wrapper for running Playwright AI browser UI self-play (#358).
 // Usage:
 //   node scripts/ai-ui-selfplay.mjs --games 2 --decks data/ai-decks --max-turns 8 --headed
 
-import { spawnSync } from 'node:child_process'
 import { resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { ensureFrontendBuilt, runPlaywrightTests } from './run-e2e.mjs'
 
-const TSC_BIN = resolve(process.cwd(), 'node_modules', 'typescript', 'bin', 'tsc')
-const VITE_BIN = resolve(process.cwd(), 'node_modules', 'vite', 'bin', 'vite.js')
-const PLAYWRIGHT_BIN = resolve(process.cwd(), 'node_modules', '@playwright', 'test', 'cli.js')
-
-function parseArgs(argv) {
+export function parseArgs(argv) {
   const args = {
     decksDir: 'data/ai-decks',
     games: 1,
@@ -52,22 +49,18 @@ function parseArgs(argv) {
   return args
 }
 
-const args = parseArgs(process.argv.slice(2))
+const isMainModule = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+if (isMainModule) {
+  const args = parseArgs(process.argv.slice(2))
+  const buildStatus = ensureFrontendBuilt({
+    skipBuild: args.skipBuild,
+    logMessage: 'Building frontend bundle for Playwright server...',
+    execPath: process.execPath,
+  })
+  if (buildStatus !== 0) process.exit(buildStatus)
 
-if (!args.skipBuild) {
-  console.log('Building frontend bundle for Playwright server...')
-  const typecheck = spawnSync(process.execPath, [TSC_BIN], { stdio: 'inherit' })
-  if (typecheck.status !== 0) process.exit(typecheck.status ?? 1)
-  const build = spawnSync(process.execPath, [VITE_BIN, 'build'], { stdio: 'inherit' })
-  if (build.status !== 0) process.exit(build.status ?? 1)
-}
-
-const pwArgs = [PLAYWRIGHT_BIN, 'test', 'e2e/ai-ui-selfplay.spec.ts']
-if (args.headed) pwArgs.push('--headed')
-
-const result = spawnSync(process.execPath, pwArgs, {
-  stdio: 'inherit',
-  env: {
+  const pwArgs = ['e2e/ai-ui-selfplay.spec.ts', ...(args.headed ? ['--headed'] : [])]
+  const exitStatus = runPlaywrightTests(pwArgs, {
     ...process.env,
     AI_GAMES: String(args.games),
     AI_PLAYERS: String(args.players),
@@ -76,7 +69,6 @@ const result = spawnSync(process.execPath, pwArgs, {
     AI_MAX_TURNS: String(args.maxTurns),
     AI_MAX_ACTIONS: String(args.maxActions),
     AI_OUT: args.outDir,
-  },
-})
-
-process.exit(result.status ?? 1)
+  }, process.execPath)
+  process.exit(exitStatus)
+}

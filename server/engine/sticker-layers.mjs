@@ -24,7 +24,17 @@ function countControllerHand(ctx) {
 function countControllerArtifacts(ctx) {
   const seat = ctx.battlefieldController ?? ctx.cardController
   if (!Array.isArray(seat?.battlefieldCards)) return 0
-  return seat.battlefieldCards.filter((perm) => /\bArtifact\b/i.test(perm.type_line ?? '')).length
+  const effects = ctx.continuousEffects ?? ctx.turnState?.continuousEffects ?? []
+  const typeEffects = effects.filter((e) => !e?.layer || ['copy', 'text', 'type'].includes(e.layer) || (typeof e.layer === 'number' && e.layer <= 45))
+  return seat.battlefieldCards.filter((perm) => {
+    if (perm.id === ctx.card?.id && ctx.derived) {
+      return /\bArtifact\b/i.test(ctx.derived.typeLine ?? perm.type_line ?? '')
+    }
+    const ch = typeof ctx.deriveCardCharacteristics === 'function'
+      ? ctx.deriveCardCharacteristics(perm, typeEffects, ctx.seats, ctx.turnState)
+      : null
+    return /\bArtifact\b/i.test(ch?.typeLine ?? perm.type_line ?? '')
+  }).length
 }
 
 export function buildStickerLayerEffects(card, seats, cardHasRule) {
@@ -64,16 +74,16 @@ export function buildStickerLayerEffects(card, seats, cardHasRule) {
   }
 
   // Layer 7b: P&T stickers directly on this card (CR 123.8) or shared via Solaflora (#407)
-  const ptSources = [card]
-  if (Array.isArray(seats) && typeof cardHasRule === 'function' && /\bCreature\b/i.test(card.type_line ?? '')) {
+  const ptSources = [{ src: card, sharedRequireCreature: false }]
+  if (Array.isArray(seats) && typeof cardHasRule === 'function') {
     const controllerSeat = seats.find((s) => (s.battlefieldCards ?? []).some((p) => p.id === card.id))
     for (const perm of controllerSeat?.battlefieldCards ?? []) {
       if (perm.id !== card.id && Array.isArray(perm.stickers) && perm.stickers.length > 0 && cardHasRule(perm, 'shareAttachmentsCountersStickers') === true) {
-        ptSources.push(perm)
+        ptSources.push({ src: perm, sharedRequireCreature: true })
       }
     }
   }
-  for (const src of ptSources) {
+  for (const { src, sharedRequireCreature } of ptSources) {
     for (const sticker of getCardStickers(src, 'pt')) {
       if (Number.isSafeInteger(sticker.power) && Number.isSafeInteger(sticker.toughness)) {
         effects.push({
@@ -82,6 +92,7 @@ export function buildStickerLayerEffects(card, seats, cardHasRule) {
           timestamp: sticker.timestamp ?? 1,
           stickerKind: 'pt',
           sticker,
+          ...(sharedRequireCreature ? { sharedRequireCreature: true } : {}),
         })
       }
     }
@@ -101,7 +112,8 @@ export function applyStickerLayerEffect(ctx, effect, isCreatureFn) {
   }
 
   if (effect.stickerKind === 'ability') {
-    const { spec, placed, timestamp } = effect.entry
+    const { spec, placed, timestamp, sharedRequireCreature } = effect.entry
+    if (sharedRequireCreature === true && typeof isCreatureFn === 'function' && !isCreatureFn(card, derived)) return
     // Respect earlier/later removeAllAbilities in Layer 6
     if (derived.abilitiesRemoved === true && (derived.abilitiesRemovedAt ?? 0) > timestamp) return
 
@@ -160,7 +172,9 @@ export function applyStickerLayerEffect(ctx, effect, isCreatureFn) {
 
   if (effect.stickerKind === 'pt') {
     const isCreat = isCreatureFn(card, derived)
-    const isOffBfVehicle = !ctx.battlefieldController && /\bVehicle\b/i.test(derived.typeLine ?? card?.type_line ?? '')
+    const isOffBfVehicle = effect.sharedRequireCreature !== true
+      && !ctx.battlefieldController
+      && /\bVehicle\b/i.test(derived.typeLine ?? card?.type_line ?? '')
     if (!isCreat && !isOffBfVehicle) return
     derived.basePower = effect.sticker.power
     derived.power = effect.sticker.power

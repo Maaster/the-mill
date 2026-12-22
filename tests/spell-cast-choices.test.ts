@@ -1,4 +1,4 @@
-import { countedTargetOf } from '../src/features/declared-ability-targets.ts'
+import { countedTargetOf } from '../src/features/ability-targets.ts'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { initCatalogSqlJs as initSqlJs } from './support/catalog-sql-compat'

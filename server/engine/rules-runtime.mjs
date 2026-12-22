@@ -1,4 +1,4 @@
-import { sanitizeManaSpent } from '../rules-mana/mana-spent.mjs'
+import { sanitizeManaSpent } from '../rules-mana/mana-restrictions.mjs'
 import { sanitizePlayerEffects } from '../rules-state/player-effects.mjs'
 import { sanitizeDelayedTriggers, sanitizePendingProcedure, validateProgram } from './index.mjs'
 import { createRulesRuntimeState, validContinuousEffect, validReplacementEffect } from '../rules-state.mjs'

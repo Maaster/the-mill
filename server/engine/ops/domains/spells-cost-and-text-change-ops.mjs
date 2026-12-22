@@ -12,6 +12,7 @@ import { notePublicReveals } from '../../damage-history.mjs'
 import { addSenTripletsLock } from '../../domains/choices-and-players.mjs'
 import { parsePrintedManaCost } from '../../domains/cost-and-static-modifiers.mjs'
 import { applyTextChangesToDefinition, normalizeTextChange } from '../../domains/layers-and-text.mjs'
+import { recordAbeyanceLock } from '../../domains/zone-statics-and-locks.mjs'
 import { linkExiledCard } from '../../exile-and-escape-helpers.mjs'
 import { evaluateQuantity, QUANTITY } from '../../quantities.mjs'
 import { randomInt } from '../../random.mjs'
@@ -19,8 +20,6 @@ import { BINDING_NAME, OBJECT_SET, PLAYER_REF, resolveObjects, resolvePlayer } f
 import { literal, optional, string } from '../../schema.mjs'
 import { defineOp } from '../define.mjs'
 import {
-  CARD_TYPES,
-  extractCardTypes,
   isPermanentTypeLine,
   permanentTypeOf,
   readBoundString,
@@ -615,12 +614,30 @@ export const textChange = defineOp({
   describe: () => 'change the text of a spell or permanent',
 })
 
+// ============================================================================
+// #49 Abeyance:
+//     Until end of turn, target player can't cast instant or sorcery spells, and
+//     that player can't activate abilities that aren't mana abilities.
+// ============================================================================
+const p65eAbeyance = defineOp({
+  op: 'p65eAbeyance',
+  fields: { player: PLAYER_REF },
+  execute(ctx, step) {
+    const target = resolvePlayer(ctx, step.player)
+    if (!target || target.isEliminated) return undefined
+    recordAbeyanceLock(ctx.turnState, target.id)
+    return undefined
+  },
+  describe: () => 'lock target player from casting instants/sorceries and activating non-mana abilities EOT',
+})
+
 export const SPELLS_COST_AND_TEXT_CHANGE_OPS = [
   p65cExileUntilCast,
   p65dExtractBrainChoose,
   p65dRetracedImage,
   p65dSenTriplets,
   p65dZevlorResolve,
+  p65eAbeyance,
   p65fCheckSpellManaCost,
   p65fPaySpellManaCost,
   textChange,

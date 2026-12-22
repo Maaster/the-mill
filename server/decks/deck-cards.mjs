@@ -4,7 +4,7 @@
 // derived from exactly this shape.
 
 import { getCardLandRulesDefinitions } from '../card-rules.mjs'
-import { sanitizeCardTokens } from '../table/card-movement.mjs'
+import { sanitizeCardTokens } from '../table/card-validation.mjs'
 import { getScryfallImageUrl } from '../card-catalog.mjs'
 
 // The rules data a game reads from the local catalog's playable card.
@@ -33,7 +33,7 @@ export function withLocalCatalogData(card, localCard) {
 // rules data (#334, #337). Alternate-art, showcase, reversible Secret Lair, and
 // Art Series printings keep their images and Scryfall URI while taking all rules
 // fields from the playable card for that name.
-export function mergePrintingWithPlayableCard(printing, playable) {
+function mergePrintingWithPlayableCard(printing, playable) {
   if (!printing) return playable
   if (!playable || playable.id === printing.id) return printing
   const frontImageUris = printing.image_uris ?? printing.card_faces?.[0]?.image_uris

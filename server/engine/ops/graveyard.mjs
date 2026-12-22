@@ -1,6 +1,6 @@
 import { moveCardToExile, moveCardToHand } from '../../table/card-movement.mjs'
 import { putCardIntoGraveyard } from '../../rules-state/graveyard-moves.mjs'
-import { putFaceDownCardOntoBattlefield } from '../../rules-permanents.mjs'
+import { putFaceDownCardOntoBattlefield, returnArtifactFromGraveyardForRules, returnGraveyardCardTappedForRules } from '../../rules-permanents.mjs'
 import { shuffleCards, shuffleLibraryForEffect } from '../../table/library-actions.mjs'
 import { changeLifeTotalForRules } from '../../rules-state.mjs'
 import { isBattlefieldEntryProhibitedFromZone } from '../../card-rules.mjs'
@@ -769,4 +769,25 @@ export const grantFlashback = defineOp({
     return undefined
   },
   describe: () => 'give a card in a graveyard flashback until end of turn',
+})
+
+function runGyHelper(helper, ctx, step, instruction) {
+  const error = helper(ctx.seats, ctx.turnState, ctx.stackObject, instruction, ctx.events)
+  return error ? step.error ?? error : undefined
+}
+
+export const returnFromGraveyardToBattlefield = defineOp({
+  op: 'returnFromGraveyardToBattlefield',
+  fields: { card: optional(string({ maxLength: 64 })), source: optional(literal(true)),
+    kind: literal('artifact', 'tapped'), finality: optional(boolean()) },
+  execute: (ctx, step) => {
+    const cardId = step.source ? ctx.stackObject.sourceCardId : step.card
+    if (typeof cardId !== 'string') return 'The card to return is missing.'
+    if (step.source && !sameGraveyardObject(ctx)) return undefined
+    return step.kind === 'artifact'
+      ? runGyHelper(returnArtifactFromGraveyardForRules, ctx, step,
+        { targetCardId: cardId, ...(step.finality !== undefined ? { finality: step.finality } : {}) })
+      : runGyHelper(returnGraveyardCardTappedForRules, ctx, step, { targetCardId: cardId })
+  },
+  describe: () => 'return a card from a graveyard to the battlefield',
 })

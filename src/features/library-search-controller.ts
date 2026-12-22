@@ -1,20 +1,147 @@
-// Library search (#library-search-dialog) and supplemental cards browser (#supplemental-dialog).
-// Delegates Dungeon room tracking to dungeon-dialog.ts.
+// Library search (#library-search-dialog), supplemental cards browser (#supplemental-dialog),
+// and Dungeon room tracker modal dialog (#dungeon-room-dialog).
 
-import type { Socket } from 'socket.io-client'
-import type { SeatSnapshot, ServerResponse } from '../models.ts'
+import type {
+  BattlefieldCard,
+  CardContextMenuOptions,
+  ContextSearchZone,
+  SeatSnapshot,
+  ServerResponse,
+} from '../models.ts'
+import { sanitizeCardImageUrl } from '../domain/card-lookup.ts'
+import type { TableSocket } from '../services/socket.ts'
 import type { createCardPreview } from '../ui/card-preview.ts'
 import { filterLibraryCards } from '../services/deck-data.ts'
-import type { CardContextMenuOptions, ContextSearchZone } from './card-context-menu.ts'
-import { createDungeonDialog } from './dungeon-dialog.ts'
+import { getDungeonRooms, isDungeonCard, type DungeonRoom } from '../../shared/dungeon-rooms.ts'
+
+export type DungeonDialogDeps = {
+  socket: TableSocket
+  cardPreview: ReturnType<typeof createCardPreview>
+  getSeats: () => SeatSnapshot[]
+  isTableReadOnly?: () => boolean
+  getSeatDisplayName: (seat: Pick<SeatSnapshot, 'id' | 'playerName'>) => string
+  showTableNotice: (message: string, state?: 'error' | 'success') => void
+  emitSetDungeonRoom: (cardId: string, roomIndex: number) => Promise<ServerResponse>
+}
+
+export function createDungeonDialog(deps: DungeonDialogDeps) {
+  const {
+    socket,
+    cardPreview,
+    getSeats,
+    isTableReadOnly = () => false,
+    getSeatDisplayName,
+    showTableNotice,
+    emitSetDungeonRoom,
+  } = deps
+
+  const dungeonRoomDialog = document.querySelector<HTMLDialogElement>('#dungeon-room-dialog')!
+  const dungeonRoomTitle = document.querySelector<HTMLHeadingElement>('#dungeon-room-title')!
+  const dungeonRoomOwner = document.querySelector<HTMLElement>('#dungeon-room-owner')!
+  const dungeonRoomImage = document.querySelector<HTMLImageElement>('#dungeon-room-image')!
+  const dungeonRoomList = document.querySelector<HTMLDivElement>('#dungeon-room-list')!
+  const dungeonRoomStatus = document.querySelector<HTMLOutputElement>('#dungeon-room-status')!
+  let activeDungeon: { seatId: number; cardId: string } | null = null
+
+  function renderDungeonRoomDialog(): void {
+    if (!dungeonRoomDialog.open || !activeDungeon) return
+    const seat = getSeats().find((item) => item.id === activeDungeon?.seatId)
+    const card = seat?.battlefieldCards.find((item) => item.id === activeDungeon?.cardId)
+    if (!seat || !card || card.isFlipped || !isDungeonCard(card.type_line)) {
+      dungeonRoomDialog.close()
+      return
+    }
+
+    const rooms = getDungeonRooms(card.oracle_text)
+    const canChangeRoom = !isTableReadOnly() && socket.connected && seat.isMine
+    dungeonRoomTitle.textContent = card.name
+    dungeonRoomOwner.textContent = seat.isMine ? 'YOUR DUNGEON' : `${getSeatDisplayName(seat)}'S DUNGEON`
+    dungeonRoomImage.src = sanitizeCardImageUrl(card.imageUrl)
+    dungeonRoomImage.alt = card.name
+    const currentRoom = Number.isInteger(card.dungeonRoom) ? rooms[card.dungeonRoom!] : undefined
+    dungeonRoomStatus.textContent = canChangeRoom
+      ? card.dungeonCompleted
+        ? `Completed ${card.name}. Choose a room to restart tracking.`
+        : currentRoom ? `Currently exploring ${currentRoom.name}. Choose a room to update.` : 'Choose the room you are currently exploring.'
+      : 'Only this seat can change the current room.'
+
+    const roomGroups = new Map<number, DungeonRoom[]>()
+    rooms.forEach((room) => roomGroups.set(room.depth, [...(roomGroups.get(room.depth) ?? []), room]))
+    const roomRows = [...roomGroups.entries()].sort(([firstDepth], [secondDepth]) => firstDepth - secondDepth).map(([, rowRooms]) => {
+      const row = document.createElement('div')
+      row.className = 'dungeon-room-row'
+      for (const room of rowRooms) {
+        const index = rooms.indexOf(room)
+        const button = document.createElement('button')
+        button.type = 'button'
+        button.className = 'dungeon-room-choice'
+        button.disabled = !canChangeRoom
+        button.setAttribute('aria-pressed', String(card.dungeonRoom === index))
+        button.setAttribute('aria-label', `Room ${index + 1}: ${room.name}. ${room.text}`)
+        const number = document.createElement('span')
+        number.className = 'dungeon-room-number'
+        number.textContent = String(index + 1)
+        const details = document.createElement('span')
+        details.className = 'dungeon-room-details'
+        const name = document.createElement('strong')
+        name.textContent = room.name
+        const text = document.createElement('span')
+        text.textContent = room.text
+        details.append(name, text)
+        button.append(number, details)
+        button.addEventListener('click', () => {
+          if (!activeDungeon || !canChangeRoom || isTableReadOnly()) return
+          void emitSetDungeonRoom(activeDungeon.cardId, index)
+            .then((response) => {
+              if (!response.ok) showTableNotice(response.error ?? 'Unable to update the Dungeon room.')
+            })
+            .catch((error: unknown) => showTableNotice(error instanceof Error ? error.message : 'Unable to update the Dungeon room.'))
+        })
+        row.append(button)
+      }
+      return row
+    })
+    if (roomRows.length === 0) {
+      const emptyState = document.createElement('p')
+      emptyState.className = 'library-search-empty'
+      emptyState.textContent = 'Room details are unavailable for this Dungeon.'
+      dungeonRoomList.replaceChildren(emptyState)
+    } else {
+      dungeonRoomList.replaceChildren(...roomRows)
+    }
+  }
+
+  function openDungeonRoomDialog(seat: SeatSnapshot, card: BattlefieldCard): void {
+    activeDungeon = { seatId: seat.id, cardId: card.id }
+    if (!dungeonRoomDialog.open) dungeonRoomDialog.showModal()
+    renderDungeonRoomDialog()
+  }
+
+  document.querySelector<HTMLButtonElement>('#dungeon-room-close')!.addEventListener('click', () => dungeonRoomDialog.close())
+  dungeonRoomImage.addEventListener('pointerenter', () => {
+    const imageUrl = dungeonRoomImage.getAttribute('src')
+    if (imageUrl) cardPreview.setHoveredCard(dungeonRoomImage, imageUrl, dungeonRoomImage.alt || 'Dungeon')
+  })
+  dungeonRoomImage.addEventListener('pointerleave', () => cardPreview.clearWithin(dungeonRoomDialog))
+  dungeonRoomDialog.addEventListener('close', () => {
+    activeDungeon = null
+    cardPreview.clearWithin(dungeonRoomDialog)
+  })
+
+  return {
+    openDungeonRoomDialog,
+    renderDungeonRoomDialog,
+  }
+}
 
 type SupplementalCard = { id: string; name: string; type_line: string; imageUrl?: string; filterType?: string }
 
 type LibrarySearchControllerDeps = {
-  socket: Socket
+  socket: TableSocket
   cardPreview: ReturnType<typeof createCardPreview>
   getSeats: () => SeatSnapshot[]
   ownedSeat: () => SeatSnapshot | undefined
+  isTableReadOnly?: () => boolean
   getSeatDisplayName: (seat: Pick<SeatSnapshot, 'id' | 'playerName'>) => string
   showTableNotice: (message: string, state?: 'error' | 'success') => void
   setZoneView: (zone: 'graveyard' | 'exile' | 'library', targetSeatId: number, active: boolean) => void
@@ -26,8 +153,16 @@ type LibrarySearchControllerDeps = {
 
 export function createLibrarySearchController(deps: LibrarySearchControllerDeps) {
   const {
-    socket, cardPreview, getSeats, ownedSeat, getSeatDisplayName,
-    setZoneView, setCardDragImage, closeLibraryContextMenu, openCardContextMenu,
+    socket,
+    cardPreview,
+    getSeats,
+    ownedSeat,
+    isTableReadOnly = () => false,
+    getSeatDisplayName,
+    setZoneView,
+    setCardDragImage,
+    closeLibraryContextMenu,
+    openCardContextMenu,
   } = deps
   const dungeonDialog = createDungeonDialog(deps)
 
@@ -65,16 +200,21 @@ export function createLibrarySearchController(deps: LibrarySearchControllerDeps)
       return
     }
 
+    const canDrag = !isTableReadOnly() && socket.connected && Boolean(ownedSeat())
     const rows = filteredCards.map((card) => {
       const row = document.createElement('article')
       row.className = 'library-search-card'
-      row.draggable = socket.connected && Boolean(ownedSeat())
+      row.draggable = canDrag
       const image = document.createElement('img')
       image.className = 'library-search-card-image'
-      image.src = card.imageUrl
+      image.src = sanitizeCardImageUrl(card.imageUrl)
       image.alt = ''
       image.loading = 'lazy'
       row.addEventListener('dragstart', (event) => {
+        if (isTableReadOnly()) {
+          event.preventDefault()
+          return
+        }
         setCardDragImage(event, image)
         event.dataTransfer?.setData('application/x-the-mill-card', JSON.stringify({ source: 'library-search', id: card.id }))
         if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'
@@ -94,7 +234,7 @@ export function createLibrarySearchController(deps: LibrarySearchControllerDeps)
     cardPreview.clearWithin(supplementalCardResults)
     const query = supplementalCardFilter.value.trim().toLocaleLowerCase('en')
     const type = supplementalTypeFilter.value
-    const canAddCards = socket.connected && Boolean(ownedSeat())
+    const canAddCards = !isTableReadOnly() && socket.connected && Boolean(ownedSeat())
     supplementalCardsCanAdd = canAddCards
     const filteredCards = supplementalCards.filter((card) => {
       const [cardTypes] = card.type_line.split('—', 2)
@@ -119,7 +259,7 @@ export function createLibrarySearchController(deps: LibrarySearchControllerDeps)
       if (card.imageUrl) {
         const image = document.createElement('img')
         image.className = 'library-search-card-image'
-        image.src = card.imageUrl
+        image.src = sanitizeCardImageUrl(card.imageUrl)
         image.alt = ''
         image.loading = 'lazy'
         row.append(image)
@@ -135,7 +275,10 @@ export function createLibrarySearchController(deps: LibrarySearchControllerDeps)
       row.append(name)
       if (card.imageUrl) cardPreview.attach(row, card.imageUrl, card.name)
       row.addEventListener('dragstart', (event) => {
-        if (!card.imageUrl) return
+        if (!card.imageUrl || isTableReadOnly()) {
+          event.preventDefault()
+          return
+        }
         setCardDragImage(event, row)
         event.dataTransfer?.setData('application/x-the-mill-card', JSON.stringify({ source: 'supplemental', id: card.id }))
         if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'
@@ -177,7 +320,7 @@ export function createLibrarySearchController(deps: LibrarySearchControllerDeps)
   function openLibrarySearch(seatId: number, zone: ContextSearchZone = 'library'): void {
     closeLibraryContextMenu()
     const seat = getSeats().find((item) => item.id === seatId)
-    if (!socket.connected || !ownedSeat() || !seat) return
+    if (!socket.connected || !ownedSeat() || !seat || isTableReadOnly()) return
 
     librarySearchCards = []
     librarySearchFilter.value = ''
@@ -222,7 +365,9 @@ export function createLibrarySearchController(deps: LibrarySearchControllerDeps)
 
   function syncOnTableUpdate(): void {
     if (supplementalDialog.open && supplementalCardsLoaded
-      && supplementalCardsCanAdd !== (socket.connected && Boolean(ownedSeat()))) renderSupplementalCards()
+      && supplementalCardsCanAdd !== (!isTableReadOnly() && socket.connected && Boolean(ownedSeat()))) {
+      renderSupplementalCards()
+    }
     dungeonDialog.renderDungeonRoomDialog()
   }
 

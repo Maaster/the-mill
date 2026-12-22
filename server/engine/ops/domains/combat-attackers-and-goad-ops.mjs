@@ -18,22 +18,17 @@ import { OBJECT_SET, PLAYER_REF, resolveObjects, resolvePlayer } from '../../ref
 import { boolean, literal, optional, string } from '../../schema.mjs'
 import { defineOp } from '../define.mjs'
 import {
-  adaptP64fDecision,
   defineAdaptedOp,
   getSourceExits,
   isCreatureCard,
   liveSeatsInTurnOrder,
-  normalizeP64fAnswer,
   opponentsInTurnOrder,
-  seatsInTurnOrder,
   slotCardId,
   slotSeatId,
-  slotVal,
 } from './op-context-helpers.mjs'
-import { pushContinuous } from './op-continuous-helpers.mjs'
 import {
   findCardInZone,
-  lookupCardAcrossZones,
+  pushContinuous,
   putOntoBattlefieldClean,
   removeFromGraveyard,
   transferLastingControl,

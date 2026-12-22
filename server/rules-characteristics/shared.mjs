@@ -1,10 +1,9 @@
 import { restoreSculptingSteelCopy } from '../card-rules/card-copy.mjs'
+import { isFaceDownPermanent } from '../faces/face-down-identity.mjs'
 import { getCounterAmount } from '../rules-state/rules-counters.mjs'
 import { noncreatureSubtypeFitsCardTypes } from '../engine/object-characteristics.mjs'
 import { isContinuousEffectStillActiveP64e } from '../engine/domains/zone-and-target-rules.mjs'
 import { isAuraStillAttached } from '../engine/domains/trigger-and-counter-statics.mjs'
-
-export const IDOL_OF_FALSE_GODS_CARD_ID = 'd5e1ff6d-190a-497f-89c3-35e0979c93b5'
 
 export const CHARACTERISTIC_LAYERS = Object.freeze({
   copy: 10,
@@ -409,22 +408,22 @@ export function restoreAwakenedLandCharacteristics(card) {
 }
 
 function hasChangeling(card) {
-  if (card?.isMorphedFaceDown === true || card?.isDisguisedFaceDown === true
-    || card?.isCloakedFaceDown === true || card?.isManifestedFaceDown === true
-    || card?.isIllusionaryMaskFaceDown === true) return false
+  if (isFaceDownPermanent(card)) return false
   return card?.keywords?.some((keyword) =>
     typeof keyword === 'string' && keyword.toLocaleLowerCase('en') === 'changeling') === true
     || /\bis every creature type\b/i.test(card?.oracle_text ?? '')
 }
 
 export function getCreatureSubtypes(card, characteristics) {
-  if (card?.isMorphedFaceDown === true || card?.isDisguisedFaceDown === true
-    || card?.isCloakedFaceDown === true || card?.isManifestedFaceDown === true
-    || card?.isIllusionaryMaskFaceDown === true) return []
   if (typeof characteristics?.typeLine === 'string') {
     const [cardTypes, subtypeLine = ''] = characteristics.typeLine.split(/\s+[—-]\s+/, 2)
     if (!/\b(?:Creature|Kindred|Tribal)\b/i.test(cardTypes)) return []
     return subtypeLine.split(/\s+/).filter(Boolean)
+  }
+  if (isFaceDownPermanent(card)) {
+    if (card?.isCybershipCybermanFaceDown === true) return ['Cyberman']
+    if (card?.isHorrorFaceDown === true) return ['Horror']
+    return []
   }
   const face = card?.card_faces?.[card.isTransformed === true ? 1 : 0]
   const faceLines = typeof card?.type_line === 'string' ? card.type_line.split('//') : []

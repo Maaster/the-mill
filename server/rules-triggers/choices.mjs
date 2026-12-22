@@ -21,6 +21,7 @@ import {
 } from '../engine/divided-and-entry-counters.mjs'
 import {
   SEAT_CANDIDATE_PREFIX,
+  buildTriggerCardTargetTemplate,
   chosenModeIndexes,
   pairedTriggerTargetRequest,
   reportTriggerTargets,
@@ -35,12 +36,6 @@ import {
 } from '../rules-characteristics.mjs'
 import { inferTargetsFromInstructions, isLegalTarget } from '../rules-targeting.mjs'
 import { getCounterAmount } from '../rules-state/rules-counters.mjs'
-
-// "Target permanent or player": a card-or-player declaration whose only requirement is requirePermanent.
-function declaresPermanentOrPlayer(target) {
-  return target?.seatId === 'targetSeat' && target.requirePermanent === true
-    && !Object.keys(target).some((key) => key.startsWith('require') && key !== 'requirePermanent')
-}
 
 export function getChoiceCreatureCandidates(seats, chooserSeatId, turnState, {
   seatId,
@@ -381,57 +376,18 @@ export function startNextTriggeredTargetChoice(seats, turnState, events = []) {
       const targetManaValue = instruction.targetManaValueEqualsSourceCounters
         ? getCounterAmount(sourceCard, instruction.targetManaValueEqualsSourceCounters)
         : null
-      const legalTargetTemplate = targetTemplate
+      const baseLegalTargetTemplate = targetTemplate
+        ? buildTriggerCardTargetTemplate(seats, stackObject, instruction, {
+          targetNoncreature: stackObject.targetNoncreature === true,
+        })
+        : null
+      const legalTargetTemplate = baseLegalTargetTemplate && targetTemplate?.where
         ? {
-          ...targetTemplate,
-          ...(stackObject.targetKind === 'graveyardCard'
-            || stackObject.targetKind === 'graveyardCreature'
-            ? { zone: 'graveyard' }
-            : {}),
-          ...(stackObject.targetKind === 'permanent' ? { requirePermanent: true } : {}),
-          ...(instruction.targetFilter === 'artifact'
-            || instruction.targetFilter === 'artifactCreature'
-            || instruction.targetFilter === 'noncreatureArtifact'
-            ? { requireArtifact: true }
-            : {}),
-          ...(instruction.targetFilter === 'artifactCreature' ? { requireCreature: true } : {}),
-          ...(instruction.targetFilter === 'noncreatureArtifact'
-            ? { requireNoncreature: true }
-            : {}),
-          ...(instruction.excludeSourceCard === true
-            ? { excludeCardId: stackObject.sourceCardId }
-            : {}),
-          ...(stackObject.targetKind === 'creatureOrPlaneswalker'
-            ? { requirePermanent: true, requireCreatureOrPlaneswalker: true }
-            : {}),
-          // A declared "target permanent or player" (requirePermanent and no other requirement; Maulfist
-          // Revolutionary) keeps every permanent; otherwise "any target" (a creature, planeswalker or battle).
-          ...(stackObject.targetKind === 'anyDamageTarget'
-            ? { requirePermanent: true, ...(declaresPermanentOrPlayer(targetTemplate) ? {} : { requireAnyDamageTarget: true }) } : {}),
-          ...(stackObject.targetKind === 'playerOrPlaneswalker'
-            ? { requirePlaneswalker: true } : {}),
-          ...(stackObject.targetNoncreature === true ? { requireNoncreature: true } : {}),
-          ...(instruction.targetController === 'opponent' && stackObject.targetKind !== 'playerOrPlaneswalker'
-            ? { requireOpponentControlled: true } : {}),
-          ...(instruction.targetController === 'controller' ? { requireController: true } : {}),
-          ...(Number.isSafeInteger(instruction.targetManaValueAtMost)
-            ? { requireManaValueAtMost: instruction.targetManaValueAtMost } : {}),
-          ...(Number.isSafeInteger(instruction.targetManaValueAtLeast)
-            ? { requireManaValueAtLeast: instruction.targetManaValueAtLeast } : {}),
-          ...(Number.isSafeInteger(targetManaValue)
-            ? {
-              requireManaValue: targetManaValue,
-              requireManaValueAtLeast: targetManaValue,
-              requireManaValueAtMost: targetManaValue,
-            } : {}),
-          ...(instruction.targetFilter === 'artifactOrCreature'
-            ? { requireArtifactOrCreature: true }
-            : {}),
-          ...(instruction.targetFilter === 'artifactOrLand'
-            ? { requireArtifactOrLand: true }
-            : {}),
+          ...baseLegalTargetTemplate,
+          whereBindings: targetTemplate.whereBindings ?? instruction.bindings ?? {},
+          whereSourceCardId: stackObject.sourceCardId,
         }
-        : targetTemplate
+        : baseLegalTargetTemplate
       // "Up to two target creatures": a declared target with a range.
       const countedTarget = inferredTargets.find((target) => Number.isSafeInteger(target.maxTargets))
       if (countedTarget) {

@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest'
 import '../server/engine/index.mjs'
 import { getBattlefieldTriggeredAbilities, getCardSpellDefinition } from '../server/card-rules.mjs'
-import { getStaticLibraryTopView } from '../server/rules-casting/library-top-permissions.mjs'
+import { getStaticLibraryTopView } from '../server/rules-casting/cast-permissions.mjs'
 import { castSpell } from '../server/rules-casting.mjs'
 import { createRulesRuntimeState, playBasicLand } from '../server/rules-engine.mjs'
 import { loadCommanderCardMap } from './support/game-fixtures'

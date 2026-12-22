@@ -2,7 +2,7 @@
 
 import { deriveCardCharacteristics, findBattlefieldCard } from '../../../rules-characteristics.mjs'
 import { putPermanentCardOntoBattlefield } from '../../../rules-permanents.mjs'
-import { adjustPermanentCounterForRules, untapPermanentForRules } from '../../../rules-state.mjs'
+import { adjustPermanentCounterForRules, getRuntimeArray, untapPermanentForRules } from '../../../rules-state.mjs'
 import { noteLastingControl } from '../../../rules-state/control-effects.mjs'
 import { destroyForRules } from '../../../rules-state/rules-destruction.mjs'
 import { discardFromHandForRules } from '../../../rules-state/rules-discard.mjs'
@@ -11,7 +11,11 @@ import {
   shuffleCards as shuffleCardsInPlace,
   shuffleLibraryForEffect,
 } from '../../../table/library-actions.mjs'
+import { activatedAbility } from '../../ability-builders.mjs'
+import { removePermanentFromCombat } from '../../combat-restrictions.mjs'
+import { lowerGrantedManaInstructions } from '../../mana-ability-helpers.mjs'
 import { randomInt } from '../../random.mjs'
+import { randomUUID } from 'node:crypto'
 
 export function addP65eCounter(ctx, cardId, counterType, delta) {
   const found = findBattlefieldCard(ctx.seats, cardId)
@@ -99,12 +103,7 @@ export function createP64fTokens(ctx, seat, token, count, extraDef = {}) {
 }
 
 export function createP65eTokens(ctx, seatId, tokenDef, count) {
-  if (!Number.isSafeInteger(count) || count <= 0) return
-  createTokensForRules(ctx.seats, ctx.turnState, ctx.stackObject, {
-    targetSeatId: seatId,
-    tokenName: tokenDef.name,
-    tokenDefinition: tokenDef,
-  }, ctx.events, () => ({ baseCount: count, count }))
+  createCustomTokens(ctx, seatId, count, tokenDef)
 }
 
 export function cryptoShuffleLibrary(seat, events, bySearch = false, sourceControllerSeatId = undefined) {
@@ -125,22 +124,17 @@ export function discardOne(ctx, seat, cardId) {
 
 export function findCardAnywhere(ctx, cardId) {
   if (typeof cardId !== 'string') return null
-  const bf = findBattlefieldCard(ctx.seats, cardId)?.card
-  if (bf) return bf
-  for (const seat of ctx.seats) {
-    for (const zone of ['exileCards', 'graveyardCards', 'handCards', 'mainDeck']) {
-      const found = (seat[zone] ?? []).find((c) => c.id === cardId)
-      if (found) return found
-    }
-  }
+  const found = findCardInAnyZone(ctx.seats, cardId)
+  if (found) return found.card
   const lki = (ctx.turnState.lastKnownInformation ?? []).findLast((entry) => entry?.cardId === cardId || entry?.card?.id === cardId)
   return lki?.card ?? null
 }
 
 export function findCardInAnyZone(seats, cardId) {
+  if (typeof cardId !== 'string') return null
   for (const seat of seats ?? []) {
     for (const zone of ['battlefieldCards', 'exileCards', 'graveyardCards', 'handCards', 'mainDeck']) {
-      const card = (seat[zone] ?? []).find((c) => c.id === cardId)
+      const card = (seat?.[zone] ?? []).find((c) => c?.id === cardId)
       if (card) return { card, seat, zone }
     }
   }
@@ -148,43 +142,35 @@ export function findCardInAnyZone(seats, cardId) {
 }
 
 export function findCardInZone(seats, cardId, zoneKey) {
+  if (typeof cardId !== 'string') return null
   for (const seat of seats ?? []) {
-    const idx = (seat[zoneKey] ?? []).findIndex((c) => c?.id === cardId)
+    const idx = (seat?.[zoneKey] ?? []).findIndex((c) => c?.id === cardId)
     if (idx >= 0) return { seat, card: seat[zoneKey][idx], idx }
   }
   return null
 }
 
 export function findExileCard(seats, cardId) {
-  if (typeof cardId !== 'string') return null
-  for (const seat of seats ?? []) {
-    const idx = (seat.exileCards ?? []).findIndex((c) => c.id === cardId)
-    if (idx >= 0) return { seat, card: seat.exileCards[idx], index: idx }
-  }
-  return null
+  const found = findCardInZone(seats, cardId, 'exileCards')
+  return found ? { seat: found.seat, card: found.card, index: found.idx } : null
 }
 
 export function findGraveyardCard(seats, cardId) {
-  if (typeof cardId !== 'string') return null
-  for (const seat of seats ?? []) {
-    const idx = (seat.graveyardCards ?? []).findIndex((c) => c.id === cardId)
-    if (idx >= 0) return { seat, card: seat.graveyardCards[idx], index: idx }
-  }
-  return null
+  const found = findCardInZone(seats, cardId, 'graveyardCards')
+  return found ? { seat: found.seat, card: found.card, index: found.idx } : null
 }
 
 export function lookupCardAcrossZones(seats, cardId) {
-  for (const seat of seats ?? []) {
-    for (const zone of ['battlefieldCards', 'handCards', 'graveyardCards', 'exileCards', 'mainDeck']) {
-      const card = (seat?.[zone] ?? []).find((c) => c?.id === cardId)
-      if (card) return { seat, card }
-    }
-  }
-  return null
+  const found = findCardInAnyZone(seats, cardId)
+  return found ? { seat: found.seat, card: found.card } : null
 }
 
-export function movePermanentControl(fromSeat, toSeat, card) {
+export function movePermanentControl(fromSeat, toSeat, card, ctx = null) {
   if (!fromSeat || !toSeat || !card || fromSeat.id === toSeat.id) return false
+  if (ctx?.turnState
+    && deriveCardCharacteristics(card, ctx.turnState.continuousEffects ?? [], ctx.seats, ctx.turnState).cantChangeControl === true) {
+    return false
+  }
   const idx = (fromSeat.battlefieldCards ?? []).findIndex((c) => c.id === card.id)
   if (idx < 0) return false
   fromSeat.battlefieldCards.splice(idx, 1)
@@ -192,6 +178,12 @@ export function movePermanentControl(fromSeat, toSeat, card) {
   toSeat.battlefieldCards ??= []
   toSeat.battlefieldCards.push(card)
   toSeat.battlefieldCount = toSeat.battlefieldCards.length
+  if (ctx?.turnState) {
+    removePermanentFromCombat(ctx.turnState, card.id)
+  }
+  if (Array.isArray(ctx?.events)) {
+    ctx.events.push({ type: 'permanent-control-changed', cardId: card.id, previousSeatId: fromSeat.id, seatId: toSeat.id })
+  }
   return true
 }
 
@@ -294,26 +286,91 @@ export function syncCounts(seat) {
 
 export function transferLastingControl(ctx, card, fromSeat, toSeat, { untap = false } = {}) {
   if (!card || !fromSeat || !toSeat) return false
-  if (fromSeat.id !== toSeat.id
-    && deriveCardCharacteristics(card, ctx.turnState.continuousEffects ?? [], ctx.seats, ctx.turnState).cantChangeControl === true) {
-    return false
-  }
-  noteLastingControl(card, fromSeat.id, toSeat.id)
   if (fromSeat.id !== toSeat.id) {
-    const idx = (fromSeat.battlefieldCards ?? []).findIndex((c) => c.id === card.id)
-    if (idx !== -1) fromSeat.battlefieldCards.splice(idx, 1)
-    fromSeat.battlefieldCount = (fromSeat.battlefieldCards ?? []).length
-    toSeat.battlefieldCards ??= []
-    toSeat.battlefieldCards.push(card)
-    toSeat.battlefieldCount = toSeat.battlefieldCards.length
-    if (Array.isArray(ctx.turnState.attackers)) {
-      ctx.turnState.attackers = ctx.turnState.attackers.filter((a) => a.cardId !== card.id)
+    if (deriveCardCharacteristics(card, ctx.turnState?.continuousEffects ?? [], ctx.seats, ctx.turnState).cantChangeControl === true) {
+      return false
     }
-    if (Array.isArray(ctx.turnState.blockers)) {
-      ctx.turnState.blockers = ctx.turnState.blockers.filter((b) => b.cardId !== card.id && b.attackerId !== card.id)
-    }
-    ctx.events.push({ type: 'permanent-control-changed', cardId: card.id, previousSeatId: fromSeat.id, seatId: toSeat.id })
+    noteLastingControl(card, fromSeat.id, toSeat.id)
+    if (!movePermanentControl(fromSeat, toSeat, card, ctx)) return false
+  } else {
+    noteLastingControl(card, fromSeat.id, toSeat.id)
   }
   if (untap) untapPermanentForRules(card, toSeat.id, ctx.events)
   return true
+}
+
+export function applyTreasureConversionEffects(ctx, card, duration, loseAllAbilities) {
+  const effects = getRuntimeArray(ctx.turnState, 'continuousEffects')
+  const baseTs = Number.isSafeInteger(ctx.turnState.nextEffectTimestamp) ? ctx.turnState.nextEffectTimestamp : 1
+  ctx.turnState.nextEffectTimestamp = baseTs + 4
+  const exits = Number.isSafeInteger(card.battlefieldExits) ? card.battlefieldExits : 0
+  const sourceCard = findBattlefieldCard(ctx.seats, ctx.stackObject?.sourceCardId)?.card
+  const base = {
+    sourceCardId: ctx.stackObject?.sourceCardId,
+    sourceExits: Number.isSafeInteger(sourceCard?.battlefieldExits) ? sourceCard.battlefieldExits : 0,
+    controllerSeatId: ctx.stackObject.controllerSeatId,
+    lockedObjects: [{ cardId: card.id, exits }],
+    duration,
+  }
+  effects.push({
+    ...base,
+    id: randomUUID(),
+    layer: 'type',
+    timestamp: baseTs,
+    operation: { type: 'replaceCardTypes', cardTypes: ['Artifact'], subtypes: ['Treasure'] },
+  })
+  if (loseAllAbilities) {
+    effects.push({
+      ...base,
+      id: randomUUID(),
+      layer: 'ability',
+      timestamp: baseTs + 1,
+      operation: { type: 'removeAllAbilities' },
+    })
+  }
+  const treasureManaAbility = lowerGrantedManaInstructions(activatedAbility({
+    kind: 'activated',
+    cost: { tap: true, sacrificeSelf: true },
+    mana: {
+      colors: ['white', 'blue', 'black', 'red', 'green'],
+      amount: 1,
+    },
+  }))
+  effects.push({
+    ...base,
+    id: randomUUID(),
+    layer: 'ability',
+    timestamp: baseTs + 2,
+    operation: {
+      type: 'grantAbilities',
+      activatedAbilities: [treasureManaAbility],
+      triggeredAbilities: [],
+    },
+  })
+}
+
+export function pushContinuous(ctx, effect) {
+  const ids = Array.isArray(effect.affectedCardIds) ? effect.affectedCardIds : null
+  const base = { ...effect }
+  delete base.affectedCardIds
+  if (ids && ids.length > 0 && !base.targetCardId) {
+    for (const id of ids) {
+      const timestamp = ctx.turnState.nextEffectTimestamp ?? 1
+      ctx.turnState.nextEffectTimestamp = timestamp + 1
+      getRuntimeArray(ctx.turnState, 'continuousEffects').push({
+        ...base,
+        targetCardId: id,
+        id: randomUUID(),
+        timestamp,
+      })
+    }
+    return
+  }
+  const timestamp = ctx.turnState.nextEffectTimestamp ?? 1
+  ctx.turnState.nextEffectTimestamp = timestamp + 1
+  getRuntimeArray(ctx.turnState, 'continuousEffects').push({
+    ...base,
+    id: randomUUID(),
+    timestamp,
+  })
 }

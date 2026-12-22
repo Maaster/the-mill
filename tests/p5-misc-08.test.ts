@@ -14,7 +14,7 @@ import { activateKeywordAbility, abilityHasTargetGroups, activateLandAbility, ca
 import { addSeat } from './support/table-helpers'
 import { takePublicReveals } from '../server/engine/damage-history.mjs'
 import { addTargetGroup } from '../src/features/target-group-prompt'
-import { chooseTargetGroup } from './support/target-group-sync'
+import { chooseTargetGroup } from './support/table-helpers'
 import { clientCastOptions, clientCastTargets, findCastCard } from '../server/rules-casting/client-cast.mjs'
 import { castOfferTable as b24Table } from './support/family-table'
 import { SCENARIOS, runScenario } from './support/effect-migration-scenarios.mjs'
@@ -24,7 +24,7 @@ import { findBattlefieldCard, isCreature } from '../server/rules-characteristics
 import { declareBlocker } from '../server/combat-rules.mjs'
 import { getLandManaOptionsForGame } from '../server/rules-mana.mjs'
 import * as engine from '../server/rules-engine.mjs'
-import { authoredByNames } from './support/authored-lookup'
+import { authoredByNames } from './support/compiled'
 const family = authoredByNames(["Inspiring Refrain","Arc Blade","Reality Strobe","Cyclical Evolution","Festering March","Suspended Sentence","Charnel Serenade","Rousing Refrain"])
 const noManaCost = authoredByNames(["Crashing Footfalls","Wheel of Fate","Profane Tutor"])
 const __imp_family_3 = authoredByNames(["Overlord of the Mistmoors","Overlord of the Floodpits","Overlord of the Boilerbilges","Overlord of the Hauntwoods","Overlord of the Balemurk"])

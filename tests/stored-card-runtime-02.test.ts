@@ -15,7 +15,7 @@ import { resolvePendingKeywordChoice, resolveTopOfStack } from '../server/rules-
 import { triggerTargetView } from './support/trigger-targets'
 import { resolveInspection, resolveLandcycling } from '../server/table/library-actions.mjs'
 import { advanceCombatStep, declareAttacker, declareBlocker, passPriority } from '../server/combat-rules.mjs'
-import { answerProliferate } from './support/proliferate'
+import { answerProliferate } from './support/table-helpers'
 import { initCatalogSqlJs as initSqlJs } from './support/catalog-sql-compat'
 
 const beeSting = {

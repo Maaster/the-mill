@@ -1,33 +1,31 @@
 // Comprehensive Rules domain effect operations: tokens-creation.
 
 import { deriveCardCharacteristics, findBattlefieldCard, isCreature } from '../../../rules-characteristics.mjs'
+import { getManaPayment, spendManaPayment } from '../../../rules-mana.mjs'
 import { canAuraEnchantCreature, putPermanentCardOntoBattlefield } from '../../../rules-permanents.mjs'
-import { adjustPermanentCounterForRules, destroyPermanentForRules, exilePermanentForRules } from '../../../rules-state.mjs'
+import {
+  adjustPermanentCounterForRules,
+  destroyPermanentForRules,
+  exilePermanentForRules,
+} from '../../../rules-state.mjs'
 import { putCardIntoGraveyard } from '../../../rules-state/graveyard-moves.mjs'
-import { adjustPermanentCounter, getCounterAmount, getPermanentCounterTypes } from '../../../rules-state/rules-counters.mjs'
+import {
+  adjustPermanentCounter,
+  getCounterAmount,
+  getPermanentCounterTypes,
+} from '../../../rules-state/rules-counters.mjs'
 import { createTokensForRules } from '../../../rules-state/rules-tokens.mjs'
-import { notePublicReveals } from '../../damage-history.mjs'
-import { ALL_CARD_TYPES } from '../../domains/choices-and-players.mjs'
 import { registerCraftyCutpurseThisTurn } from '../../domains/layers-and-text.mjs'
-import { evaluateQuantity, QUANTITY } from '../../quantities.mjs'
-import { BINDING_NAME, PLAYER_REF, resolvePlayer } from '../../refs.mjs'
+import { BINDING_NAME } from '../../refs.mjs'
 import { optional, string } from '../../schema.mjs'
 import { defineOp } from '../define.mjs'
+import { apnapSeats, defineAdaptedOp, readBoundCardIds, seatTotalMana } from './op-context-helpers.mjs'
 import {
-  adaptP64fDecision,
-  CARD_TYPES,
-  defineAdaptedOp,
-  extractCardTypes,
-  getCardTypesFromLine,
-  normalizeP64fAnswer,
-  readBoundCardIds,
-} from './op-context-helpers.mjs'
-import { applyTreasureConversionEffects } from './op-continuous-helpers.mjs'
-import {
+  applyTreasureConversionEffects,
+  createCustomTokens,
   createP65eTokens,
   findCardInAnyZone,
   findExileCard,
-  lookupCardAcrossZones,
   syncCounts,
 } from './op-zone-helpers.mjs'
 
@@ -58,6 +56,19 @@ const ELDRAZI_SPAWN_TOKEN = {
 function isPermanentCard_2(card) {
   const head = String(card?.type_line ?? '').split('//', 1)[0]
   return /\b(?:Artifact|Battle|Creature|Enchantment|Land|Planeswalker)\b/i.test(head)
+}
+
+// ---------------------------------------------------------------------------
+// 12. Liege of the Hollows (#19): Each player (APNAP) may pay any amount of
+//     mana. Then each player creates that many 1/1 green Squirrel tokens.
+// ---------------------------------------------------------------------------
+const SQUIRREL_1_1_G = {
+  name: 'Squirrel',
+  typeLine: 'Token Creature — Squirrel',
+  power: 1,
+  toughness: 1,
+  colors: ['G'],
+  keywords: [],
 }
 
 // ---------------------------------------------------------------------------
@@ -646,7 +657,64 @@ export const vraskaReturnAsTreasure = defineOp({
   describe: () => 'return creature card to battlefield tapped as a Treasure artifact',
 })
 
+const p64eLiegeOfTheHollows = defineOp({
+  op: 'p64eLiegeOfTheHollows',
+  decides: true,
+  fields: {},
+  execute(ctx, _step, resume = {}) {
+    const state = resume?.state ?? {
+      order: apnapSeats(ctx).map((s) => s.id),
+      index: 0,
+      paidBySeat: {},
+    }
+    if (resume?.state) {
+      const seatId = state.order[state.index]
+      const seat = ctx.seats.find((s) => s.id === seatId && !s.isEliminated)
+      const chosen = Number.parseInt(resume.answer?.value ?? resume.answer?.selectedValues?.[0] ?? '0', 10)
+      if (seat && Number.isSafeInteger(chosen) && chosen > 0) {
+        const pay = getManaPayment(seat, { generic: chosen })
+        if (pay) {
+          spendManaPayment(seat, pay)
+          state.paidBySeat[seatId] = chosen
+        }
+      }
+      state.index += 1
+    }
+    while (state.index < state.order.length) {
+      const seatId = state.order[state.index]
+      const seat = ctx.seats.find((s) => s.id === seatId && !s.isEliminated)
+      const maxMana = seat ? Math.min(20, seatTotalMana(seat)) : 0
+      if (seat && maxMana > 0) {
+        const options = Array.from({ length: maxMana + 1 }, (_, n) => ({
+          value: String(n),
+          label: n === 0 ? 'Pay 0' : `Pay {${n}}`,
+        }))
+        return {
+          decision: {
+            type: 'chooseOption',
+            chooserSeatId: seat.id,
+            prompt: 'Liege of the Hollows: choose how much mana to pay for Squirrel tokens.',
+            options,
+          },
+          state,
+        }
+      }
+      state.index += 1
+    }
+    for (const seatId of state.order) {
+      const amt = state.paidBySeat[seatId] ?? 0
+      if (amt <= 0) continue
+      const seat = ctx.seats.find((s) => s.id === seatId && !s.isEliminated)
+      if (!seat) continue
+      createCustomTokens(ctx, seat.id, amt, SQUIRREL_1_1_G)
+    }
+    return undefined
+  },
+  describe: () => 'Liege of the Hollows each player pays any mana for Squirrels',
+})
+
 export const TOKENS_SPECIALIZED_AND_AUCTION_OPS = [
+  p64eLiegeOfTheHollows,
   p64fKodamaPutFromHand,
   p65bAnimalFriendSquirrel,
   p65cBendOrBreak,

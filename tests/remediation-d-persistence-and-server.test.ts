@@ -14,7 +14,7 @@ import {
 } from '../server/table/card-movement.mjs'
 import { drawCard, resolveInspection } from '../server/table/library-actions.mjs'
 import { loadTableState, loadTurnState, saveTableState } from '../server/table/table-store.mjs'
-import { fetchMoxfieldDeck } from '../server/decks/moxfield-deck.mjs'
+import { fetchMoxfieldDeck } from '../server/decks/external-deck-importers.mjs'
 import { recordDamageEvent } from '../server/engine/damage-history.mjs'
 import { resetRandomIntForTests, setRandomIntForTests } from '../server/engine/random.mjs'
 import { advanceTurnWithCombat } from '../server/combat-rules.mjs'
@@ -536,7 +536,7 @@ describe('Remediation D — Server Gameplay, Persistence, Reset, Zone-Exit & Bou
       expect((seat.battlefieldCards[0] as Record<string, unknown>).attachedToCardId).toBeUndefined()
     })
 
-    it('preserves existing ids or assigns fallback UUIDs in drawCard/resolveInspection and fresh UUIDs in mill-card', async () => {
+    it('preserves existing ids or assigns fallback UUIDs in drawCard, resolveInspection, and mill-card', async () => {
       const seat = createDefaultSeat(1)
       seat.mainDeck = [{ id: '', name: 'Forest', type_line: 'Basic Land — Forest' }]
       expect(drawCard(seat, 'top').ok).toBe(true)
@@ -548,7 +548,7 @@ describe('Remediation D — Server Gameplay, Persistence, Reset, Zone-Exit & Bou
       expect(resolveInspection(seat, ['graveyard'], [0]).ok).toBe(true)
       expect(seat.graveyardCards[0].id).toBeTruthy()
 
-      // Manual sandbox mill-card
+      // Manual sandbox mill-card preserves existing card.id and assigns fallback UUID when missing
       const dir = makeTempDir()
       const server = await createTableServer({
         port: 0,
@@ -563,10 +563,17 @@ describe('Remediation D — Server Gameplay, Persistence, Reset, Zone-Exit & Bou
       const port = await server.listen(0, '127.0.0.1')
       const client = await connectTestClient(`http://127.0.0.1:${port}`)
       expect((await client.emitAck('claim-seat', { seatId: 1, playerName: 'Miller' })).ok).toBe(true)
-      server.seats[0].mainDeck = [{ id: 'mill-orig-id', name: 'Swamp', type_line: 'Basic Land — Swamp' }]
+      server.seats[0].mainDeck = [
+        { id: '', name: 'Plains', type_line: 'Basic Land — Plains' },
+        { id: 'mill-orig-id', name: 'Swamp', type_line: 'Basic Land — Swamp' },
+      ]
       expect((await client.emitAck('mill-card')).ok).toBe(true)
-      expect(server.seats[0].graveyardCards[0].id).toBeTruthy()
-      expect(server.seats[0].graveyardCards[0].id).not.toBe('mill-orig-id')
+      expect(server.seats[0].graveyardCards[0].id).toBe('mill-orig-id')
+      expect(server.seats[0].deckCount).toBe(1)
+
+      expect((await client.emitAck('mill-card')).ok).toBe(true)
+      expect(server.seats[0].graveyardCards[1].id).toBeTruthy()
+      expect(server.seats[0].deckCount).toBe(0)
     })
   })
 

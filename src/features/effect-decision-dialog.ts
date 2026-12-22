@@ -8,6 +8,7 @@ import type {
   SeatSnapshot,
   ServerResponse,
 } from '../models.ts'
+import { sanitizeCardImageUrl } from '../domain/card-lookup.ts'
 import {
   createChoiceButton,
   PENDING_KEYWORD_CHOICE_RENDERERS,
@@ -154,7 +155,7 @@ export function createEffectDecisionDialog(deps: EffectDecisionDialogDeps) {
         if (hasImages && imageUrl) {
           button.className = 'decision-card-choice landcycling-card-choice'
           const image = document.createElement('img')
-          image.src = imageUrl
+          image.src = sanitizeCardImageUrl(imageUrl)
           image.alt = ''
           image.loading = 'lazy'
           const caption = document.createElement('span')
@@ -215,7 +216,7 @@ export function createEffectDecisionDialog(deps: EffectDecisionDialogDeps) {
   function showDiscoverCard(card: { imageUrl: string; name: string; type_line: string }): void {
     discoverForm.hidden = true
     discoverResult.hidden = false
-    discoverCardImage.src = card.imageUrl
+    discoverCardImage.src = sanitizeCardImageUrl(card.imageUrl)
     discoverCardImage.alt = card.name
     discoverCardName.textContent = card.name
     discoverCardType.textContent = card.type_line

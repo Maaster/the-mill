@@ -11,7 +11,7 @@ import type {
   TurnState,
 } from '../src/models.ts'
 import { createLandController } from '../src/features/land-controller.ts'
-import { createHandAndZonesRenderer } from '../src/ui/hand-and-zones-renderer.ts'
+import { createSeatZonesRenderer } from '../src/ui/seat-zones-renderer.ts'
 import { createCardContextMenuController, type CardContextMenuDeps } from '../src/features/card-context-menu.ts'
 import { createSpellCastController } from '../src/features/spell-cast-controller.ts'
 import { createEffectDecisionDialog } from '../src/features/effect-decision-dialog.ts'
@@ -275,7 +275,7 @@ describe('Item 2: Partner Commanders & Companion rendering and casting in rules 
     })
 
     const openRulesCastDialog = vi.fn()
-    const renderer = createHandAndZonesRenderer({
+    const renderer = createSeatZonesRenderer({
       store: {
         getSeats: () => [seat],
         getTurnState: () => makeTurnState({ rulesEnabled: true }),
@@ -285,24 +285,13 @@ describe('Item 2: Partner Commanders & Companion rendering and casting in rules 
       socket: makeMockSocket() as never,
       cardPreview: { attach: vi.fn(), clearWithin: vi.fn(), refresh: vi.fn() } as never,
       promptDialog: makePromptDialog(),
-      opponentHandFan: document.createElement('div'),
-      playerSwitcher: document.createElement('div'),
-      toggleHandTrayButton: document.createElement('button'),
-      playerHandTray: document.createElement('div'),
-      playerHandCount: document.createElement('span'),
-      playerHandCards: document.createElement('div'),
       resetBoardButton: document.createElement('button'),
-      toolsDrawer: document.createElement('div'),
-      setToolsDrawerOpen: vi.fn(),
       setCardDragImage: vi.fn(),
       openCardContextMenu: vi.fn(),
       openRulesCastDialog,
       playLand: vi.fn(),
       activateKeywordAbility: vi.fn(),
       drawSupplementalCard: vi.fn(),
-      claimOrLeaveSeat: vi.fn(),
-      openAiSeatDialog: vi.fn().mockResolvedValue(undefined),
-      removeAiSeat: vi.fn(),
       adjustSeatLife: vi.fn(),
       showTableNotice: vi.fn(),
     })

@@ -15,7 +15,6 @@ import {
   getRuntimeArray,
   sacrificePermanentForRules,
 } from '../../../rules-state.mjs'
-import { noteLastingControl } from '../../../rules-state/control-effects.mjs'
 import { destroyCreatureForRules } from '../../../rules-state/rules-destruction.mjs'
 import { createTokensForRules } from '../../../rules-state/rules-tokens.mjs'
 import { isLegalTarget } from '../../../rules-targeting.mjs'
@@ -27,7 +26,6 @@ import { OBJECT_SET, PLAYER_REF, resolveObjects, resolvePlayer } from '../../ref
 import { optional, string } from '../../schema.mjs'
 import { defineOp } from '../define.mjs'
 import {
-  adaptP64fDecision,
   canPermanentBeSacrificed,
   CARD_TYPES,
   cardManaValue,
@@ -35,19 +33,16 @@ import {
   defineAdaptedOp,
   getEffectiveCardPower,
   isLandTypeLine,
-  normalizeP64fAnswer,
   pickCardId,
   seatsInTurnOrder,
   slotStackId,
-  slotVal,
 } from './op-context-helpers.mjs'
-import { pushContinuous } from './op-continuous-helpers.mjs'
 import {
   discardOne,
-  lookupCardAcrossZones,
-  movePermanentControl,
+  pushContinuous,
   putCardInHand,
   putCardsOnLibraryBottomRandom,
+  transferLastingControl,
 } from './op-zone-helpers.mjs'
 import { randomUUID } from 'node:crypto'
 
@@ -706,9 +701,7 @@ const p65dInniazRotate = defineOp({
     }).filter(Boolean)
     for (const { card, fromSeat, toSeat } of resolvedTransfers) {
       if (fromSeat.id === toSeat.id) continue
-      noteLastingControl(card, fromSeat.id, toSeat.id)
-      movePermanentControl(fromSeat, toSeat, card)
-      ctx.events.push({ type: 'control-changed', cardId: card.id, fromSeatId: fromSeat.id, toSeatId: toSeat.id })
+      transferLastingControl(ctx, card, fromSeat, toSeat)
     }
     return undefined
   },

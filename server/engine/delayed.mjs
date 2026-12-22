@@ -9,6 +9,7 @@
 // starting with the stored bindings.
 
 import { delayedTriggerModes, reflexiveTriggerModes } from './modal-and-spell-targets.mjs'
+import { withDiscardLookupTurnState } from './domains/zone-and-target-rules.mjs'
 import { randomUUID } from 'node:crypto'
 import { OBJECT_FILTER } from './filters.mjs'
 import { deriveCardCharacteristics, findBattlefieldCard } from '../rules-characteristics.mjs'
@@ -425,7 +426,7 @@ export function collectDelayedTriggers(turnState, events, orderIndex, resolveEve
     }
     return repeating
   })
-  return fired.map(({ trigger, event }) => ({
+  return withDiscardLookupTurnState(turnState, () => fired.map(({ trigger, event }) => ({
     kind: 'triggeredAbility',
     controllerSeatId: trigger.controllerSeatId,
     sourceCardId: trigger.sourceCardId ?? null,
@@ -459,7 +460,7 @@ export function collectDelayedTriggers(turnState, events, orderIndex, resolveEve
       ...(trigger.targetKind === 'stackObject' ? { targetStackObjectId: 'targetStackObject' } : {}),
       ...(['anyDamageTarget', 'player'].includes(trigger.targetKind) ? { targetSeatId: 'targetSeat' } : {}) }],
     apnapIndex: orderIndex.get(trigger.controllerSeatId),
-  }))
+  })))
 }
 
 // RV43 (701.21a): "sacrifice it at the beginning of the next end step" is for the ability's controller: an object somebody else

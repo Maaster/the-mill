@@ -1,16 +1,64 @@
 // Comprehensive Rules domain effect operations: choices-votes-naming.
 
-import { getCardSpell } from '../../../card-rules.mjs'
-import { deriveCardCharacteristics, findBattlefieldCard } from '../../../rules-characteristics.mjs'
+import { getCardSpell, getCardSpellDefinition } from '../../../card-rules.mjs'
+import { deriveCardCharacteristics, findBattlefieldCard, isCreature } from '../../../rules-characteristics.mjs'
 import { getManaPayment, tapBasicLandForMana } from '../../../rules-mana.mjs'
-import { putPermanentCardOntoBattlefield } from '../../../rules-permanents.mjs'
+import { createCardCopyTokenForRules, putPermanentCardOntoBattlefield } from '../../../rules-permanents.mjs'
+import { sacrificePermanentForRules } from '../../../rules-state.mjs'
 import { addPlayerEffect } from '../../../rules-state/player-effects.mjs'
-import { flipCoinForPlayer } from '../../../rules-state/random-events.mjs'
+import { flipCoinForPlayer } from '../dice.mjs'
+import { discardFromHandForRules } from '../../../rules-state/rules-discard.mjs'
 import { recordGuessOrPileAction } from '../../domains/zone-and-target-rules.mjs'
 import { cardTypeLineInZone } from '../../object-characteristics.mjs'
+import { randomInt } from '../../random.mjs'
 import { BINDING_NAME, PLAYER_REF, resolvePlayer } from '../../refs.mjs'
+import { runResumableDamageBatch } from '../../resumable-events.mjs'
+import { string } from '../../schema.mjs'
 import { defineOp } from '../define.mjs'
-import { readBoundString } from './op-context-helpers.mjs'
+import {
+  cardManaValue,
+  defineAdaptedOp,
+  getSourceLki,
+  liveSeatsInTurnOrder,
+  readBoundString,
+} from './op-context-helpers.mjs'
+
+function returnBattlefieldCardToOwnerHand(ctx, seat, card) {
+  if (!seat || !card) return false
+  const idx = (seat.battlefieldCards ?? []).findIndex((c) => c.id === card.id)
+  if (idx === -1) return false
+  seat.battlefieldCards.splice(idx, 1)
+  seat.battlefieldCount = seat.battlefieldCards.length
+  if (Array.isArray(ctx.turnState.attackers)) {
+    ctx.turnState.attackers = ctx.turnState.attackers.filter((a) => a.cardId !== card.id)
+  }
+  if (Array.isArray(ctx.turnState.blockers)) {
+    ctx.turnState.blockers = ctx.turnState.blockers.filter((b) => b.cardId !== card.id && b.attackerId !== card.id)
+  }
+  const ownerSeatId = Number.isSafeInteger(card.ownerSeatId) ? card.ownerSeatId : seat.id
+  const owner = ctx.seats.find((s) => s.id === ownerSeatId) ?? seat
+  if (card.isToken !== true) {
+    const moved = { ...card }
+    delete moved.rotation
+    delete moved.x
+    delete moved.y
+    delete moved.damageMarked
+    delete moved.deathtouchDamageMarked
+    delete moved.summoningSick
+    owner.handCards ??= []
+    owner.handCards.push(moved)
+    owner.handCount = owner.handCards.length
+  }
+  ctx.events.push({
+    type: 'permanent-returned',
+    cardId: card.id,
+    seatId: owner.id,
+    previousSeatId: seat.id,
+    cardName: card.name,
+    destination: 'hand',
+  })
+  return true
+}
 
 // #54 The Celestial Toymaker: look at top 3, exile any number face-down and rest face-up,
 // defending player chooses one pile, put that pile into your hand.
@@ -146,8 +194,9 @@ export const wordOfCommandResolve = defineOp({
       }
       // Otherwise, spell: try tapping victim's lands for mana as needed to pay its mana cost
       const def = getCardSpell(card)
-      const manaCost = def?.cost?.mana ?? { generic: 0 }
-      if (def?.cost?.noMana === true) return undefined // Uncastable without alt cost
+      const spellDef = getCardSpellDefinition(card) ?? card.rulesSpell ?? null
+      const manaCost = def?.cost?.mana ?? spellDef?.manaCost ?? { generic: 0 }
+      if (def?.cost?.noMana === true || spellDef?.noManaCost === true) return undefined // Uncastable without alt cost
       let payment = getManaPayment(victimSeat, manaCost, undefined, false, false, ctx.seats)
       if (!payment) {
         // Activate mana abilities of victim's untapped lands to generate mana for playing the card
@@ -183,7 +232,7 @@ export const wordOfCommandResolve = defineOp({
             zone: 'hand',
             castAsSeatId: victimSeat.id,
             resolutionControllerSeatId: controllerSeat.id,
-            spellCard: { ...structuredClone(card), ...(def ? { rulesSpell: def } : {}) },
+            spellCard: { ...structuredClone(card), ...(spellDef ? { rulesSpell: spellDef } : {}) },
           }],
         },
         state: { stage: 'offeredCast' },
@@ -249,7 +298,310 @@ export const yusriFlipCoins = defineOp({
   describe: () => 'flip chosen number of coins for Yusri',
 })
 
+// ---------------------------------------------------------------------------
+// 8. Kindle the Carnage (#37): discard a card at random, deal MV damage to each creature, may repeat
+// ---------------------------------------------------------------------------
+const p65bKindleTheCarnage = defineOp({
+  op: 'p65bKindleTheCarnage',
+  decides: true,
+  fields: {},
+  execute(ctx, _step, resume = {}) {
+    const seat = ctx.seats.find((s) => s.id === ctx.stackObject.controllerSeatId && !s.isEliminated)
+    if (!seat) return undefined
+
+    if (resume.state?.__replDamage) {
+      const res = runResumableDamageBatch(ctx, [], resume)
+      if (res.decision) return res
+      if ((seat.handCards ?? []).length === 0) return undefined
+      return {
+        decision: {
+          type: 'chooseOption',
+          chooserSeatId: seat.id,
+          prompt: 'Repeat Kindle the Carnage (discard another card at random)?',
+          options: [
+            { value: 'yes', label: 'Repeat (discard a card at random)' },
+            { value: 'no', label: 'Stop' },
+          ],
+        },
+        state: { repeatPrompt: true },
+      }
+    }
+
+    if (resume.state) {
+      if (resume.answer?.value !== 'yes') return undefined
+    }
+
+    const hand = seat.handCards ?? []
+    if (hand.length === 0) return undefined
+    const pickIdx = randomInt(hand.length)
+    const chosen = hand[pickIdx]
+    const mv = cardManaValue(chosen)
+    discardFromHandForRules(ctx.seats, ctx.turnState, ctx.stackObject, seat, chosen.id, false, {}, ctx.events)
+    if (mv > 0) {
+      const targets = []
+      for (const s of ctx.seats ?? []) {
+        if (s.isEliminated) continue
+        for (const perm of s.battlefieldCards ?? []) {
+          const ch = deriveCardCharacteristics(perm, ctx.turnState.continuousEffects ?? [], ctx.seats, ctx.turnState)
+          if (isCreature(perm, ch)) targets.push(perm.id)
+        }
+      }
+      if (targets.length > 0) {
+        const res = runResumableDamageBatch(ctx, targets.map((id) => ({ targetCardId: id, amount: mv })), {})
+        if (res.decision) return res
+      }
+    }
+    if ((seat.handCards ?? []).length === 0) return undefined
+    return {
+      decision: {
+        type: 'chooseOption',
+        chooserSeatId: seat.id,
+        prompt: 'Repeat Kindle the Carnage (discard another card at random)?',
+        options: [
+          { value: 'yes', label: 'Repeat (discard a card at random)' },
+          { value: 'no', label: 'Stop' },
+        ],
+      },
+      state: { repeatPrompt: true },
+    }
+  },
+  describe: () => 'discard a card at random, deal its mana value to each creature, optionally repeat',
+})
+
+// ---------------------------------------------------------------------------
+// 18. The Toymaker's Trap (#79): secret unchosen 1..5, opponent guesses
+// ---------------------------------------------------------------------------
+const p64fToymakersTrapUpkeep = defineAdaptedOp({
+  op: 'p64fToymakersTrapUpkeep',
+  decides: true,
+  fields: {},
+  execute(ctx, _step, resume = {}) {
+    const controller = ctx.seats.find((s) => s.id === ctx.stackObject.controllerSeatId && !s.isEliminated)
+    if (!controller) return undefined
+    const source = findBattlefieldCard(ctx.seats, ctx.stackObject.sourceCardId)?.card
+    const lki = getSourceLki(ctx)
+    const exits = source?.battlefieldExits ?? lki?.card?.battlefieldExits ?? 0
+    const prevRecord = source?.toymakerUsedNumbers?.exits === exits ? source.toymakerUsedNumbers.values : []
+    const remaining = [1, 2, 3, 4, 5].filter((n) => !prevRecord.includes(n))
+    if (remaining.length === 0) return undefined
+
+    const opps = liveSeatsInTurnOrder(ctx.seats, ctx.turnState, controller.id).filter((s) => s.id !== controller.id)
+    const state = resume.state ? { ...resume.state } : { phase: 'pickNum', chosenNum: null, oppId: null }
+
+    if (state.phase === 'pickNum') {
+      if (resume.stage !== 'numPicked') {
+        return {
+          suspend: {
+            stage: 'numPicked',
+            state,
+            decision: {
+              kind: 'chooseOption',
+              chooserSeatId: controller.id,
+              prompt: "The Toymaker's Trap: secretly choose a number between 1 and 5 that hasn't been chosen.",
+              options: remaining.map((n) => ({ value: String(n), label: String(n) })),
+            },
+          },
+        }
+      }
+      const picked = Number(resume.answer?.value)
+      state.chosenNum = remaining.includes(picked) ? picked : remaining[0]
+      if (source) {
+        source.toymakerUsedNumbers = { exits, values: [...prevRecord, state.chosenNum] }
+      }
+      if (opps.length === 0) return undefined
+      if (opps.length === 1) {
+        state.oppId = opps[0].id
+        state.phase = 'guess'
+      } else {
+        state.phase = 'pickOpp'
+      }
+    }
+
+    if (state.phase === 'pickOpp') {
+      if (resume.stage !== 'oppPicked') {
+        return {
+          suspend: {
+            stage: 'oppPicked',
+            state,
+            decision: {
+              kind: 'choosePlayer',
+              chooserSeatId: controller.id,
+              prompt: "The Toymaker's Trap: choose an opponent to guess your number.",
+              seatIds: opps.map((s) => s.id),
+            },
+          },
+        }
+      }
+      state.oppId = Number.isSafeInteger(resume.answer?.seatId) ? resume.answer.seatId : opps[0].id
+      state.phase = 'guess'
+    }
+
+    if (state.phase === 'guess') {
+      if (resume.stage !== 'guessed') {
+        return {
+          suspend: {
+            stage: 'guessed',
+            state,
+            decision: {
+              kind: 'chooseOption',
+              chooserSeatId: state.oppId,
+              prompt: "The Toymaker's Trap: guess which number (1–5) was secretly chosen.",
+              options: [1, 2, 3, 4, 5].map((n) => ({ value: String(n), label: String(n) })),
+            },
+          },
+        }
+      }
+      const guess = Number(resume.answer?.value)
+      const validGuess = Number.isSafeInteger(guess) && guess >= 1 && guess <= 5 ? guess : 1
+      ctx.events.push({
+        type: 'secret-choice-revealed',
+        seatId: controller.id,
+        cardId: ctx.stackObject.sourceCardId,
+        kind: 'number',
+        value: state.chosenNum,
+        guess: validGuess,
+      })
+      if (validGuess === state.chosenNum) {
+        if (source) {
+          const sacrificed = sacrificePermanentForRules(ctx.seats, ctx.turnState, source.id)
+          if (sacrificed?.event) ctx.events.push(sacrificed.event)
+        }
+      } else {
+        return {
+          branch: [
+            { op: 'loseLife', players: { seat: state.oppId }, amount: validGuess, failSilently: true },
+            { op: 'draw', players: { seat: controller.id }, amount: 1 },
+          ],
+        }
+      }
+    }
+    return undefined
+  },
+  describe: () => "The Toymaker's Trap secret unchosen number and opponent guess",
+})
+
+// ---------------------------------------------------------------------------
+// 12. Zndrsplt's Judgment (#28): choose friend/foe per player, copy / bounce
+// ---------------------------------------------------------------------------
+const p64fZndrspltsJudgment = defineAdaptedOp({
+  op: 'p64fZndrspltsJudgment',
+  decides: true,
+  fields: {},
+  execute(ctx, _step, resume = {}) {
+    const controller = ctx.seats.find((s) => s.id === ctx.stackObject.controllerSeatId && !s.isEliminated)
+    if (!controller) return undefined
+    const ordered = liveSeatsInTurnOrder(ctx.seats, ctx.turnState, controller.id)
+    const state = resume.state
+      ? { ...resume.state, friends: [...resume.state.friends], foes: [...resume.state.foes] }
+      : { phase: 'classify', idx: 0, seatIds: ordered.map((s) => s.id), friends: [], foes: [] }
+
+    if (resume.stage === 'classified') {
+      const sid = state.seatIds[state.idx]
+      if (resume.answer?.value === 'foe') state.foes.push(sid)
+      else state.friends.push(sid)
+      state.idx += 1
+    } else if (resume.stage === 'friendCopied') {
+      const sid = state.friends[state.idx]
+      const seat = ctx.seats.find((s) => s.id === sid && !s.isEliminated)
+      const pickedId = Array.isArray(resume.answer?.cardIds) ? resume.answer.cardIds[0] : null
+      const found = seat && pickedId ? findBattlefieldCard(ctx.seats, pickedId) : null
+      if (found && found.seat.id === seat.id) {
+        createCardCopyTokenForRules(ctx.seats, ctx.turnState, seat, found.card, {}, ctx.events)
+      }
+      state.idx += 1
+    } else if (resume.stage === 'foeBounced') {
+      const sid = state.foes[state.idx]
+      const seat = ctx.seats.find((s) => s.id === sid && !s.isEliminated)
+      const pickedId = Array.isArray(resume.answer?.cardIds) ? resume.answer.cardIds[0] : null
+      const found = seat && pickedId ? findBattlefieldCard(ctx.seats, pickedId) : null
+      if (found && found.seat.id === seat.id) {
+        returnBattlefieldCardToOwnerHand(ctx, seat, found.card)
+      }
+      state.idx += 1
+    }
+
+    if (state.phase === 'classify') {
+      if (state.idx < state.seatIds.length) {
+        const sid = state.seatIds[state.idx]
+        const targetSeat = ctx.seats.find((s) => s.id === sid)
+        return {
+          suspend: {
+            stage: 'classified',
+            state,
+            decision: {
+              kind: 'chooseOption',
+              chooserSeatId: controller.id,
+              prompt: `Zndrsplt's Judgment: choose friend or foe for ${targetSeat?.playerName ?? `Player ${sid}`}.`,
+              options: [
+                { value: 'friend', label: 'Friend (create a token copy of a creature they control)' },
+                { value: 'foe', label: 'Foe (return a creature they control to hand)' },
+              ],
+            },
+          },
+        }
+      }
+      state.phase = 'friends'
+      state.idx = 0
+    }
+
+    if (state.phase === 'friends') {
+      while (state.idx < state.friends.length) {
+        const sid = state.friends[state.idx]
+        const seat = ctx.seats.find((s) => s.id === sid && !s.isEliminated)
+        const creatures = (seat?.battlefieldCards ?? []).filter((c) =>
+          isCreature(c, deriveCardCharacteristics(c, ctx.turnState.continuousEffects ?? [], ctx.seats, ctx.turnState)))
+        if (creatures.length === 0) { state.idx += 1; continue }
+        return {
+          suspend: {
+            stage: 'friendCopied',
+            state,
+            decision: {
+              kind: 'chooseObjects',
+              chooserSeatId: seat.id,
+              prompt: "Zndrsplt's Judgment (Friend): choose a creature you control to copy.",
+              min: 1,
+              max: 1,
+              cardIds: creatures.map((c) => c.id),
+            },
+          },
+        }
+      }
+      state.phase = 'foes'
+      state.idx = 0
+    }
+
+    if (state.phase === 'foes') {
+      while (state.idx < state.foes.length) {
+        const sid = state.foes[state.idx]
+        const seat = ctx.seats.find((s) => s.id === sid && !s.isEliminated)
+        const creatures = (seat?.battlefieldCards ?? []).filter((c) =>
+          isCreature(c, deriveCardCharacteristics(c, ctx.turnState.continuousEffects ?? [], ctx.seats, ctx.turnState)))
+        if (creatures.length === 0) { state.idx += 1; continue }
+        return {
+          suspend: {
+            stage: 'foeBounced',
+            state,
+            decision: {
+              kind: 'chooseObjects',
+              chooserSeatId: seat.id,
+              prompt: "Zndrsplt's Judgment (Foe): choose a creature you control to return to its owner's hand.",
+              min: 1,
+              max: 1,
+              cardIds: creatures.map((c) => c.id),
+            },
+          },
+        }
+      }
+    }
+    return undefined
+  },
+  describe: () => "Zndrsplt's Judgment friend-or-foe choices and effects",
+})
+
 export const CHOICES_PILES_AND_FLIPS_OPS = [
+  p64fToymakersTrapUpkeep,
+  p64fZndrspltsJudgment,
+  p65bKindleTheCarnage,
   toymakerExilePiles,
   wordOfCommandResolve,
   yusriFlipCoins,

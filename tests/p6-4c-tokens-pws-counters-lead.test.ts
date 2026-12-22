@@ -1312,12 +1312,15 @@ describe('P6.4C Group E (#66-#80): Exile, Power-up, Proliferate, Sagas & Trigger
     stature.enteredTurnNumber = 0
     const bear = g.put(2, 'Grizzly Bears', 'bear')
     bear.enteredTurnNumber = 0
+    refreshBattlefieldRuleEffects(g.seats, g.state)
     g.state.step = 'declareAttackers'
     g.state.activeSeatId = 1
-    declareAttacker(g.seats, g.state, 1, 'stature', 2)
+    expect(declareAttacker(g.seats, g.state, 1, 'stature', 2).ok).toBe(true)
     g.state.step = 'declareBlockers'
     g.state.prioritySeatId = 2
-    expect(declareBlocker(g.seats, g.state, 2, 'bear', 'stature').ok).toBe(false)
+    const blockedSmall: any = declareBlocker(g.seats, g.state, 2, 'bear', 'stature')
+    expect(blockedSmall.ok).toBe(false)
+    expect(blockedSmall.error).toMatch(/can't be blocked while its power is 1 or less/i)
 
     // Power-up X=3 adds 3 +1/+1 counters -> now blockable!
     g.state.step = 'precombatMain'

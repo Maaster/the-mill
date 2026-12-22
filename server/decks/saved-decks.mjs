@@ -23,13 +23,24 @@ function writeSavedDecks(filePath, savedDecks, nextDecks, persist = true) {
   savedDecks.splice(0, savedDecks.length, ...nextDecks)
 }
 
+const MAX_SAVED_DECKS = 500
+const MAX_ASSIGNED_PLAYER_NAMES = 50
+
 export function saveSavedDeck(filePath, savedDecks, deck, options = {}) {
   const existingDeck = savedDecks.find((savedDeck) => savedDeck.id === deck.id)
   const nextDeck = { ...deck }
   if (!Array.isArray(nextDeck.assignedPlayerNames) && Array.isArray(existingDeck?.assignedPlayerNames)) {
     nextDeck.assignedPlayerNames = existingDeck.assignedPlayerNames
   }
-  const nextDecks = [...savedDecks.filter((savedDeck) => savedDeck.id !== deck.id), nextDeck]
+  if (Array.isArray(nextDeck.assignedPlayerNames)) {
+    nextDeck.assignedPlayerNames = nextDeck.assignedPlayerNames.slice(0, MAX_ASSIGNED_PLAYER_NAMES)
+  }
+  let nextDecks = [...savedDecks.filter((savedDeck) => savedDeck.id !== deck.id), nextDeck]
+  if (nextDecks.length > MAX_SAVED_DECKS) {
+    nextDecks = [...nextDecks]
+      .sort((a, b) => String(a.updatedAt ?? '').localeCompare(String(b.updatedAt ?? '')))
+      .slice(-MAX_SAVED_DECKS)
+  }
   writeSavedDecks(filePath, savedDecks, nextDecks, options.persist !== false)
   return nextDeck
 }

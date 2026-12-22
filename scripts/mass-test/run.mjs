@@ -12,7 +12,13 @@ import { Worker } from 'node:worker_threads'
 
 const workerPath = fileURLToPath(new URL('./worker.mjs', import.meta.url))
 
-function parseArgs(argv) {
+export function parseIntOption(raw, fallback) {
+  if (raw === undefined || raw === null || String(raw).trim() === '') return fallback
+  const n = Number(raw)
+  return Number.isFinite(n) ? Math.trunc(n) : fallback
+}
+
+export function parseArgs(argv) {
   const detectedCpus = Math.max(1, cpus().length)
   // Leave 1 vCPU free on 4+ core machines so the coordinator's watchdog & progress timer are never starved!
   const defaultWorkers = detectedCpus >= 4 ? detectedCpus - 1 : detectedCpus
@@ -39,7 +45,7 @@ function parseArgs(argv) {
     const next = () => argv[++i]
     if (arg === '--workers' || arg === '-w') {
       const v = next()
-      opts.workers = v === 'auto' ? defaultWorkers : Math.max(1, Number(v) || defaultWorkers)
+      opts.workers = v === 'auto' ? defaultWorkers : Math.max(1, parseIntOption(v, defaultWorkers))
     } else if (arg === '--tiers' || arg === '-t') {
       opts.tiers = String(next() ?? 'A,B,C,D,E')
         .split(',')
@@ -54,23 +60,21 @@ function parseArgs(argv) {
         .map((s) => s.trim().toLowerCase())
         .filter(Boolean)
     } else if (arg === '--fuzz-seeds') {
-      opts.fuzzSeeds = Math.max(0, Number(next()) ?? 2500)
+      opts.fuzzSeeds = Math.max(0, parseIntOption(next(), 2500))
     } else if (arg === '--fuzz-actions') {
-      opts.fuzzActions = Math.max(10, Number(next()) || 50)
+      opts.fuzzActions = Math.max(10, parseIntOption(next(), 50))
     } else if (arg === '--seed-offset') {
-      opts.seedOffset = Math.max(1, Number(next()) || 1251)
+      opts.seedOffset = Math.max(1, parseIntOption(next(), 13751))
     } else if (arg === '--ai-games') {
-      const n = Number(next())
-      opts.aiGames = Number.isFinite(n) && n >= 0 ? Math.floor(n) : 70
+      opts.aiGames = Math.max(0, parseIntOption(next(), 80))
     } else if (arg === '--ai-max-turns') {
-      opts.aiMaxTurns = Math.max(3, Number(next()) || 14)
+      opts.aiMaxTurns = Math.max(3, parseIntOption(next(), 14))
     } else if (arg === '--ai-max-actions') {
-      opts.aiMaxActions = Math.max(40, Number(next()) || 450)
+      opts.aiMaxActions = Math.max(40, parseIntOption(next(), 450))
     } else if (arg === '--persistence-cases') {
-      const n = Number(next())
-      opts.persistenceCases = Number.isFinite(n) && n >= 0 ? Math.floor(n) : 150
+      opts.persistenceCases = Math.max(0, parseIntOption(next(), 1200))
     } else if (arg === '--task-timeout-ms') {
-      opts.taskTimeoutMs = Math.max(3_000, Number(next()) || 90_000)
+      opts.taskTimeoutMs = Math.max(3_000, parseIntOption(next(), 90_000))
     } else if (arg === '--reset-ledger') {
       opts.resetLedger = true
     } else if (arg === '--out' || arg === '-o') {
@@ -559,7 +563,10 @@ async function main() {
   process.exit(failed > 0 ? 1 : 0)
 }
 
-main().catch((err) => {
-  console.error('[mass-test] Fatal error:', err)
-  process.exit(1)
-})
+const isMainModule = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+if (isMainModule) {
+  main().catch((err) => {
+    console.error('[mass-test] Fatal error:', err)
+    process.exit(1)
+  })
+}

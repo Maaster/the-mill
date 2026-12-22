@@ -24,7 +24,7 @@ const CATALOG_BARE_KEYWORDS = new Set([
   'daybound', 'nightbound', 'disturb', 'cleave', 'bargain', 'celebration',
   'start your engines!', 'offspring', 'harmonize', 'behold', 'void',
   'mayhem', 'sneak', 'warp', 'rebound', 'retrace', 'jump-start', 'conspire', 'cipher',
-  'epic', 'fuse', 'aftermath', 'partner—character select',
+  'epic', 'demonstrate', 'fuse', 'aftermath', 'partner—character select',
 ])
 
 // Numeric keywords read directly from catalog `keywordValues` (e.g. "Toxic 2", "Modular 1").
@@ -57,13 +57,6 @@ const AFFINITY_MAP = Object.freeze({
   planeswalkers: 'planeswalkers',
   outlaws: 'outlaws',
 })
-
-const HEXPROOF_FROM_QUALITIES = new Set([
-  'white', 'blue', 'black', 'red', 'green', 'monocolored', 'multicolored',
-  'instants', 'sorceries', 'artifacts', 'enchantments', 'creatures', 'planeswalkers',
-  'black and from green', 'white and from blue', 'blue and from black',
-  'red and from green', 'white and from black',
-])
 
 function isPlainProtectionClause(clause) {
   const m = /^protection from (.+)$/i.exec(clause.trim())

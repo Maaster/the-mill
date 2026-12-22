@@ -484,7 +484,7 @@ const p65cScheduleBattleFrostAndFire = defineOp({
       bindings: {},
       program: [
         { op: 'draw', players: 'you', amount: 2 },
-        { op: 'discard', player: 'you', amount: 1 },
+        { op: 'discard', player: 'you', count: 1 },
       ],
       createdTurnNumber: ctx.turnState.turnNumber ?? 1,
     })

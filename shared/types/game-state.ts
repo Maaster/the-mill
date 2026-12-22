@@ -522,7 +522,7 @@ export type TurnState = CombatState & {
   additionalLandPlaysThisTurn?: number
   optionalUntapCardIds?: string[]
   untapRestrictions?: Array<{
-    type?: 'permanent' | 'artifact' | 'creature' | 'land'
+    type?: 'permanent' | 'artifact' | 'creature' | 'land' | 'nonbasicLand'
     maximum?: number
     chosenType?: boolean
     powerAtMost?: number

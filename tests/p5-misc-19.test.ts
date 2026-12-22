@@ -12,7 +12,7 @@ import { castSpell as __imp_0_castSpell, createRulesRuntimeState, playBasicLand 
 import { tapBasicLandForMana } from '../server/rules-mana.mjs'
 import { resolveInspection } from '../server/table/library-actions.mjs'
 import { getTriggeredManaColorChoices, withTriggeredManaChoice } from '../server/rules-mana/triggered-mana.mjs'
-import { authoredByNames } from './support/authored-lookup'
+import { authoredByNames } from './support/compiled'
 import { ready } from './support/combat-table'
 import { familyTable } from './support/family-table'
 import { loadCommanderCardMap } from './support/game-fixtures'

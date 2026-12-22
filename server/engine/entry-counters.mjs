@@ -7,7 +7,7 @@ import { counterAddedEvent, applySourceCopyEntryCounters, applyTurnEntryCounterG
 import { replacedCounterAmount } from '../rules-state/counter-replacements.mjs'
 import { deriveCardCharacteristics, evaluateSourceQuantity, findBattlefieldCard, hasLostAllAbilities } from '../rules-characteristics.mjs'
 import { adjustPermanentCounter } from '../rules-state/rules-counters.mjs'
-import { manaSpentAmount } from '../rules-mana/mana-spent.mjs'
+import { manaSpentAmount } from '../rules-mana/mana-restrictions.mjs'
 import { cardHasRule } from '../card-rules.mjs'
 import { getMasterChefEntryCounterBonus } from './domains/ability-grants-and-emblems.mjs'
 import { randomUUID } from 'node:crypto'

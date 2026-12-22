@@ -4,6 +4,7 @@ import {
   isProtectedPlayerFromSourceSeat,
   isSanwellDamagePrevented,
   recordFallenDamagedRecipient,
+  shouldDeificationKeepOneLoyalty,
 } from '../engine/domains/choices-and-players.mjs'
 import {
   hasCreatureSubtype,
@@ -47,8 +48,14 @@ import {
   performStateBasedActions,
   queueTriggeredAbilities,
 } from '../rules-engine.mjs'
-import { changeLifeTotalForRules, recordSourceDamageThisTurn, turnIllusionaryMaskFaceUp } from '../rules-state.mjs'
+import {
+  adjustPermanentCounterForRules,
+  changeLifeTotalForRules,
+  recordSourceDamageThisTurn,
+  turnIllusionaryMaskFaceUp,
+} from '../rules-state.mjs'
 import { adjustPermanentCounter, getCounterAmount } from '../rules-state/rules-counters.mjs'
+import { noteCounterPutter } from '../engine/counter-helpers.mjs'
 import { recordDamageEvent } from '../engine/damage-history.mjs'
 import { damageCausesNoLifeLoss } from '../engine/damage-replacements.mjs'
 import {
@@ -168,10 +175,18 @@ export function resolveCombatDamage(seats, turnState, triggerDefinitions = [], o
     || getAttackers(turnState).some((attack) => attack.cardId === card.id)
       && (seat.battlefieldCards ?? []).some((permanent) =>
         cardHasRule(permanent, 'grantsDeathtouchToAttackingCreatures') === true)
-  const addCreatureDamage = (cardId, amount, deathtouch, wither) => {
-    const counters = wither ? minusOneCountersByCard : damageByCard
-    counters.set(cardId, (counters.get(cardId) ?? 0) + amount)
-    if (deathtouch) deathtouchDamage.add(cardId)
+  const addCreatureDamage = (cardId, amount, deathtouch, wither, putterSeatId) => {
+    if (wither) {
+      let byPutter = minusOneCountersByCard.get(cardId)
+      if (!byPutter) {
+        byPutter = new Map()
+        minusOneCountersByCard.set(cardId, byPutter)
+      }
+      byPutter.set(putterSeatId, (byPutter.get(putterSeatId) ?? 0) + amount)
+    } else {
+      damageByCard.set(cardId, (damageByCard.get(cardId) ?? 0) + amount)
+    }
+    if (deathtouch && amount > 0) deathtouchDamage.add(cardId)
   }
   const addLifeChange = (seatId, amount) => {
     // Lifelink can't gain life for a player who can't gain life (PS1).
@@ -312,6 +327,7 @@ export function resolveCombatDamage(seats, turnState, triggerDefinitions = [], o
           actualAmount,
           hasAttackingDeathtouch(sourceSeat, sourceCard),
           combatWither,
+          sourceSeat?.id,
         )
         if (actualAmount > 0 && sourceCard?.id && !combatWither) {
           recordDamageMarkedBySource(actualTargetCard, sourceCard.id, actualAmount, hasAttackingDeathtouch(sourceSeat, sourceCard))
@@ -519,9 +535,12 @@ export function resolveCombatDamage(seats, turnState, triggerDefinitions = [], o
       turnIllusionaryMaskFaceUp(blocker.card, blocker.seat.id, ruleEvents)
       lastPresentBlocker = blocker
       const toughness = getCharacteristics(blocker.card, seats, turnState).toughness
-      const marked = Number.isSafeInteger(blocker.card.damageMarked) ? blocker.card.damageMarked : 0
+      const marked = (Number.isSafeInteger(blocker.card.damageMarked) ? blocker.card.damageMarked : 0)
+        + (damageByCard.get(blocker.card.id) ?? 0)
+      const hasDeathtouchMarked = blocker.card.deathtouchDamageMarked === true
+        || deathtouchDamage.has(blocker.card.id)
       const lethalDamage = hasAttackingDeathtouch(attacker.seat, attacker.card)
-        ? marked > 0 ? 0 : 1
+        ? ((toughness !== null && marked >= toughness) || hasDeathtouchMarked ? 0 : 1)
         : toughness === null ? null : Math.max(0, toughness - marked)
       if (lethalDamage === null) return { ok: false, error: `${blocker.card.name} needs numeric toughness for combat damage assignment.` }
       const assignedDamage = Math.min(remainingPower, lethalDamage)
@@ -643,21 +662,23 @@ export function resolveCombatDamage(seats, turnState, triggerDefinitions = [], o
       if (deathtouchDamage.has(cardId)) found.card.deathtouchDamageMarked = true
     }
   }
-  for (const [cardId, amount] of minusOneCountersByCard) {
+  for (const [cardId, byPutter] of minusOneCountersByCard) {
     const found = findBattlefieldCard(seats, cardId)
     if (found) {
-      const actualAmount = amount > 0
-        ? replacedCounterAmount(seats, turnState, found.seat, found.card, '-1/-1', amount).amount
-        : amount
-      if (actualAmount > 0) {
-        found.card.minusOneCounters = (Number.isSafeInteger(found.card.minusOneCounters)
-          ? found.card.minusOneCounters
-          : 0) + actualAmount
+      let totalRawAmount = 0
+      for (const [putterSeatId, amount] of byPutter) {
+        totalRawAmount += amount
+        const actualAmount = amount > 0
+          ? replacedCounterAmount(seats, turnState, found.seat, found.card, '-1/-1', amount, { putterSeatId }).amount
+          : amount
+        if (actualAmount > 0) {
+          const added = adjustPermanentCounterForRules(found.seat, found.card, '-1/-1', actualAmount, ruleEvents, turnState)
+          if (added > 0) noteCounterPutter(ruleEvents.at(-1), putterSeatId)
+        }
       }
-      // RV37S: track wither/infect combat damage dealt this turn (120.3d/f).
-      if (amount > 0) {
+      if (totalRawAmount > 0) {
         found.card.nonMarkedDamageThisTurn = (found.card.nonMarkedDamageTurnNumber === turnState.turnNumber
-          ? (found.card.nonMarkedDamageThisTurn ?? 0) : 0) + amount
+          ? (found.card.nonMarkedDamageThisTurn ?? 0) : 0) + totalRawAmount
         found.card.nonMarkedDamageTurnNumber = turnState.turnNumber
       }
     }
@@ -669,13 +690,29 @@ export function resolveCombatDamage(seats, turnState, triggerDefinitions = [], o
       ? found.card.numberCounter
       : Number.parseInt(found.card.loyalty ?? '', 10)
     if (!Number.isSafeInteger(loyalty) || loyalty < 0) continue
-    found.card.numberCounter = Math.max(0, loyalty - amount)
+    const targetChars = getCharacteristics(found.card, seats, turnState)
+    let nextLoyalty = Math.max(0, loyalty - amount)
+    if (loyalty > 0 && nextLoyalty === 0
+      && shouldDeificationKeepOneLoyalty(found.card, found.seat, seats, turnState, cardHasRule, hasLostAllAbilities, deriveCardCharacteristics, targetChars?.typeLine)) {
+      nextLoyalty = 1
+    }
+    const actualRemoved = loyalty - nextLoyalty
+    found.card.numberCounter = nextLoyalty
     found.card.showNumberCounter = true
+    if (actualRemoved > 0) {
+      ruleEvents.push({
+        type: 'counter-removed',
+        cardId: found.card.id,
+        seatId: found.seat.id,
+        counterType: 'loyalty',
+        amount: actualRemoved,
+        remaining: nextLoyalty,
+      })
+    }
   }
   for (const [cardId, amount] of battleDamageByCard) {
     const found = findBattlefieldCard(seats, cardId)
     if (!found) continue
-    // TF3 (round 29): a two-faced battle's printed defense is its front face's.
     const printedDefenseText = found.card.defense ?? found.card.card_faces?.[0]?.defense
     const printedDefense = typeof printedDefenseText === 'string'
       && /^\d+$/.test(printedDefenseText)
@@ -685,8 +722,20 @@ export function resolveCombatDamage(seats, turnState, triggerDefinitions = [], o
       ? found.card.defenseCounters
       : printedDefense
     if (!Number.isSafeInteger(defense) || defense < 0) continue
-    found.card.defenseCounters = Math.max(0, defense - amount)
+    const nextDefense = Math.max(0, defense - amount)
+    const actualRemoved = defense - nextDefense
+    found.card.defenseCounters = nextDefense
     found.card.showDefenseCounters = true
+    if (actualRemoved > 0) {
+      ruleEvents.push({
+        type: 'counter-removed',
+        cardId: found.card.id,
+        seatId: found.seat.id,
+        counterType: 'defense',
+        amount: actualRemoved,
+        remaining: nextDefense,
+      })
+    }
   }
 
   const monarchSeatIdBeforeStateBasedActions = turnState.monarchSeatId

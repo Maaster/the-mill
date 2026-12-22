@@ -4,14 +4,95 @@
 import type { SeatSnapshot, TurnState } from '../models.ts'
 import type { ActivationDialog } from '../ui/prompt-dialog.ts'
 import { attackedThisTurn } from '../../shared/attacked-key.ts'
-import { allowsStackKind, type countedTargetOf, type declaredTargetOf } from './declared-ability-targets.ts'
 import { matchesCostFilter, matchesTargetRequirements } from './spell-cast-choices.ts'
 import {
+  allowsStackKind,
   canTargetBattlefieldPermanent,
   seatLabelForId,
   type SeatDisplayNameFn,
 } from './action-declaration-pipeline.ts'
 import type { LandActivatedAbility } from './ability-labels.ts'
+
+export { allowsStackKind }
+
+type DeclaredTarget = Record<string, unknown>
+type StackKind = NonNullable<LandActivatedAbility['targetStackKinds']>[number]
+
+export function declaredTargetOf(ability: Pick<LandActivatedAbility, 'instructions'>): DeclaredTarget | undefined {
+  for (const instruction of ability.instructions ?? []) {
+    const targets = (instruction as { targets?: unknown }).targets
+    if (Array.isArray(targets) && targets.length > 0 && targets[0] && typeof targets[0] === 'object') {
+      return targets[0] as DeclaredTarget
+    }
+  }
+  return undefined
+}
+
+export function countedTargetOf(ability: Pick<LandActivatedAbility, 'instructions' | 'targetDivideAmount'>) {
+  const target = declaredTargetOf(ability)
+  if (typeof target?.maxTargets !== 'number' || target.xTargets !== undefined) return undefined
+  const divideAmount = typeof target.divideAmount === 'number' ? target.divideAmount : ability.targetDivideAmount
+  return {
+    count: { min: divideAmount === 0 ? 0 : Number(target.minTargets ?? 0), max: divideAmount === 0 ? 0 : target.maxTargets },
+    zone: target.zone === 'graveyard' ? 'graveyard' as const : 'battlefield' as const,
+    requirements: target,
+    players: target.seatId === 'targetSeat',
+    ...(divideAmount !== undefined ? { divideAmount } : {}),
+  }
+}
+
+const PERMANENT_FILTERS: [string, NonNullable<LandActivatedAbility['targetFilter']>][] = [
+  ['requireArtifactOrEnchantment', 'artifactOrEnchantment'],
+  ['requireArtifactOrCreature', 'artifactOrCreature'],
+  ['requireCreatureOrArtifact', 'artifactOrCreature'],
+  ['requireArtifactOrLand', 'artifactOrLand'],
+  ['requireNonlandPermanent', 'nonlandPermanent'],
+  ['requireArtifact', 'artifact'],
+  ['requireLand', 'land'],
+]
+
+function permanentFilter(target: DeclaredTarget): NonNullable<LandActivatedAbility['targetFilter']> {
+  for (const [requirement, filter] of PERMANENT_FILTERS) if (target[requirement] === true) return filter
+  return target.requireCreature === true ? 'creature' : 'anyPermanent'
+}
+
+const STACK_KINDS = new Set<StackKind>(['spell', 'activatedAbility', 'triggeredAbility'])
+
+export function withDeclaredTargetPicker(ability: LandActivatedAbility): LandActivatedAbility {
+  if (ability.targetKind || ability.targetFilter || ability.targetPlayerChoice) return ability
+  const target = declaredTargetOf(ability)
+  if (!target || target.zone === 'graveyard' || target.zone === 'exile') return ability
+  if (typeof target.stackObjectId === 'string') {
+    const kinds = (Array.isArray(target.requireStackKinds) ? target.requireStackKinds : ['spell'])
+      .filter((kind): kind is StackKind => STACK_KINDS.has(kind as StackKind))
+    return {
+      ...ability,
+      targetKind: 'stackObject',
+      targetStackKinds: kinds,
+      ...(target.requireInstantOrSorcery === true ? { targetStackFilter: 'instantSorcery' as const } : {}),
+      ...(target.requirePermanentSpell === true ? { targetStackFilter: 'permanentSpell' as const } : {}),
+      ...(target.requireController === true ? { targetStackController: 'controller' as const } : {}),
+    }
+  }
+  const controller = target.requireController === true ? { targetController: 'controller' as const }
+    : target.requireOpponentControlled === true || target.requireOpponent === true
+      ? { targetController: 'opponent' as const } : {}
+  if (typeof target.cardId === 'string' && typeof target.seatId === 'string') {
+    return { ...ability, targetKind: target.requirePlaneswalker === true ? 'playerOrPlaneswalker' : 'any', ...controller }
+  }
+  if (typeof target.seatId === 'string') return { ...ability, targetKind: 'player', ...controller }
+  if (typeof target.cardId === 'string') {
+    return {
+      ...ability,
+      targetFilter: permanentFilter(target),
+      ...controller,
+      ...(target.where && typeof target.where === 'object' ? { targetWhere: target.where as Record<string, unknown> } : {}),
+      ...(target.requireAttacking === true ? { targetMustBeAttacking: true } : {}),
+      ...(target.requireBlocking === true ? { targetMustBeBlocking: true } : {}),
+    }
+  }
+  return ability
+}
 
 export type ActivateLandAbilityFn = (
   cardId: string,

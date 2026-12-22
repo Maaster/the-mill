@@ -14,21 +14,17 @@ import { getRuntimeArray } from '../../../rules-state.mjs'
 import { addPlayerEffect } from '../../../rules-state/player-effects.mjs'
 import { upFaceValues } from '../../copy-exceptions.mjs'
 import { createDelayedTrigger } from '../../delayed.mjs'
-import { CONCERTED_EFFORT_KEYWORDS, extractKeywordMatches, grantPerSeatShroudBypass } from '../../domains/combat-statics.mjs'
+import {
+  CONCERTED_EFFORT_KEYWORDS,
+  extractKeywordMatches,
+  grantPerSeatShroudBypass,
+} from '../../domains/combat-statics.mjs'
 import { grantSoulfireNextSpellToHand, recordQuicksilverAbilities } from '../../domains/zone-statics-and-locks.mjs'
 import { BINDING_NAME, liveSourceEntry, OBJECT_SET, PLAYER_REF, resolveObjects, resolvePlayer } from '../../refs.mjs'
 import { boolean, json, literal, optional, string } from '../../schema.mjs'
 import { defineOp } from '../define.mjs'
-import {
-  adaptP64fDecision,
-  defineAdaptedOp,
-  getSourceLki,
-  normalizeP64fAnswer,
-  readBoundCardIds,
-  readFirstCardId,
-} from './op-context-helpers.mjs'
-import { pushContinuous } from './op-continuous-helpers.mjs'
-import { lookupCardAcrossZones } from './op-zone-helpers.mjs'
+import { defineAdaptedOp, getSourceLki, readBoundCardIds, readFirstCardId } from './op-context-helpers.mjs'
+import { pushContinuous } from './op-zone-helpers.mjs'
 import { randomUUID } from 'node:crypto'
 
 function captureTextBoxSnapshot(card, seats) {

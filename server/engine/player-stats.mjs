@@ -299,3 +299,93 @@ export function getPlayerGameStats(turnState) {
     : []
   return { bySeatId, eliminationOrder }
 }
+
+const DERIVED_DAMAGE_STAT_KEYS = new Set(['damageDealt', 'combatDamageDealt', 'damageReceived'])
+
+export function serializePlayerGameStats(turnState) {
+  const raw = turnState?.[PLAYER_GAME_STATS]
+  if (!raw || typeof raw !== 'object') return null
+  const bySeatId = {}
+  let hasAny = false
+  if (raw.bySeatId && typeof raw.bySeatId === 'object') {
+    for (const [seatIdKey, stats] of Object.entries(raw.bySeatId)) {
+      const seatId = Number(seatIdKey)
+      if (!Number.isSafeInteger(seatId) || !stats || typeof stats !== 'object') continue
+      const clean = {}
+      let seatHasNonZero = false
+      for (const def of PLAYER_STAT_DEFINITIONS) {
+        if (DERIVED_DAMAGE_STAT_KEYS.has(def.gameKey)) continue
+        const val = Number.isSafeInteger(stats[def.gameKey]) && stats[def.gameKey] > 0
+          ? stats[def.gameKey]
+          : 0
+        if (val > 0) {
+          clean[def.gameKey] = val
+          seatHasNonZero = true
+        }
+      }
+      if (seatHasNonZero) {
+        bySeatId[seatId] = clean
+        hasAny = true
+      }
+    }
+  }
+  const eliminationOrder = Array.isArray(raw.eliminationOrder)
+    ? raw.eliminationOrder
+      .filter((wave) => Array.isArray(wave))
+      .map((wave) => [...new Set(wave.filter((id) => Number.isSafeInteger(id)))])
+      .filter((wave) => wave.length > 0)
+    : []
+  if (eliminationOrder.length > 0) hasAny = true
+  if (!hasAny) return null
+  return { bySeatId, eliminationOrder }
+}
+
+export function hydratePlayerGameStats(turnState, savedStats, seats = null) {
+  if (!turnState || !Object.isExtensible(turnState) || !savedStats || typeof savedStats !== 'object') return
+  const validSeatIds = Array.isArray(seats) && seats.length > 0
+    ? new Set(seats.map((s) => s?.id).filter(Number.isSafeInteger))
+    : null
+  const isValidSeat = (id) => Number.isSafeInteger(id) && (!validSeatIds || validSeatIds.has(id))
+
+  const bySeatId = {}
+  let hasAny = false
+  if (savedStats.bySeatId && typeof savedStats.bySeatId === 'object' && !Array.isArray(savedStats.bySeatId)) {
+    for (const [seatIdKey, rawSeat] of Object.entries(savedStats.bySeatId)) {
+      const seatId = Number(seatIdKey)
+      if (!isValidSeat(seatId) || !rawSeat || typeof rawSeat !== 'object') continue
+      const hydrated = createEmptySeatStats()
+      for (const def of PLAYER_STAT_DEFINITIONS) {
+        if (DERIVED_DAMAGE_STAT_KEYS.has(def.gameKey)) continue
+        const val = rawSeat[def.gameKey]
+        if (Number.isSafeInteger(val) && val > 0) {
+          hydrated[def.gameKey] = Math.min(100_000_000, val)
+          hasAny = true
+        }
+      }
+      bySeatId[seatId] = hydrated
+    }
+  }
+
+  const seenEliminated = new Set()
+  const eliminationOrder = []
+  if (Array.isArray(savedStats.eliminationOrder)) {
+    for (const wave of savedStats.eliminationOrder.slice(0, 32)) {
+      if (!Array.isArray(wave)) continue
+      const cleanWave = []
+      for (const id of wave) {
+        if (isValidSeat(id) && !seenEliminated.has(id)) {
+          seenEliminated.add(id)
+          cleanWave.push(id)
+        }
+      }
+      if (cleanWave.length > 0) {
+        eliminationOrder.push(cleanWave)
+        hasAny = true
+      }
+    }
+  }
+
+  if (hasAny) {
+    turnState[PLAYER_GAME_STATS] = { bySeatId, eliminationOrder }
+  }
+}

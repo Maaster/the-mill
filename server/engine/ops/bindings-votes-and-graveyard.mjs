@@ -1,7 +1,7 @@
 // B28 (round 46): secret numbers, the lowest mana value among chosen cards and vote counts per object or player.
 
 import { BINDING_NAME, OBJECT_SET, PLAYER_REF, resolveObjects, resolvePlayer } from '../refs.mjs'
-import { OBJECT_FILTER, matchesObject } from '../filters.mjs'
+import { OBJECT_FILTER, isFaceDownObject, matchesObject } from '../filters.mjs'
 import { literal, optional } from '../schema.mjs'
 import { defineOp } from './define.mjs'
 
@@ -62,13 +62,25 @@ export const bindLowestManaValue = defineOp({
     const found = []
     for (const entry of [ctx.bindings[step.cards]].flat().filter(Boolean)) {
       for (const seat of ctx.seats) {
-        const card = ZONES.map((zone) => (seat[zone] ?? []).find((item) => item.id === entry.cardId)).find(Boolean)
+        let foundZone = null
+        let card = null
+        for (const zone of ZONES) {
+          const match = (seat[zone] ?? []).find((item) => item.id === entry.cardId)
+          if (match) {
+            card = match
+            foundZone = zone
+            break
+          }
+        }
         if (!card) continue
-        if (step.where === undefined || matchesObject(ctx, card, seat, step.where)) found.push({ card, seat })
+        if (step.where === undefined || matchesObject(ctx, card, seat, step.where)) found.push({ card, seat, zone: foundZone })
         break
       }
     }
-    const manaValue = ({ card }) => (Number.isSafeInteger(card.cmc) ? card.cmc : 0)
+    // CR 708.2a: a face-down permanent on the battlefield has no mana cost (mana value 0).
+    const manaValue = ({ card, zone }) => (zone === 'battlefieldCards' && isFaceDownObject(card))
+      ? 0
+      : (Number.isSafeInteger(card.cmc) ? card.cmc : 0)
     const low = found.length ? Math.min(...found.map(manaValue)) : 0
     ctx.bindings[step.bind] = found.filter((item) => manaValue(item) === low).map(({ card, seat }) => ({ cardId: card.id, seatId: seat.id }))
     return undefined

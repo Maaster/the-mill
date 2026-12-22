@@ -86,8 +86,9 @@ export function extensionError(part, object, path) {
   for (const extension of DEFINITION_FIELD_EXTENSIONS) {
     for (const [key, check] of Object.entries(extension[part] ?? {})) {
       if (object[key] === undefined) continue
-      const problem = check(object[key], object)
-      if (problem) return `${path}.${key}: ${problem}`
+      const fieldPath = `${path}.${key}`
+      const problem = check(object[key], fieldPath, object)
+      if (problem) return problem.startsWith(fieldPath) ? problem : `${fieldPath}: ${problem}`
     }
   }
   return null
@@ -308,7 +309,12 @@ export function faceError(path, face) {
   }
   if (face.permanentSpell !== undefined) {
     const spell = face.permanentSpell
-    if (!spell || !PERMANENT_TYPES.has(spell.permanentType) || !validManaCost(spell.manaCost)
+    if (!spell || typeof spell !== 'object' || Array.isArray(spell)) {
+      return `${path}.permanentSpell: invalid permanent spell`
+    }
+    const permExtError = extensionError('permanentSpell', spell, `${path}.permanentSpell`)
+    if (permExtError) return permExtError
+    if (!PERMANENT_TYPES.has(spell.permanentType) || !validManaCost(spell.manaCost)
       || Object.keys(spell).some((key) => !['permanentType', 'manaCost', 'hybridMana', 'phyrexianMana', 'enchant', 'entryCounters', 'affinityFor',
         'variableManaCost', 'variableManaCostMultiplier', 'entryCounterFromX', 'additionalCosts', 'offspring',
         // CW3: "Squad {cost}" (the engine's Squad cast option).
@@ -342,7 +348,6 @@ export function faceError(path, face) {
         // KW7: "Emerge {cost}" (a creature), "Spectacle {cost}", "Surge {cost}" (the engine's cast options).
         'emerge', 'spectacle', 'surge',
         ...PERMANENT_FACTS, ...COST_CHANGE_FIELDS, ...CAST_CONDITION_FIELDS].includes(key) && !PERMANENT_SPELL_EXTENSION_FIELDS.has(key))
-      || extensionError('permanentSpell', spell, `${path}.permanentSpell`) !== null
       // PA1: "As an additional cost to cast this spell, ..." (cost parts, as on spells).
       || (spell.additionalCosts !== undefined && (!Array.isArray(spell.additionalCosts) || spell.additionalCosts.length < 1
         || spell.additionalCosts.length > 4

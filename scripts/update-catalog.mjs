@@ -1,6 +1,6 @@
 // CLI catalog updater & diff report (#342):
 //   1. Snapshots the current tracked universe from data/cards.sqlite (Commander-legal,
-//      39 banned power cards, and future-released pre-release spoilers).
+//      38 playable Commander-banned cards, and future-released pre-release spoilers).
 //   2. Refreshes data/cards.sqlite from Scryfall's `default_cards` bulk JSONL via
 //      createCardCatalog(...).importAll({ replaceExisting: true }).
 //   3. Re-compresses plain-Git data/cards.sqlite.gz so fresh clones / postinstall match.

@@ -2,8 +2,14 @@
 
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { fetchScryfallCollection, filterLibraryCards, getCardBackImageUrl, getCardImageUrl, getCardTags, getDeckEntryKey, getDeckMechanicRequirements, getDeckUrlImporter, parseDecklist } from '../src/services/deck-data.ts'
-import { fetchArchidektDeck, formatArchidektDecklist, getArchidektDeckId } from '../server/decks/archidekt-deck.mjs'
-import { fetchMoxfieldDeck, formatMoxfieldDecklist, getMoxfieldDeckId } from '../server/decks/moxfield-deck.mjs'
+import {
+  fetchArchidektDeck,
+  fetchMoxfieldDeck,
+  formatArchidektDecklist,
+  formatMoxfieldDecklist,
+  getArchidektDeckId,
+  getMoxfieldDeckId,
+} from '../server/decks/external-deck-importers.mjs'
 
 afterEach(() => {
   vi.unstubAllGlobals()

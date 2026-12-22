@@ -3,8 +3,7 @@ import '../server/engine/index.mjs'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { getBattlefieldTriggeredAbilities, getCardLandRulesDefinitions, grantedAbilitiesOf } from '../server/card-rules.mjs'
 import { declareAttacker, declareBlocker } from '../server/combat-rules.mjs'
-import { flipPermanent } from '../server/faces/face-transitions.mjs'
-import { transformPermanent } from '../server/faces/transform.mjs'
+import { flipPermanent, transformPermanent } from '../server/faces/transform.mjs'
 import { getLandManaAbilityOptions } from '../server/rules-characteristics.mjs'
 import { activateLandAbility as __imp_1_activateLandAbility, resolvePendingKeywordChoice } from '../server/rules-engine.mjs'
 import { resolveTopOfStack } from '../server/rules-resolution.mjs'
@@ -15,7 +14,7 @@ import { table as makeTable } from './support/c3-table'
 import { drainWithInspection as drainInspecting } from './support/table-helpers'
 import { advance, attack, block, drain, finishBlocks, settleToEndOfCombat, toBlockers } from './support/combat-table'
 import { loadCommanderCardMap } from './support/game-fixtures'
-import { roomTable, siegeTable } from './support/tf3-table'
+import { roomTable, siegeTable } from './support/c3-table'
 
 describe("tf2c-flip-cards", () => {
   const activateLandAbility = __imp_0_activateLandAbility

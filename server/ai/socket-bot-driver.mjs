@@ -246,6 +246,8 @@ export function selectBotAction({
   policy = 'v1',
   failedActionKeys,
   activationCounts,
+  payCostAttempts,
+  failedPayCostIds,
   mulligansTaken = 0,
   forcePass = false,
 }) {
@@ -253,6 +255,8 @@ export function selectBotAction({
     rng,
     failedActionKeys,
     activationCounts,
+    payCostAttempts,
+    failedPayCostIds,
     mulligansTaken,
   })
   if (candidates.length === 0) return null
@@ -266,6 +270,7 @@ export function selectBotAction({
     rng,
     policy,
     candidates: filtered,
+    failedActionKeys,
   })
 }
 

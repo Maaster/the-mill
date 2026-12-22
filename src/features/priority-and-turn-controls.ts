@@ -5,8 +5,8 @@ import type {
   ServerResponse,
   TurnState,
 } from '../models.ts'
-import { players } from '../app-shell.ts'
-import type { socket as SocketInstance } from '../services/socket.ts'
+import { players } from '../domain/card-lookup.ts'
+import type { TableSocket } from '../services/socket.ts'
 import {
   AUTO_PASS_STORAGE_KEY,
   getSeatDisplayName,
@@ -15,11 +15,11 @@ import {
 import { getPhaseLabel, mapTurnStepToPhase, type PhaseOverviewId, updatePhaseTrack } from '../ui/phase-bar.ts'
 import type { PromptDialog } from '../ui/prompt-dialog.ts'
 import { getClientStartGameReadiness } from '../ui/table-view-model.ts'
-import { createPaymentDialogs } from '../ui/payment-dialogs.ts'
+import { createPaymentDialogs } from '../ui/auto-tap-dialog.ts'
 import { renderRingStatus } from '../ui/table-hud.ts'
 
 export type PriorityAndTurnControlsDeps = {
-  socket: typeof SocketInstance
+  socket: TableSocket
   store: TableStore
   promptDialog: PromptDialog
   stackPanelController: {
@@ -68,7 +68,7 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
   }
 
   function setPriorityPassTarget(targetPhase: PriorityPassTargetPhase | null): void {
-    if (!socket.connected) return
+    if (!socket.connected || store.isTableReadOnly()) return
     closePhaseActionMenu()
     socket.timeout(5000).emit(
       'set-priority-pass-target',
@@ -94,7 +94,7 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
   function openPhaseActionMenu(anchor: HTMLElement, phaseId: PhaseOverviewId, isEndActive: boolean): void {
     const mine = store.ownedSeat()
     const turnState = store.getTurnState()
-    if (!mine || !socket.connected) return
+    if (!mine || !socket.connected || store.isTableReadOnly()) return
     const activeTarget = mine.priorityPassTarget
       && mine.priorityPassTarget.turnNumber === turnState.turnNumber
       && mine.priorityPassTarget.activeSeatId === turnState.activeSeatId
@@ -141,10 +141,11 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
     const prioritySeat = tableSeats.find((seat) => seat.id === turnState.prioritySeatId)
     const monarchSeat = tableSeats.find((seat) => seat.id === turnState.monarchSeatId)
     const rulesEnabled = turnState.rulesEnabled === true
+    const isReadOnly = store.isTableReadOnly()
     const mineSeat = store.ownedSeat()
 
-    paymentDialogs.sync(turnState, mineSeat)
-    onSyncSpecialActions?.(turnState, tableSeats, mineSeat)
+    paymentDialogs.sync(turnState, isReadOnly ? undefined : mineSeat)
+    onSyncSpecialActions?.(turnState, tableSeats, isReadOnly ? undefined : mineSeat)
 
     const stepLabel = turnState.step
       ? turnState.step.replace(/([A-Z])/g, ' $1').replace(/^./, (character) => character.toLocaleUpperCase('en'))
@@ -153,7 +154,7 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
     const inPregameChoices = turnState.pregameStatus?.active === true
     const startReadiness = getClientStartGameReadiness(tableSeats, turnState, players)
     startGameButton.hidden = turnState.gameStarted === true || inPregameChoices
-    startGameButton.disabled = !socket.connected || !mineSeat || !startReadiness.canStart
+    startGameButton.disabled = isReadOnly || !socket.connected || !mineSeat || !startReadiness.canStart
     startGameButton.title = !socket.connected
       ? 'Reconnect to start the game.'
       : !mineSeat
@@ -193,11 +194,11 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
     turnStackLabel.title = stack.map((item, index) => `${index + 1}. ${item.label}`).join('\n')
     toggleCombatRulesButton.textContent = rulesEnabled ? 'Rules: On' : 'Rules: Off'
     toggleCombatRulesButton.classList.toggle('is-active', rulesEnabled)
-    toggleCombatRulesButton.disabled = !socket.connected || !mineSeat
+    toggleCombatRulesButton.disabled = isReadOnly || !socket.connected || !mineSeat
     turnStatusPill.classList.toggle('is-your-turn', activeSeat?.isMine === true)
     turnStatusPill.classList.toggle('has-priority', rulesEnabled && prioritySeat?.isMine === true)
 
-    const canUsePriorityControls = rulesEnabled && Boolean(mineSeat) && !mineSeat?.isEliminated
+    const canUsePriorityControls = !isReadOnly && rulesEnabled && Boolean(mineSeat) && !mineSeat?.isEliminated
       && turnState.gameOver !== true && !inOpeningHandPhase && !inPregameChoices
     const activePassTarget = mineSeat?.priorityPassTarget
       && mineSeat.priorityPassTarget.turnNumber === turnState.turnNumber
@@ -205,14 +206,14 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
       ? mineSeat.priorityPassTarget : null
 
     updatePhaseTrack(phaseTrack, turnState, {
-      canInteract: socket.connected && canUsePriorityControls,
+      canInteract: socket.connected && !isReadOnly && canUsePriorityControls,
       isMyTurn: Boolean(mineSeat && turnState.activeSeatId === mineSeat.id),
       passTarget: activePassTarget,
     })
 
     const autoPassOn = mineSeat?.autoPassEnabled === true
     toggleAutoPassButton.hidden = !rulesEnabled || inOpeningHandPhase || inPregameChoices
-    toggleAutoPassButton.disabled = !socket.connected || !mineSeat || turnState.gameOver === true
+    toggleAutoPassButton.disabled = isReadOnly || !socket.connected || !mineSeat || turnState.gameOver === true
     toggleAutoPassButton.classList.toggle('is-active', autoPassOn)
     toggleAutoPassButton.setAttribute('aria-pressed', String(autoPassOn))
     toggleAutoPassButton.textContent = autoPassOn ? 'Auto-pass: On' : 'Auto-pass: Off'
@@ -220,13 +221,14 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
       ? 'Automatically passing priority when you have no legal plays. Click to turn off (bluff / hold priority).'
       : 'Manual priority passing (no info leaked / bluff mode). Click to enable auto-pass.'
 
-    passTurnButton.hidden = !canUsePriorityControls
-    passTurnButton.disabled = !socket.connected || !canUsePriorityControls
+    passTurnButton.hidden = !rulesEnabled || !mineSeat || mineSeat.isEliminated || turnState.gameOver === true || inOpeningHandPhase || inPregameChoices
+    passTurnButton.disabled = isReadOnly || !socket.connected || !canUsePriorityControls
     const passingTurn = activePassTarget?.targetPhase === 'endOfTurn'
     passTurnButton.classList.toggle('is-active', passingTurn)
     passTurnButton.textContent = passingTurn ? 'Passing turn ×' : activeSeat?.isMine ? 'Pass turn' : 'Pass until next turn'
 
     cancelPhaseSkipButton.hidden = !canUsePriorityControls || !activePassTarget || passingTurn
+    cancelPhaseSkipButton.disabled = isReadOnly
     if (activePassTarget && !passingTurn) {
       cancelPhaseSkipButton.textContent = `Skip → ${getPhaseLabel(activePassTarget.targetPhase)} ×`
       cancelPhaseSkipButton.title = `Passing your priority until ${getPhaseLabel(activePassTarget.targetPhase)}. Click to cancel.`
@@ -240,7 +242,8 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
       && !turnState.damageResolved
     const beginningTurn = rulesEnabled && turnState.step === 'untap' && activeSeat?.isMine
     const canPassPriority = rulesEnabled && prioritySeat?.isMine
-    advanceCombatStepButton.disabled = !socket.connected
+    advanceCombatStepButton.disabled = isReadOnly
+      || !socket.connected
       || turnState.gameOver === true
       || !(resolvingDamage ? activeSeat?.isMine : beginningTurn || canPassPriority)
     advanceCombatStepButton.textContent = resolvingDamage
@@ -257,7 +260,7 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
         && undoState?.seatId === mySeat.id
         && turnState.gameOver !== true
       undoLastActionButton.hidden = !rulesEnabled || inOpeningHandPhase || inPregameChoices || !canUndo
-      undoLastActionButton.disabled = !socket.connected || !canUndo
+      undoLastActionButton.disabled = isReadOnly || !socket.connected || !canUndo
       const undoLabel = undoState?.actionLabel ? `Undo: ${undoState.actionLabel}` : 'Undo last action'
       undoLastActionButton.title = undoLabel
       undoLastActionButton.setAttribute('aria-label', undoLabel)
@@ -269,9 +272,9 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
       || !hasMultipleBlockers
       || !tableSeats.some((seat) => seat.id === turnState.activeSeatId && seat.isMine)
       || turnState.gameOver === true
-    orderCombatBlockersButton.disabled = !socket.connected
+    orderCombatBlockersButton.disabled = isReadOnly || !socket.connected
     endTurnButton.hidden = rulesEnabled
-    endTurnButton.disabled = !socket.connected || !activeSeat?.isMine
+    endTurnButton.disabled = isReadOnly || !socket.connected || !activeSeat?.isMine
     endTurnButton.setAttribute('aria-label', activeSeat ? `End ${getSeatDisplayName(activeSeat)}'s turn` : 'End turn')
 
     for (const player of players) {
@@ -324,7 +327,7 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
 
   const togglePlanechaseBtn = document.querySelector<HTMLButtonElement>('#toggle-planechase')
   togglePlanechaseBtn?.addEventListener('click', () => {
-    if (togglePlanechaseBtn.disabled || !socket.connected) return
+    if (togglePlanechaseBtn.disabled || !socket.connected || store.isTableReadOnly()) return
     const turnState = store.getTurnState()
     const nextEnabled = turnState.planechaseEnabled !== true
     socket.timeout(5000).emit(
@@ -340,7 +343,7 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
 
   const togglePlanechaseDeckBtn = document.querySelector<HTMLButtonElement>('#toggle-planechase-deck-mode')
   togglePlanechaseDeckBtn?.addEventListener('click', () => {
-    if (togglePlanechaseDeckBtn.disabled || !socket.connected) return
+    if (togglePlanechaseDeckBtn.disabled || !socket.connected || store.isTableReadOnly()) return
     const turnState = store.getTurnState()
     const nextShared = turnState.planechaseSharedDeck === false
     socket.timeout(5000).emit(
@@ -356,7 +359,7 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
 
   const rollPlanarDieBtn = document.querySelector<HTMLButtonElement>('#planechase-roll-die-btn')
   rollPlanarDieBtn?.addEventListener('click', () => {
-    if (rollPlanarDieBtn.disabled || !socket.connected) return
+    if (rollPlanarDieBtn.disabled || !socket.connected || store.isTableReadOnly()) return
     socket.timeout(5000).emit('roll-planar-die', (error: Error | null, response: ServerResponse) => {
       if (error) showTableNotice('The table server did not respond.')
       else if (!response.ok) showTableNotice(response.error ?? 'Unable to roll the planar die.')
@@ -428,6 +431,7 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
   })
 
   phaseTrack.addEventListener('click', (event) => {
+    if (store.isTableReadOnly()) return
     const pill = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-phase-id]')
     if (!pill || pill.disabled || !socket.connected) return
     const phaseId = pill.dataset.phaseId as PhaseOverviewId
@@ -454,6 +458,7 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
   })
 
   phaseTrack.addEventListener('contextmenu', (event) => {
+    if (store.isTableReadOnly()) return
     const pill = (event.target as HTMLElement | null)?.closest<HTMLButtonElement>('[data-phase-id]')
     if (!pill || pill.disabled || !socket.connected) return
     event.preventDefault()
@@ -516,5 +521,8 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
   return {
     renderTurnIndicator,
     closePhaseActionMenu,
+    destroy(): void {
+      paymentDialogs.destroy()
+    },
   }
 }

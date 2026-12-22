@@ -2,20 +2,28 @@
 // command-zone, and keyword/ability actions invoked by declarative MenuItemDescriptor.onSelect.
 
 import type {
+  ClientToServerEvents,
   KeywordManaCosts,
   SeatSnapshot,
   ServerResponse,
 } from '../models.ts'
 import type { SpellSourceZone } from './spell-cast-types.ts'
-import type { CardContextMenuDeps } from './card-context-menu.ts'
 import { findCardAcrossSeats } from '../domain/card-lookup.ts'
-import type { ExhaustAbilityDefinition } from './card-context-menu-visibility.ts'
 import {
   promptAndRunCycling,
   promptAndRunExhaustAbility,
   promptAndRunMorph,
+  type CardContextMenuDeps,
+  type ExhaustAbilityDefinition,
   type KeywordPromptContext,
+  type NoticeSocketEvent,
 } from './card-context-menu-keyword-prompts.ts'
+
+export type SimpleCardToggleEvent =
+  | 'toggle-card-counters'
+  | 'toggle-card-number-counter'
+  | 'denote-token'
+  | 'make-token-copy'
 
 export type SimpleKeywordAbility = Parameters<CardContextMenuDeps['activateKeywordAbility']>[1]
 export type TargetedKeywordAbility = Parameters<CardContextMenuDeps['openKeywordAbilityTargetDialog']>[1]
@@ -44,17 +52,33 @@ export function createCardContextMenuActions(
     return undefined
   }
 
-  const emitWithNotice = (
-    eventName: string,
-    payload: unknown,
+  const emitWithNotice = <Ev extends NoticeSocketEvent>(
+    eventName: Ev,
+    payload: Parameters<ClientToServerEvents[Ev]>[0],
     fallbackError: string,
     successText: (response: ServerResponse) => string,
   ): void => {
-    socket.timeout(5000).emit(eventName, payload, (error: Error | null, response: ServerResponse) => {
+    const ack = (error: Error | null, response: ServerResponse): void => {
       if (error) showTableNotice('The table server did not respond.')
       else if (!response.ok) showTableNotice(response.error ?? fallbackError)
       else showTableNotice(successText(response), 'success')
-    })
+    }
+    const ev: NoticeSocketEvent = eventName
+    switch (ev) {
+      case 'take-special-action':
+        socket.timeout(5000).emit('take-special-action', payload as Parameters<ClientToServerEvents['take-special-action']>[0], ack)
+        break
+      case 'set-conspiracy-agenda':
+        socket.timeout(5000).emit('set-conspiracy-agenda', payload as Parameters<ClientToServerEvents['set-conspiracy-agenda']>[0], ack)
+        break
+      case 'reveal-conspiracy-agenda':
+      case 'cast-companion':
+      case 'discard-card':
+      case 'unassign-blocker':
+      case 'cycle-card':
+        socket.timeout(5000).emit(ev, payload as Record<string, unknown>, ack)
+        break
+    }
   }
 
   const keywordPromptCtx: KeywordPromptContext = {
@@ -446,7 +470,7 @@ export function createCardContextMenuActions(
 
     emitSimpleCardAction(
       cardId: string | undefined,
-      eventName: string,
+      eventName: SimpleCardToggleEvent,
       fallbackError: string,
       successMessage?: string,
     ): void {

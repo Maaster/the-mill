@@ -15,7 +15,7 @@ import { resolvePendingKeywordChoice as __imp_1_resolvePendingKeywordChoice, res
 import { cycleCard } from '../server/rules-stack.mjs'
 import { clearCardAttachments, performStateBasedActions } from '../server/rules-state.mjs'
 import { resolveInspection } from '../server/table/library-actions.mjs'
-import { authoredByNames } from './support/authored-lookup'
+import { authoredByNames } from './support/compiled'
 import { table as baseTable, table } from './support/c3-table'
 import { familyTable } from './support/family-table'
 import { loadCommanderCardMap } from './support/game-fixtures'

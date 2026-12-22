@@ -15,7 +15,7 @@ import { shuffleCards, shuffleLibraryForEffect } from '../../../table/library-ac
 import { clearExileState, linkExiledCard } from '../../exile-and-escape-helpers.mjs'
 import { evaluateQuantity } from '../../quantities.mjs'
 import { randomInt } from '../../random.mjs'
-import { CREATURE_CARD, LAND_CARD, sourceId, turn } from './shared.mjs'
+import { CREATURE_CARD, LAND_CARD, isLinkedToSourceExile, sourceId, turn, unlinkExiledCard } from './shared.mjs'
 import { randomUUID } from 'node:crypto'
 
 export const PLAYER_TURN_MARKS = {
@@ -73,9 +73,9 @@ export const PLAYER_TURN_MARKS = {
   // up; permanent cards among them enter under their owners' control.
   pyxisCardsReturned: (ctx) => {
     for (const exileZone of ctx.seats) {
-      for (const card of (exileZone.exileCards ?? []).filter((entry) => entry.exiledWithCardId === sourceId(ctx))) {
+      for (const card of (exileZone.exileCards ?? []).filter((entry) => isLinkedToSourceExile(ctx, entry))) {
         delete card.faceDown
-        delete card.exiledWithCardId
+        unlinkExiledCard(card)
         if (!/\b(?:Artifact|Battle|Creature|Enchantment|Land|Planeswalker)\b/i.test((card.type_line ?? '').split('//', 1)[0])) {
           continue
         }
@@ -263,7 +263,7 @@ export const PLAYER_TURN_MARKS = {
   // owner's hand.
   randomLinkedExileReturned: (ctx) => {
     const linked = ctx.seats.flatMap((seat) => (seat.exileCards ?? [])
-      .filter((card) => card.exiledWithCardId === sourceId(ctx)))
+      .filter((card) => isLinkedToSourceExile(ctx, card)))
     if (linked.length === 0) return
     const returned = linked[randomInt(linked.length)]
     const owner = ctx.seats.find((seat) => seat.exileCards?.includes(returned))
@@ -479,7 +479,7 @@ export const PLAYER_TURN_MARKS = {
     const candidates = (seat.graveyardCards ?? []).filter((card) =>
       card.isToken !== true && CREATURE_CARD.test(card.type_line ?? ''))
     if (candidates.length === 0) return
-    const card = candidates[Math.floor(Math.random() * candidates.length)]
+    const card = candidates[randomInt(candidates.length)]
     seat.graveyardCards.splice(seat.graveyardCards.indexOf(card), 1)
     seat.graveyardCount = seat.graveyardCards.length
     seat.handCards ??= []
@@ -497,12 +497,12 @@ export const PLAYER_TURN_MARKS = {
   linkedExileToHand: (ctx, seat) => {
     for (const exileSeat of ctx.seats) {
       for (const card of [...(exileSeat.exileCards ?? [])]) {
-        if (card.exiledWithCardId !== sourceId(ctx)
+        if (!isLinkedToSourceExile(ctx, card)
           || (Number.isSafeInteger(card.ownerSeatId) ? card.ownerSeatId : exileSeat.id) !== seat.id) continue
         const moved = moveCardToHand(ctx.seats, { id: card.id, targetSeatId: seat.id })
         if (!moved.ok) return moved.error
         delete card.faceDown
-        delete card.exiledWithCardId
+        unlinkExiledCard(card)
       }
     }
     return undefined
@@ -584,7 +584,7 @@ export const PLAYER_TURN_MARKS = {
   // the cards they own that were already exiled with it return to hand.
   moonringMirrorSwap: (ctx, seat) => {
     const priorLinkedCards = ctx.seats.flatMap((exileSeat) => (exileSeat.exileCards ?? [])
-      .filter((card) => card.exiledWithCardId === sourceId(ctx)
+      .filter((card) => isLinkedToSourceExile(ctx, card)
         && (Number.isSafeInteger(card.ownerSeatId) ? card.ownerSeatId : exileSeat.id) === seat.id)
       .map((card) => card.id))
     for (const card of [...(seat.handCards ?? [])]) {
@@ -599,7 +599,7 @@ export const PLAYER_TURN_MARKS = {
       for (const card of [...(exileSeat.exileCards ?? [])]) {
         if (!priorLinkedCards.includes(card.id)) continue
         delete card.faceDown
-        delete card.exiledWithCardId
+        unlinkExiledCard(card)
         const moved = moveCardToHand(ctx.seats, { id: card.id, targetSeatId: seat.id })
         if (!moved.ok) return moved.error
       }

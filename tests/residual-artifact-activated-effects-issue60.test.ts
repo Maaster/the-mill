@@ -4,7 +4,7 @@ import { initCatalogSqlJs as initSqlJs } from './support/catalog-sql-compat'
 import { describe, expect, it } from 'vitest'
 import { isDraw } from './support/compiled'
 import { programHasOp } from '../shared/program-inspect.ts'
-import { answerProliferate } from './support/proliferate'
+import { answerProliferate } from './support/table-helpers'
 import {
   activateLandAbility,
   castSpell,

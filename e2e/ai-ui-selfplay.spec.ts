@@ -6,31 +6,9 @@
 import { resolve } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { createReadOnlyCardCatalog } from '../server/card-catalog.mjs'
-import { loadDeckPool, parseFlexibleDecklist, resolveDeckFromCatalog } from '../server/ai/deck-loader.mjs'
+import { BUILTIN_FALLBACK_DECK_SPECS, loadDeckPool, parseFlexibleDecklist, resolveDeckFromCatalog } from '../server/ai/deck-loader.mjs'
 import { createRng } from '../server/ai/rng.mjs'
 import { runUiSelfPlayGame, type AiDeckSpec } from './helpers/ai-ui-driver.ts'
-
-const BASELINE_GREEN = `
-Commander
-1 Omnath, Locus of Mana
-
-Deck
-40 Forest
-15 Llanowar Elves
-24 Grizzly Bears
-20 Leatherback Baloth
-`
-
-const BASELINE_RED = `
-Commander
-1 Krenko, Mob Boss
-
-Deck
-40 Mountain
-24 Goblin Piker
-15 Lightning Bolt
-20 Shivan Dragon
-`
 
 test.describe('AI Phase 3: Automated 2-AI Browser UI Self-Play', () => {
   test('plays AI-vs-AI games through real UI controls without errors or UI deadlocks', async ({ browser, request }) => {
@@ -52,10 +30,9 @@ test.describe('AI Phase 3: Automated 2-AI Browser UI Self-Play', () => {
         pool = loaded.decks as AiDeckSpec[]
       }
       if (pool.length === 0) {
-        pool = [
-          resolveDeckFromCatalog(parseFlexibleDecklist(BASELINE_GREEN), catalog, { deckName: 'Mono-Green Baseline' }) as AiDeckSpec,
-          resolveDeckFromCatalog(parseFlexibleDecklist(BASELINE_RED), catalog, { deckName: 'Mono-Red Baseline' }) as AiDeckSpec,
-        ]
+        pool = BUILTIN_FALLBACK_DECK_SPECS.map((spec) =>
+          resolveDeckFromCatalog(parseFlexibleDecklist(spec.decklist), catalog, { deckName: spec.deckName }) as AiDeckSpec,
+        )
       }
     } finally {
       catalog.close()

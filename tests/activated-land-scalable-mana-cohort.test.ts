@@ -270,7 +270,7 @@ describe('scalable and color-choice land mana cohort', () => {
     const state = createTurnState()
     const cave = createLand('Rhystic Cave')
     seats[0].battlefieldCards.push(cave)
-    seats[1].manaCounters.blue = 1
+    seats[1].manaCounters.blue = 0
     seats[1].restrictedManaCounters = {
       'second-spell': { white: 0, blue: 1, black: 0, red: 0, green: 0, colorless: 0 },
     }
@@ -315,7 +315,8 @@ describe('scalable and color-choice land mana cohort', () => {
       ok: false,
       error: expect.stringContaining('enough mana'),
     })
-    expect(seats[1].manaCounters.blue).toBe(1)
+    expect(seats[1].manaCounters.blue).toBe(0)
+    expect(seats[1].restrictedManaCounters['second-spell'].blue).toBe(1)
     expect(resolvePendingKeywordChoice(seats, state, 2, { value: 'decline' })).toMatchObject({
       ok: true,
       pendingPayment: true,

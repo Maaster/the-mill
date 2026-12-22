@@ -479,17 +479,6 @@ export function collectLifecycleKeywordTriggers({
       controllerSeatId: card.hauntControllerSeatId ?? seatId,
       label: ht.label ?? `${card.name}'s Haunt`,
     })
-  } else if (hauntEvent && Array.isArray(definition?.hauntInstructions)
-    && definition.hauntInstructions.every(isValidRuleInstruction)) {
-    abilities.push({
-      eventType: 'creature-died',
-      filterCardId: hauntEvent.cardId,
-      sourceCardId: card.id,
-      sourceCardSnapshot: card,
-      controllerSeatId: seatId,
-      label: `${card.name}'s Haunt`,
-      instructions: structuredClone(definition.hauntInstructions),
-    })
   }
   const alaundoEvent = sourceZone === 'exile' && Number.isSafeInteger(card.alaundoCastTriggerControllerSeatId)
     ? events.find((ev) => ev.type === 'alaundo-last-counter-removed' && ev.cardId === card.id)

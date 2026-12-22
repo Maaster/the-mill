@@ -332,3 +332,134 @@ export function loadDeckPool({
 
   return { decks, warnings }
 }
+
+export const BUILTIN_FALLBACK_CARDS = Object.freeze({
+  'omnath, locus of mana': {
+    name: 'Omnath, Locus of Mana',
+    type_line: 'Legendary Creature — Elemental',
+    mana_cost: '{2}{G}',
+    cmc: 3,
+    power: '1',
+    toughness: '1',
+    oracle_text: "You don't lose unspent green mana as steps and phases end.\nOmnath, Locus of Mana gets +1/+1 for each unspent green mana you have.",
+  },
+  forest: {
+    name: 'Forest',
+    type_line: 'Basic Land — Forest',
+    cmc: 0,
+    oracle_text: '({T}: Add {G}.)',
+  },
+  'llanowar elves': {
+    name: 'Llanowar Elves',
+    type_line: 'Creature — Elf Druid',
+    mana_cost: '{G}',
+    cmc: 1,
+    power: '1',
+    toughness: '1',
+    oracle_text: '{T}: Add {G}.',
+  },
+  'grizzly bears': {
+    name: 'Grizzly Bears',
+    type_line: 'Creature — Bear',
+    mana_cost: '{1}{G}',
+    cmc: 2,
+    power: '2',
+    toughness: '2',
+    oracle_text: '',
+  },
+  'leatherback baloth': {
+    name: 'Leatherback Baloth',
+    type_line: 'Creature — Beast',
+    mana_cost: '{G}{G}{G}',
+    cmc: 3,
+    power: '4',
+    toughness: '5',
+    oracle_text: '',
+  },
+  'krenko, mob boss': {
+    name: 'Krenko, Mob Boss',
+    type_line: 'Legendary Creature — Goblin Warrior',
+    mana_cost: '{2}{R}{R}',
+    cmc: 4,
+    power: '3',
+    toughness: '3',
+    oracle_text: '{T}: Create X 1/1 red Goblin creature tokens, where X is the number of Goblins you control.',
+  },
+  mountain: {
+    name: 'Mountain',
+    type_line: 'Basic Land — Mountain',
+    cmc: 0,
+    oracle_text: '({T}: Add {R}.)',
+  },
+  'goblin piker': {
+    name: 'Goblin Piker',
+    type_line: 'Creature — Goblin Warrior',
+    mana_cost: '{1}{R}',
+    cmc: 2,
+    power: '2',
+    toughness: '1',
+    oracle_text: '',
+  },
+  'lightning bolt': {
+    name: 'Lightning Bolt',
+    type_line: 'Instant',
+    mana_cost: '{R}',
+    cmc: 1,
+    oracle_text: 'Lightning Bolt deals 3 damage to any target.',
+  },
+  'shivan dragon': {
+    name: 'Shivan Dragon',
+    type_line: 'Creature — Dragon',
+    mana_cost: '{4}{R}{R}',
+    cmc: 6,
+    power: '5',
+    toughness: '5',
+    keywords: ['Flying'],
+    oracle_text: 'Flying\n{R}: Shivan Dragon gets +1/+0 until end of turn.',
+  },
+})
+
+export const BUILTIN_FALLBACK_DECK_SPECS = Object.freeze([
+  {
+    deckName: 'Mono-Green Baseline',
+    decklist: `
+Commander
+1 Omnath, Locus of Mana
+
+Deck
+40 Forest
+15 Llanowar Elves
+24 Grizzly Bears
+20 Leatherback Baloth
+`,
+  },
+  {
+    deckName: 'Mono-Red Baseline',
+    decklist: `
+Commander
+1 Krenko, Mob Boss
+
+Deck
+40 Mountain
+24 Goblin Piker
+15 Lightning Bolt
+20 Shivan Dragon
+`,
+  },
+])
+
+export function getBuiltinFallbackDecks(cardCatalog = null) {
+  const fallbackCatalog = {
+    findPlayableCardByName(name) {
+      const fromCatalog = typeof cardCatalog?.findPlayableCardByName === 'function'
+        ? cardCatalog.findPlayableCardByName(name)
+        : null
+      if (fromCatalog) return fromCatalog
+      return BUILTIN_FALLBACK_CARDS[String(name ?? '').trim().toLowerCase()] ?? null
+    },
+  }
+  return BUILTIN_FALLBACK_DECK_SPECS.map((spec) =>
+    resolveDeckFromCatalog(parseFlexibleDecklist(spec.decklist), fallbackCatalog, {
+      deckName: spec.deckName,
+    }))
+}

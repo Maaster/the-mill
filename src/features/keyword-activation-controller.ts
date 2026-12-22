@@ -2,7 +2,7 @@
 // Specialize, Station, Ninjutsu, Regenerate, Channel, Forecast, Augment, Aura Swap, etc.).
 // Extracted from ability-activation-controller.ts.
 
-import type { Socket } from 'socket.io-client'
+import type { TableSocket } from '../services/socket.ts'
 import type {
   BattlefieldCard,
   KeywordAbilityCostOption,
@@ -13,10 +13,9 @@ import type {
 } from '../models.ts'
 import type { PromptDialog } from '../ui/prompt-dialog.ts'
 import type { createAutoTapDialogController } from '../ui/auto-tap-dialog.ts'
-import type { collectAutoTapSources } from '../../shared/auto-tap.ts'
+import { hasCardSubtype, type collectAutoTapSources } from '../../shared/auto-tap.ts'
 import type { TargetGroupValue } from './target-group-prompt.ts'
 import { manaCostText } from '../../shared/mana-cost.ts'
-import { hasCardSubtype } from './land-controller.ts'
 import {
   emitWithTargetGroupLoop,
   getCardCounterTypes,
@@ -46,7 +45,7 @@ export type KeywordAbilityName =
   | 'disguise' | 'exhaust'
 
 type KeywordActivationDeps = {
-  socket: Socket
+  socket: TableSocket
   promptDialog: PromptDialog
   autoTapDialog?: ReturnType<typeof createAutoTapDialogController>
   getSeats: () => SeatSnapshot[]

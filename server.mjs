@@ -1,5 +1,5 @@
 import { createServer } from 'node:http'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Server } from 'socket.io'
@@ -13,16 +13,16 @@ import {
   createSocketIoCorsOptions,
   isAllowedCorsOrigin,
 } from './server/app/http-routes.mjs'
+import { createSiteAuth, createSlidingRateLimiter } from './server/app/site-auth.mjs'
 import { createTableManager, DEFAULT_TABLE_ID } from './server/app/table-manager.mjs'
 import { createTestRouteHandler } from './server/app/test-routes.mjs'
-import { registerManualSandboxHandlers } from './server/app/sockets/manual-sandbox-handlers.mjs'
-import { registerRulesGameplayHandlers } from './server/app/sockets/rules-gameplay-handlers.mjs'
-import { registerSessionAndDeckHandlers, respond } from './server/app/sockets/session-and-deck-handlers.mjs'
+import { registerTableSocketHandlers, respond } from './server/app/sockets/index.mjs'
+import { APP_VERSION as BACKEND_VERSION } from './server/version.mjs'
+
+export { BACKEND_VERSION }
 
 const serverDir = dirname(fileURLToPath(import.meta.url))
 const staticFilesPath = join(serverDir, 'dist')
-const packageMetadata = JSON.parse(readFileSync(join(serverDir, 'package.json'), 'utf8'))
-export const BACKEND_VERSION = typeof packageMetadata?.version === 'string' ? packageMetadata.version : '0.1.0'
 
 const PAUSED_ALLOWED_EVENTS = new Set(['zone-view', 'ask-judge', 'resume-seat', 'disconnect'])
 const COMPLETED_ALLOWED_EVENTS = new Set(['zone-view', 'ask-judge', 'disconnect'])
@@ -61,7 +61,12 @@ export async function createTableServer(options = {}) {
     imageSyncDelayMs,
     judgeConfig = {},
     crPath,
+    sitePassword = testMode ? '' : (process.env.SITE_PASSWORD ?? ''),
+    trustProxy = process.env.TRUST_PROXY !== '0',
+    enableResetVote = !testMode && persistState,
   } = options
+
+  const siteAuth = createSiteAuth({ sitePassword, trustProxy })
 
   const ownsCardCatalog = !providedCardCatalog
   const cardCatalog = providedCardCatalog ?? await createCardCatalog(cardDatabasePath)
@@ -80,6 +85,7 @@ export async function createTableServer(options = {}) {
     legacyTableStatePath: tableStatePath,
     backendVersion: BACKEND_VERSION,
     testMode,
+    enableResetVote,
     savedDecksPath,
     playersPath,
     staticDir,
@@ -122,9 +128,15 @@ export async function createTableServer(options = {}) {
     withLocalImages,
     savedDecks,
     playerProfiles,
+    siteAuth,
+    trustProxy,
   }, testRouteHandler))
+  httpServer.headersTimeout = 20_000
+  httpServer.requestTimeout = 60_000
+  httpServer.keepAliveTimeout = 5_000
 
   const io = new Server(httpServer, {
+    maxHttpBufferSize: testMode ? 1_000_000 : 512 * 1024,
     cors: createSocketIoCorsOptions(),
     allowRequest: (request, callback) => {
       if (isAllowedCorsOrigin(request?.headers?.origin, request)) {
@@ -134,19 +146,38 @@ export async function createTableServer(options = {}) {
       callback('Origin not allowed', false)
     },
   })
+  io.use((socket, next) => {
+    if (!siteAuth.isAuthenticated(socket.request)) {
+      next(new Error('authentication-required'))
+      return
+    }
+    next()
+  })
   tableManager.setIo(io)
 
   io.on('connection', (socket) => {
     const rawSocketOn = socket.on.bind(socket)
     const rawSocketOff = socket.off.bind(socket)
+    const socketEventLimiter = testMode
+      ? null
+      : createSlidingRateLimiter({ windowMs: 5_000, maxRequests: 150, maxBuckets: 4 })
     let currentCtx = null
     let tableListeners = []
 
     function wrapSafeHandler(eventName, handler, guardCtx = null) {
       return (...args) => {
         const maybeAck = typeof args[args.length - 1] === 'function' ? args[args.length - 1] : undefined
+        if (socketEventLimiter && eventName !== 'disconnect' && !socketEventLimiter.allow('events').allowed) {
+          respond(maybeAck, { ok: false, error: 'Too many actions in a short period. Please slow down.' })
+          return
+        }
         if (guardCtx && eventName !== 'disconnect') {
-          const status = guardCtx.getTableMeta?.()?.status
+          const meta = guardCtx.getTableMeta?.()
+          if (guardCtx.tableId !== DEFAULT_TABLE_ID && !meta) {
+            respond(maybeAck, { ok: false, error: 'Table no longer exists.' })
+            return
+          }
+          const status = meta?.status
           if (status === 'paused' && !PAUSED_ALLOWED_EVENTS.has(eventName)) {
             respond(maybeAck, { ok: false, error: 'This table is paused. Resume it to continue playing.' })
             return
@@ -171,6 +202,35 @@ export async function createTableServer(options = {}) {
       }
     }
 
+    const DISCONNECT_GRACE_MS = 30_000
+
+    function checkActiveTableSocketPermission(tableId, actionLabel) {
+      if (typeof tableId !== 'string' || !tableId) return null
+      const targetMeta = tableManager.getTableMeta(tableId)
+      if (!targetMeta || targetMeta.status !== 'active') return null
+      const targetCtx = tableManager.isLoaded(tableId) ? tableManager.getTable(tableId) : null
+      if (!targetCtx) return null
+      const getSeatSocketId = (seat) => seat?.ownerSocketId ?? seat?.socketId ?? null
+      const now = Date.now()
+      const hasActiveOrGraceHuman = targetCtx.seats.some((seat) =>
+        seat.isAi !== true
+        && (Boolean(getSeatSocketId(seat))
+          || (Boolean(seat.resumeToken)
+            && Number.isFinite(seat.lastDisconnectedAt)
+            && now - seat.lastDisconnectedAt < DISCONNECT_GRACE_MS)))
+      if (!hasActiveOrGraceHuman) return null
+      const isSeatedCaller = targetCtx.seats.some((seat) =>
+        getSeatSocketId(seat) === socket.id
+        || (Boolean(seat.resumeToken) && seat.lastDisconnectedSocketId === socket.id))
+      if (!isSeatedCaller) {
+        return {
+          ok: false,
+          error: `Only a seated player can ${actionLabel} an active table with connected players.`,
+        }
+      }
+      return null
+    }
+
     function detachFromCurrentTable({ isDisconnecting = false } = {}) {
       if (!currentCtx) return
       const prevCtx = currentCtx
@@ -190,7 +250,7 @@ export async function createTableServer(options = {}) {
         prevCtx.emitToTable('zone-viewers', prevCtx.zoneViewers.list())
         const seat = prevCtx.getSocketSeat(socket.id)
         if (seat) {
-          const disconnected = disconnectSeat(seat, socket.id)
+          const disconnected = disconnectSeat(seat, socket.id, { recordGrace: isDisconnecting })
           if (disconnected) prevCtx.broadcastTable()
         }
       }
@@ -229,9 +289,7 @@ export async function createTableServer(options = {}) {
         },
       })
 
-      registerSessionAndDeckHandlers(scopedSocket, targetCtx)
-      registerRulesGameplayHandlers(scopedSocket, targetCtx)
-      registerManualSandboxHandlers(scopedSocket, targetCtx)
+      registerTableSocketHandlers(scopedSocket, targetCtx)
 
       targetCtx.emitTableSyncToSocket(socket)
       const meta = targetCtx.getTableMeta?.()
@@ -262,13 +320,25 @@ export async function createTableServer(options = {}) {
     }))
 
     rawSocketOn('rename-table', wrapSafeHandler('rename-table', (payload, acknowledge) => {
+      if (typeof payload === 'function') {
+        acknowledge = payload
+        payload = {}
+      }
       const tableId = typeof payload?.tableId === 'string' ? payload.tableId : currentCtx?.tableId
+      const denied = checkActiveTableSocketPermission(tableId, 'rename')
+      if (denied) return respond(acknowledge, denied)
       const res = tableManager.renameTable(tableId, payload?.name)
       respond(acknowledge, res)
     }))
 
     rawSocketOn('delete-table', wrapSafeHandler('delete-table', (payload, acknowledge) => {
+      if (typeof payload === 'function') {
+        acknowledge = payload
+        payload = {}
+      }
       const tableId = typeof payload === 'string' ? payload : payload?.tableId
+      const denied = checkActiveTableSocketPermission(tableId, 'delete')
+      if (denied) return respond(acknowledge, denied)
       const res = tableManager.deleteTable(tableId)
       respond(acknowledge, res)
     }))
@@ -281,6 +351,8 @@ export async function createTableServer(options = {}) {
       const tableId = typeof payload === 'string'
         ? payload
         : (typeof payload?.tableId === 'string' ? payload.tableId : currentCtx?.tableId ?? DEFAULT_TABLE_ID)
+      const denied = checkActiveTableSocketPermission(tableId, 'pause')
+      if (denied) return respond(acknowledge, denied)
       const res = tableManager.pauseTable(tableId)
       respond(acknowledge, res)
     }))
@@ -305,6 +377,8 @@ export async function createTableServer(options = {}) {
       const tableId = typeof payload === 'string'
         ? payload
         : (typeof payload?.tableId === 'string' ? payload.tableId : currentCtx?.tableId ?? DEFAULT_TABLE_ID)
+      const denied = checkActiveTableSocketPermission(tableId, 'complete')
+      if (denied) return respond(acknowledge, denied)
       const res = tableManager.completeTable(tableId)
       respond(acknowledge, res)
     }))

@@ -13,8 +13,8 @@ import { block as __imp_block_4, finishBlocks as __imp_finishBlocks_5 } from './
 import { familyTable } from './support/family-table'
 import { dealDamageForRules } from '../server/rules-state/rules-damage.mjs'
 import { resolveLandcycling } from '../server/table/library-actions.mjs'
-import { answerProliferate } from './support/proliferate'
-import { authoredByNames } from './support/authored-lookup'
+import { answerProliferate } from './support/table-helpers'
+import { authoredByNames } from './support/compiled'
 const family = authoredByNames(["Sapphire Charm"])
 const __imp_family_6 = authoredByNames(["Savage Alliance","Isengard Unleashed","Taunt from the Rampart","Hurl into History","Expel the Interlopers","Increasing Confusion","Rites of Initiation"])
 const __imp_family_7 = authoredByNames(["Run Wild","Touch of Vitae","Journey of Discovery","Rhystic Lightning","Psychic Transfer","Disharmony"])

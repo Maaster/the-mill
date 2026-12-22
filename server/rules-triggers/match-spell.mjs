@@ -6,10 +6,62 @@ import { creatureSpellSharesNoTypeWithFieldOrGraveyard } from '../engine/domains
 import { noteFirstSpellTypeCastThisTurn } from '../engine/domains/zone-statics-and-locks.mjs'
 import { getGlobalNoncreatureSpellsCastThisTurn } from '../engine/domains/combat-and-damage-shields.mjs'
 import { getCounteredSpellMeta } from '../engine/turn-history.mjs'
-import { spellTargetsAnyMatches, spellTargetsOnlyMatches, targetingStackKindMatches } from '../engine/stack-target-filters.mjs'
+import { matchesObject } from '../engine/filters.mjs'
 import { deriveCardCharacteristics, findBattlefieldCard, isCreature } from '../rules-characteristics.mjs'
+import { inferTargetsFromInstructions } from '../rules-targeting.mjs'
 import { matchesManaSource, matchesSpellCard } from '../rules-state.mjs'
 import { getCounterAmount } from '../rules-state/rules-counters.mjs'
+
+// B17: what a spell (or an ability) on the stack targets, for cast and activation triggers (CR 115.1).
+function targetedObjects(turnState, event) {
+  const objects = new Map()
+  for (const cardId of Array.isArray(event.spellTargetCardIds) ? event.spellTargetCardIds : []) {
+    if (typeof cardId === 'string') objects.set(`card:${cardId}`, { cardId })
+  }
+  for (const seatId of Array.isArray(event.spellTargetSeatIds) ? event.spellTargetSeatIds : []) {
+    if (Number.isSafeInteger(seatId)) objects.set(`seat:${seatId}`, { seatId })
+  }
+  const live = typeof event.stackObjectId === 'string' ? (turnState.stack ?? []).find((item) => item.id === event.stackObjectId) : null
+  const liveTargets = live?.targets?.length ? live.targets : live ? inferTargetsFromInstructions(live.instructions ?? []) : []
+  const snapshotTargets = [...(event.stackObjectSnapshot?.targets ?? []), ...liveTargets]
+  for (const target of snapshotTargets) {
+    if (typeof target?.stackObjectId === 'string') objects.set(`stack:${target.stackObjectId}`, { stackObjectId: target.stackObjectId })
+    else if (typeof target?.cardId === 'string') objects.set(`card:${target.cardId}`, { cardId: target.cardId })
+    else if (Number.isSafeInteger(target?.seatId)) objects.set(`seat:${target.seatId}`, { seatId: target.seatId })
+  }
+  const snapshot = event.stackObjectSnapshot ?? {}
+  if (typeof snapshot.targetCardId === 'string') objects.set(`card:${snapshot.targetCardId}`, { cardId: snapshot.targetCardId })
+  for (const cardId of Array.isArray(snapshot.targetCardIds) ? snapshot.targetCardIds : []) {
+    if (typeof cardId === 'string') objects.set(`card:${cardId}`, { cardId })
+  }
+  if (Number.isSafeInteger(snapshot.targetSeatId)) objects.set(`seat:${snapshot.targetSeatId}`, { seatId: snapshot.targetSeatId })
+  if (typeof snapshot.targetStackObjectId === 'string') objects.set(`stack:${snapshot.targetStackObjectId}`, { stackObjectId: snapshot.targetStackObjectId })
+  return [...objects.values()]
+}
+
+function permanentMatches(seats, turnState, definition, cardId, where) {
+  const found = findBattlefieldCard(seats, cardId)
+  if (!found) return false
+  if (where === 'source') return cardId === definition.sourceCardId
+  return matchesObject({ seats, turnState, bindings: {}, subject: null,
+    stackObject: { controllerSeatId: definition.controllerSeatId, sourceCardId: definition.sourceCardId } }, found.card, found.seat, where)
+}
+
+export function spellTargetsOnlyMatches(seats, turnState, definition, event) {
+  const objects = targetedObjects(turnState, event)
+  return objects.length === 1 && typeof objects[0].cardId === 'string'
+    && permanentMatches(seats, turnState, definition, objects[0].cardId, definition.event.spellTargetsOnly)
+}
+
+export function spellTargetsAnyMatches(seats, turnState, definition, event) {
+  return targetedObjects(turnState, event).some((object) => typeof object.cardId === 'string'
+    && permanentMatches(seats, turnState, definition, object.cardId, definition.event.spellTargetsAny))
+}
+
+export function targetingStackKindMatches(turnState, definition, event) {
+  const live = typeof event.stackObjectId === 'string' ? (turnState.stack ?? []).find((item) => item.id === event.stackObjectId) : null
+  return live?.kind === definition.event.targetingStackKind
+}
 
 export function matchSpellPredicates(matchCtx) {
   const { seats, turnState, event, definition, state } = matchCtx
@@ -165,7 +217,7 @@ export function matchSpellPredicates(matchCtx) {
         && /\bCreature\b/i.test(deriveCardCharacteristics(target.card, turnState.continuousEffects ?? [], seats, turnState).typeLine ?? '')
     })) return false
   // B17: "a spell that targets only this creature / only a single creature you control",
-  // "if it targets one or more other permanents you control" (server/engine/stack-target-filters.mjs).
+  // "if it targets one or more other permanents you control".
   if (definition.event.spellTargetsOnly !== undefined && !spellTargetsOnlyMatches(seats, turnState, definition, event)) return false
   if (definition.event.spellTargetsAny !== undefined && !spellTargetsAnyMatches(seats, turnState, definition, event)) return false
   if (definition.event.targetingStackKind !== undefined && !targetingStackKindMatches(turnState, definition, event)) return false

@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto'
 import { refreshBattlefieldRuleEffects } from '../card-rules.mjs'
-import { importBoardstateIntoContext } from '../table/boardstate-export.mjs'
+import { importBoardstateIntoContext } from '../table/boardstate-import.mjs'
 import { readJsonRequest, respondJson } from './http-routes.mjs'
 
 const PLACEHOLDER_CARD_IMAGE = 'https://cards.scryfall.io/normal/front/0/0/00000000-0000-0000-0000-000000000000.jpg'
 
-export function buildSeedCard(ctx, entry, seatId, zone, index = 0) {
+function buildSeedCard(ctx, entry, seatId, zone, index = 0) {
   const spec = typeof entry === 'string' ? { name: entry } : { ...(entry ?? {}) }
   const catalogCard = typeof spec.catalogId === 'string' && typeof ctx.cardCatalog?.findCardById === 'function'
     ? ctx.cardCatalog.findCardById(spec.catalogId)

@@ -14,9 +14,10 @@ import {
 import { currentManaValue, printedManaCost, cardTypeLineInZone } from './object-characteristics.mjs'
 import { leftSourceEntry, liveSourceEntry, objectNowOrLast } from './source-object.mjs'
 import { getCounterAmount, getPermanentCounterTypes } from '../rules-state/rules-counters.mjs'
-import { collectBattlefield, matchesObject } from './filters.mjs'
+import { collectBattlefield, isFaceDownObject, matchesObject } from './filters.mjs'
 import {
   deriveCardCharacteristics,
+  findBattlefieldCard,
   getCreatureTypes,
   getPartyMemberCount,
   getSeatCommanders,
@@ -214,8 +215,15 @@ export const AGGREGATE_QUANTITY_HANDLERS = Object.freeze({
   },
   distinctNames(ctx, quantity) {
     if (!quantity.distinctNames) return UNMATCHED
-    return new Set(collectBattlefield(ctx, quantity.distinctNames)
-      .map(({ card }) => String(card.name ?? '').toLocaleLowerCase('en'))).size
+    const names = new Set()
+    for (const { card } of collectBattlefield(ctx, quantity.distinctNames)) {
+      if (isFaceDownObject(card) || card.hasNoName === true) continue
+      const ch = deriveCardCharacteristics(card, ctx.turnState?.continuousEffects ?? [], ctx.seats, ctx.turnState)
+      const rawName = ch?.name !== undefined ? ch.name : card.name
+      const normalized = String(rawName ?? '').trim().toLocaleLowerCase('en')
+      if (normalized) names.add(normalized)
+    }
+    return names.size
   },
   distinctColors(ctx, quantity) {
     if (!quantity.distinctColors) return UNMATCHED
@@ -440,14 +448,14 @@ export const AGGREGATE_QUANTITY_HANDLERS = Object.freeze({
     return quantity.librarySize ? (resolvePlayer(ctx, quantity.librarySize)?.mainDeck?.length ?? 0) : UNMATCHED
   },
   highestLifeTotal(ctx, quantity) {
-    return quantity.highestLifeTotal
-      ? Math.max(...ctx.seats.filter((seat) => !seat.isEliminated && Number.isSafeInteger(seat.lifeTotal)).map((seat) => seat.lifeTotal))
-      : UNMATCHED
+    if (!quantity.highestLifeTotal) return UNMATCHED
+    const lives = ctx.seats.filter((seat) => !seat.isEliminated && Number.isSafeInteger(seat.lifeTotal)).map((seat) => seat.lifeTotal)
+    return lives.length > 0 ? Math.max(...lives) : 0
   },
   lowestLifeTotal(ctx, quantity) {
-    return quantity.lowestLifeTotal
-      ? Math.min(...ctx.seats.filter((seat) => !seat.isEliminated && Number.isSafeInteger(seat.lifeTotal)).map((seat) => seat.lifeTotal))
-      : UNMATCHED
+    if (!quantity.lowestLifeTotal) return UNMATCHED
+    const lives = ctx.seats.filter((seat) => !seat.isEliminated && Number.isSafeInteger(seat.lifeTotal)).map((seat) => seat.lifeTotal)
+    return lives.length > 0 ? Math.min(...lives) : 0
   },
   fewestControlledCount(ctx, quantity) {
     if (!quantity.fewestControlledCount) return UNMATCHED
@@ -657,6 +665,12 @@ export const AGGREGATE_QUANTITY_HANDLERS = Object.freeze({
     if (quantity.aggregate === 'greatestPower' || quantity.aggregate === 'sumPower' || quantity.aggregate === 'sumToughness') {
       const stat = quantity.aggregate === 'sumToughness' ? 'toughness' : 'power'
       const values = matched.map(({ card }) => {
+        const onField = findBattlefieldCard(ctx.seats, card.id)
+        if (onField && onField.card === card) {
+          const ch = deriveCardCharacteristics(card, ctx.turnState?.continuousEffects ?? [], ctx.seats, ctx.turnState)
+          const n = Number(ch?.[stat])
+          return Number.isFinite(n) ? n : 0
+        }
         const raw = card?.[stat] ?? card?.card_faces?.[0]?.[stat]
         const n = Number(raw)
         return Number.isFinite(n) ? n : 0

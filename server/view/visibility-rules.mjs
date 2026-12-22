@@ -125,7 +125,7 @@ export function isPublicScope(viewerSeatId) {
   return viewerSeatId === null || viewerSeatId === undefined
 }
 
-export function getViewerVisibleSeatIds(seats, turnState, viewerSeatId) {
+function getViewerVisibleSeatIds(seats, turnState, viewerSeatId) {
   if (isPublicScope(viewerSeatId)) return []
   const ids = [viewerSeatId]
   const ctrl = turnState?.controlledPlayerTurn
@@ -297,6 +297,9 @@ export function getPublicTurnState(turnState, viewerSeatId = null, seats = null)
   }
   // Project CR 116.2 special actions from the original turnState (which holds Symbol-keyed buckets).
   delete publicState.p63dGuardianAngelActions
+  delete publicState.persistedPlayerGameStats
+  delete publicState.persistedGameDamageHistory
+  delete publicState.persistedCreatureAttackCounts
   const viewerSeat = Array.isArray(seats) && Number.isSafeInteger(viewerSeatId)
     ? seats.find((seat) => seat?.id === viewerSeatId) ?? null
     : null

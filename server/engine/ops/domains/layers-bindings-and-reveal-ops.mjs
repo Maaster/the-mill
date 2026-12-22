@@ -1,24 +1,26 @@
 // Comprehensive Rules domain effect operations: layers-pt-type-color.
 
 import { deriveCardCharacteristics, findBattlefieldCard, isCreature } from '../../../rules-characteristics.mjs'
-import { putPermanentCardOntoBattlefield } from '../../../rules-permanents.mjs'
+import { createCardCopyTokenForRules, putPermanentCardOntoBattlefield } from '../../../rules-permanents.mjs'
 import { adjustPermanentCounterForRules, exilePermanentForRules } from '../../../rules-state.mjs'
-import { putCardIntoGraveyard } from '../../../rules-state/graveyard-moves.mjs'
 import { addPlayerEffect } from '../../../rules-state/player-effects.mjs'
 import { moveCardToExile } from '../../../table/card-movement.mjs'
+import { setChaosMoonModeThisTurn } from '../../domains/zone-and-target-rules.mjs'
 import { getDimensionalBreachPoolById, registerDimensionalBreachPool } from '../../domains/zone-statics-and-locks.mjs'
+import { linkExiledCard } from '../../exile-and-escape-helpers.mjs'
 import { BINDING_NAME, liveSourceEntry, PLAYER_REF, resolvePlayer } from '../../refs.mjs'
-import { boolean, literal, optional, string } from '../../schema.mjs'
+import { arrayOf, integer, optional, string } from '../../schema.mjs'
 import { defineOp } from '../define.mjs'
 import {
+  defineAdaptedOp,
   getCardTypesFromLine,
   isPermanentTypeLine,
   readBoundCardIds,
   selectedIdsFromAnswer,
-  targetCardIdsOf,
+  slotCardId,
   typeHead,
 } from './op-context-helpers.mjs'
-import { addP65eCounter, findExileCard, putCardInExile, syncCounts } from './op-zone-helpers.mjs'
+import { addP65eCounter, findExileCard, pushContinuous, putCardInExile, syncCounts } from './op-zone-helpers.mjs'
 
 function creatureSubtypesOf(typeLine) {
   const parts = String(typeLine ?? '').split(/\s+[—-]\s+/, 2)
@@ -310,7 +312,245 @@ export const stromgaldSpyRevealHand = defineOp({
   describe: () => 'defending player plays with hand revealed while source remains on battlefield',
 })
 
+// ---------------------------------------------------------------------------
+// 39. Chaos Moon (#77): Count all permanents; odd -> red creatures +1/+1 &
+//     tapping Mountain adds extra {R} until EOT; even -> red creatures -1/-1 &
+//     tapping Mountain produces {C} instead until EOT.
+// ---------------------------------------------------------------------------
+const p64eChaosMoon = defineOp({
+  op: 'p64eChaosMoon',
+  fields: {},
+  execute(ctx) {
+    const totalPermanents = ctx.seats.reduce((sum, s) => sum + (s.isEliminated ? 0 : (s.battlefieldCards ?? []).length), 0)
+    const isOdd = totalPermanents % 2 === 1
+    const mode = isOdd ? 'odd' : 'even'
+    setChaosMoonModeThisTurn(ctx.turnState, mode)
+    const delta = isOdd ? 1 : -1
+    const redCreatureIds = []
+    for (const s of ctx.seats) {
+      if (s.isEliminated) continue
+      for (const p of s.battlefieldCards ?? []) {
+        const ch = deriveCardCharacteristics(p, ctx.turnState.continuousEffects ?? [], ctx.seats, ctx.turnState)
+        if (isCreature(p, ch) && (ch.colors ?? []).includes('R')) {
+          redCreatureIds.push(p.id)
+        }
+      }
+    }
+    if (redCreatureIds.length > 0) {
+      pushContinuous(ctx, {
+        sourceCardId: ctx.stackObject.sourceCardId,
+        controllerSeatId: ctx.stackObject.controllerSeatId,
+        duration: 'endOfTurn',
+        affectedCardIds: redCreatureIds,
+        layer: 'powerToughnessModify',
+        operation: { type: 'modifyPowerToughness', power: delta, toughness: delta },
+      })
+    }
+    return undefined
+  },
+  describe: () => 'Chaos Moon count permanents and apply odd/even P/T and Mountain mana rules until EOT',
+})
+
+// ---------------------------------------------------------------------------
+// 38. Taskmaster, Mercenary Mimic (#76): Until your next turn, becomes a copy
+//     of up to one target creature on BF or creature card in GY, except name
+//     Taskmaster, Mercenary Mimic and legendary Human Mercenary Villain creature.
+// ---------------------------------------------------------------------------
+const p64eTaskmasterCopy = defineOp({
+  op: 'p64eTaskmasterCopy',
+  fields: {},
+  execute(ctx) {
+    const src = findBattlefieldCard(ctx.seats, ctx.stackObject.sourceCardId)
+    const targetId = slotCardId(ctx)
+    if (!src || typeof targetId !== 'string') return undefined
+    let template = findBattlefieldCard(ctx.seats, targetId)?.card ?? null
+    if (!template) {
+      for (const s of ctx.seats) {
+        const c = (s.graveyardCards ?? []).find((x) => x.id === targetId)
+        if (c) { template = c; break }
+      }
+    }
+    if (!template) return undefined
+    const parsedPower = Number.parseInt(String(template.power ?? ''), 10)
+    const parsedToughness = Number.parseInt(String(template.toughness ?? ''), 10)
+    pushContinuous(ctx, {
+      sourceCardId: src.card.id,
+      controllerSeatId: ctx.stackObject.controllerSeatId,
+      duration: 'untilControllerNextTurn',
+      expiresForSeatId: ctx.stackObject.controllerSeatId,
+      grantedAtTurnNumber: ctx.turnState.turnNumber ?? 1,
+      createdTurnNumber: ctx.turnState.turnNumber ?? 1,
+      controllerCompletedTurnsAtCreation: ctx.turnState.completedTurnsBySeatId?.[ctx.stackObject.controllerSeatId] ?? 0,
+      targetCardId: src.card.id,
+      affectedExits: { [src.card.id]: src.card.battlefieldExits ?? 0 },
+      layer: 'copy',
+      operation: {
+        type: 'copyCharacteristics',
+        name: 'Taskmaster, Mercenary Mimic',
+        typeLine: 'Legendary Creature — Human Mercenary Villain',
+        colors: [...(template.colors ?? [])],
+        power: Number.isSafeInteger(parsedPower) ? parsedPower : 0,
+        toughness: Number.isSafeInteger(parsedToughness) ? parsedToughness : 0,
+        keywords: [...(template.keywords ?? [])],
+        sourceTemplateCard: structuredClone(template),
+      },
+    })
+    return undefined
+  },
+  describe: () => 'Taskmaster copy battlefield creature or graveyard creature card until next turn',
+})
+
+const p64fBloodthirstyAdversaryResolve = defineAdaptedOp({
+  op: 'p64fBloodthirstyAdversaryResolve',
+  fields: {
+    count: integer({ min: 1, max: 99 }),
+    targetIds: optional(arrayOf(string({ maxLength: 64 }))),
+    bind: BINDING_NAME,
+  },
+  execute(ctx, step) {
+    const controller = ctx.seats.find((s) => s.id === ctx.stackObject.controllerSeatId && !s.isEliminated)
+    if (!controller) return undefined
+    const live = findBattlefieldCard(ctx.seats, ctx.stackObject.sourceCardId)
+    if (live) {
+      adjustPermanentCounterForRules(live.seat, live.card, '+1/+1', step.count, ctx.events, ctx.turnState)
+    }
+    const targetIds = Array.isArray(step.targetIds) && step.targetIds.length > 0
+      ? step.targetIds
+      : (ctx.stackObject.targets ?? []).map((t) => t?.cardId).filter((id) => typeof id === 'string')
+    const copies = []
+    controller.exileCards ??= []
+    for (const cid of targetIds) {
+      const idx = (controller.graveyardCards ?? []).findIndex((c) => c.id === cid)
+      if (idx === -1) continue
+      const [card] = controller.graveyardCards.splice(idx, 1)
+      card.exiledFaceDown = false
+      controller.exileCards.push(card)
+      ctx.events.push({ type: 'card-exiled', cardId: card.id, seatId: controller.id, cardName: card.name, fromZone: 'graveyard' })
+      copies.push({ cardId: card.id, seatId: controller.id, zone: 'exile', copyCard: structuredClone(card) })
+    }
+    controller.graveyardCount = (controller.graveyardCards ?? []).length
+    ctx.bindings[step.bind] = copies
+    return undefined
+  },
+  describe: () => 'put +1/+1 counters on source, exile targeted graveyard spells, and bind copies',
+})
+
+// ---------------------------------------------------------------------------
+// 8. Twilight Diviner (#70): copy one of the bound entering creatures
+// ---------------------------------------------------------------------------
+const p64fTwilightDivinerCopy = defineAdaptedOp({
+  op: 'p64fTwilightDivinerCopy',
+  decides: true,
+  fields: {
+    entering: BINDING_NAME,
+  },
+  execute(ctx, step, resume = {}) {
+    const controller = ctx.seats.find((s) => s.id === ctx.stackObject.controllerSeatId && !s.isEliminated)
+    if (!controller) return undefined
+    const ids = readBoundCardIds(ctx, step.entering)
+    const candidates = ids.map((id) => {
+      const live = findBattlefieldCard(ctx.seats, id)
+      if (live) return { cardId: id, card: live.card }
+      const lki = (ctx.turnState?.lastKnownInformation ?? []).findLast((e) => e.cardId === id)
+      return lki?.card ? { cardId: id, card: lki.card } : null
+    }).filter(Boolean)
+    if (candidates.length === 0) return undefined
+
+    let chosenCard = candidates[0].card
+    if (candidates.length > 1) {
+      if (resume.stage !== 'chosen') {
+        return {
+          suspend: {
+            stage: 'chosen',
+            decision: {
+              kind: 'chooseOption',
+              chooserSeatId: controller.id,
+              prompt: 'Twilight Diviner: choose one of those creatures to copy.',
+              options: candidates.map((c) => ({ value: c.cardId, label: c.card.name ?? c.cardId })),
+            },
+          },
+        }
+      }
+      const picked = candidates.find((c) => c.cardId === resume.answer?.value)
+      chosenCard = picked ? picked.card : candidates[0].card
+    }
+
+    createCardCopyTokenForRules(ctx.seats, ctx.turnState, controller, chosenCard, {}, ctx.events)
+    return undefined
+  },
+  describe: () => 'create a token copy of one of the bound entering creatures',
+})
+
+// ============================================================================
+// #37 Mimeoplasm, Revered One: As Mimeoplasm enters, exile up to X creature
+//     cards from your graveyard; enters with 3 +1/+1 counters per exiled card.
+// ============================================================================
+const p65aMimeoplasmEntry = defineOp({
+  op: 'p65aMimeoplasmEntry',
+  decides: true,
+  fields: {},
+  execute(ctx, _step, resume = {}) {
+    const seat = ctx.seats.find((s) => s.id === ctx.stackObject.controllerSeatId && !s.isEliminated)
+    const mimeo = findBattlefieldCard(ctx.seats, ctx.stackObject.sourceCardId)
+    const mimeoCardId = mimeo?.card?.id ?? ctx.stackObject.sourceCardId
+    const mimeoExits = mimeo?.card?.battlefieldExits ?? ctx.stackObject.cardSnapshot?.battlefieldExits ?? 0
+    if (!seat || typeof mimeoCardId !== 'string') return undefined
+    const maxX = Math.max(0, Number.isSafeInteger(ctx.stackObject.xValue) ? ctx.stackObject.xValue
+      : (Number.isSafeInteger(ctx.stackObject.cardSnapshot?.spellXValue) ? ctx.stackObject.cardSnapshot.spellXValue
+        : (Number.isSafeInteger(mimeo?.card?.announcedX) ? mimeo.card.announcedX
+          : (Number.isSafeInteger(mimeo?.card?.resolvedXValue) ? mimeo.card.resolvedXValue : 0))))
+    if (resume?.state) {
+      const picked = Array.isArray(resume.answer?.cardIds)
+        ? resume.answer.cardIds
+        : Array.isArray(resume.answer?.selectedCardIds)
+          ? resume.answer.selectedCardIds
+        : (typeof resume.answer?.value === 'string' && resume.answer.value ? [resume.answer.value] : [])
+      let exiledCount = 0
+      for (const cid of picked.slice(0, maxX)) {
+        const gIdx = (seat.graveyardCards ?? []).findIndex((c) => c.id === cid)
+        if (gIdx < 0) continue
+        const card = seat.graveyardCards[gIdx]
+        const moved = moveCardToExile(ctx.seats, { id: card.id, sourceZone: 'graveyard', sourceSeatId: seat.id, targetSeatId: seat.id })
+        if (!moved.ok) continue
+        linkExiledCard(card, ctx.stackObject, mimeoCardId)
+        ctx.events.push({ type: 'card-exiled', seatId: seat.id, cardId: card.id, cardName: card.name, from: 'graveyard' })
+        exiledCount += 1
+      }
+      if (exiledCount > 0) {
+        if (mimeo) {
+          adjustPermanentCounterForRules(mimeo.seat, mimeo.card, '+1/+1', exiledCount * 3, ctx.events, ctx.turnState)
+        } else if (ctx.stackObject?.kind === 'spell') {
+          ctx.stackObject.entryPlusOneCounters = Math.min(999,
+            (Number.isSafeInteger(ctx.stackObject.entryPlusOneCounters) ? ctx.stackObject.entryPlusOneCounters : 0) + exiledCount * 3)
+        }
+      }
+      return undefined
+    }
+    if (maxX <= 0) return undefined
+    const candidates = (seat.graveyardCards ?? [])
+      .filter((c) => /\bCreature\b/i.test(String(c?.type_line ?? '')))
+      .map((c) => ({ id: c.id, name: c.name, seatId: seat.id }))
+    if (candidates.length === 0) return undefined
+    return {
+      decision: {
+        type: 'chooseObjects',
+        chooserSeatId: seat.id,
+        prompt: `Mimeoplasm, Revered One: Exile up to ${maxX} creature card(s) from your graveyard.`,
+        min: 0,
+        max: Math.min(maxX, candidates.length),
+        options: candidates,
+      },
+      state: { maxX },
+    }
+  },
+})
+
 export const LAYERS_BINDINGS_AND_REVEAL_OPS = [
+  p64eChaosMoon,
+  p64eTaskmasterCopy,
+  p64fBloodthirstyAdversaryResolve,
+  p64fTwilightDivinerCopy,
+  p65aMimeoplasmEntry,
   p65dWinterEndStep,
   p65eDimensionalBreach,
   p65eDimensionalBreachUpkeep,

@@ -352,7 +352,7 @@ export type LandActivatedAbility = {
   targetStackController?: 'controller'
   targetStackFilter?: 'activatedOrTriggeredAbility' | 'triggeredAbility' | 'noncreatureSpell'
     | 'permanentSpell' | 'instantSorcery' | 'singlePlayerTargetingController'
-  // The stack kinds a declared stack target allows (declared-ability-targets.ts).
+  // The stack kinds a declared stack target allows (ability-targets.ts).
   targetStackKinds?: ('spell' | 'activatedAbility' | 'triggeredAbility')[]
   targetStackManaValueXMultiplier?: number
   targetPlayerChoice?: 'anyNumber' | 'exactlyTwo'

@@ -14,9 +14,9 @@ import {
 } from './domains/multiface-and-rooms.mjs'
 import { permanentNamed, sourceCardOrLast } from './source-object.mjs'
 import { cardsCycledNamed, cardsCycledThisTurn } from './cycling-and-designations.mjs'
-import { getCounterAmount, getCounterProperty, getPermanentCounterTypes } from '../rules-state/rules-counters.mjs'
+import { getCounterAmount, getPermanentCounterTypes } from '../rules-state/rules-counters.mjs'
 import { getManaPayment } from '../rules-mana.mjs'
-import { OBJECT_FILTER, matchesObject, registerQuantities } from './filters.mjs'
+import { matchesObject, registerQuantities } from './filters.mjs'
 import { cardsDrawnThisTurn } from './draw-replacements.mjs'
 import {
   deriveCardCharacteristics,
@@ -24,7 +24,7 @@ import {
   getCardIntensity,
   isCreature,
 } from '../rules-characteristics.mjs'
-import { BINDING_NAME, OBJECT_SET, PLAYER_REF, PLAYER_SET, SOURCE_REF, resolvePlayer, resolvePlayers, resolveSource } from './refs.mjs'
+import { resolvePlayer, resolvePlayers, resolveSource } from './refs.mjs'
 import { timesRegeneratedThisTurn } from './counter-helpers.mjs'
 import { getBushidoTotal } from './domains/tokens-and-counters.mjs'
 import {
@@ -33,9 +33,8 @@ import {
   getPlayersWhoDiscardedThisTurnCount,
   getUntappedLandsAtTurnStart,
 } from './domains/trigger-and-counter-statics.mjs'
-import { arrayOf, integer, json, lazy, literal, object, optional, string, union } from './schema.mjs'
 import { countSpellsCastThisTurn, manaSpentOnCard } from './cast-history.mjs'
-import { manaSpentAmount, manaSpentOnSource, wasCastAsAnEarlierObject } from '../rules-mana/mana-spent.mjs'
+import { manaSpentAmount, manaSpentOnSource, wasCastAsAnEarlierObject } from '../rules-mana/mana-restrictions.mjs'
 import { guessOrPileCountThisTurn } from './domains/zone-and-target-rules.mjs'
 import { countZoneMovesThisTurn } from './zone-move-history.mjs'
 import { countDamageSourcesDealtDamageThisTurn } from './domains/choices-and-players.mjs'
@@ -55,295 +54,14 @@ import {
   sourceObjectExits,
 } from './aggregates.mjs'
 import { CONDITION, CONDITION_SHAPE, evaluateCondition } from './conditions.mjs'
+import { COUNTER_TYPE, QUANTITY, QUANTITY_SHAPE } from './quantity-schema.mjs'
 import { createBoardAndHistoryQuantityHandlers } from './quantity-board-and-history.mjs'
 
 export { CONDITION, CONDITION_SHAPE, evaluateCondition }
+export { COUNTER_TYPE, QUANTITY, QUANTITY_SHAPE }
 export { AGGREGATE_QUANTITY_HANDLERS, aggregateObjects, aggregateValue, evaluateAggregate }
 
-const COUNTER_TYPE = {
-  kind: 'counterType',
-  check(value, path) {
-    return typeof value === 'string' && getCounterProperty(value) !== null
-      ? null
-      : `${path}: unsupported counter type`
-  },
-}
-
-export const QUANTITY = lazy(() => QUANTITY_SHAPE)
-
 registerQuantities({ shape: QUANTITY, evaluate: (ctx, quantity) => evaluateQuantity(ctx, quantity) })
-
-const QUANTITY_SHAPE = union(
-  integer({ min: -1000000, max: 1000000 }),
-  object({ count: OBJECT_FILTER }),
-  object({ distinctNames: OBJECT_FILTER }),
-  object({ distinctTwoColorPairs: literal(true) }),
-  object({ distinctCardTypes: string({ maxLength: 40, pattern: /^[A-Za-z][A-Za-z0-9_]{0,39}$/ }) }),
-  object({ distinctColors: OBJECT_FILTER, includeSpellsCastBy: optional(PLAYER_REF) }),
-  object({ distinctCreatureTypes: OBJECT_FILTER }),
-  object({ notedCreatureTypes: object({ card: union(literal('source'), string({ maxLength: 64 })) }) }),
-  object({ greatestCommanderManaValue: PLAYER_REF }),
-  object({ linkedExileCount: literal(true) }),
-  object({ linkedExileCount: object({ typeLineHas: string({ maxLength: 40 }) }) }),
-  object({ linkedExileDistinctManaValues: literal(true) }),
-  object({ craftedDistinctColors: literal(true) }),
-  object({ abilityResolutionsThisTurn: literal(true) }),
-  object({ colorCountOf: object({ card: literal('subject') }) }),
-  object({ linkedExileWithKeyword: string({ maxLength: 40 }) }),
-  object({ countPlayers: PLAYER_SET }),
-  object({ playersWhoHaveLost: literal(true) }),
-  object({ spellsCastThisGameNamed: object({ player: PLAYER_REF, name: string({ maxLength: 100 }) }) }),
-  object({ spellsCastThisGame: object({ player: PLAYER_REF }) }),
-  object({ handSize: PLAYER_REF }),
-  object({ graveyardSize: PLAYER_REF }),
-  object({ graveyardCardTypes: PLAYER_REF }),
-  object({ graveyardCount: object({ players: PLAYER_SET, where: lazy(() => OBJECT_FILTER) }) }),
-  object({ exileCount: object({ owners: PLAYER_SET, where: optional(lazy(() => OBJECT_FILTER)) }) }),
-  object({ greatestPower: lazy(() => OBJECT_FILTER) }),
-  object({ greatestGraveyardPower: object({ players: PLAYER_SET, where: optional(lazy(() => OBJECT_FILTER)) }) }),
-  object({ totalPower: lazy(() => OBJECT_FILTER) }),
-  object({ leastManaValue: lazy(() => OBJECT_FILTER) }),
-  object({ leastToughness: lazy(() => OBJECT_FILTER) }),
-  object({ aggregate: object({
-    op: literal('greatest', 'least', 'total', 'distinct', 'count'),
-    of: optional(literal('power', 'toughness', 'manaValue', 'counters', 'cardTypes', 'counterKinds', 'colors', 'permanentTypes')),
-    counterType: optional(COUNTER_TYPE),
-    zones: arrayOf(literal('battlefield', 'graveyard', 'library', 'hand', 'exile', 'stack'), { min: 1, max: 6 }),
-    players: optional(PLAYER_SET),
-    where: optional(lazy(() => OBJECT_FILTER)),
-  }) }),
-  object({ thisTurn: object({
-    event: literal('entered', 'leftBattlefield', 'putIntoGraveyardFromBattlefield', 'putIntoGraveyard', 'exiled', 'sacrificed', 'drew', 'discarded', 'counterPut', 'castSpellFromHand', 'attacked', 'spellCounteredByOpponent', 'turnedFaceUp', 'librarySearched',
-      'tappedLandForMana'),
-    players: optional(PLAYER_SET),
-    where: optional(lazy(() => OBJECT_FILTER)),
-    counterType: optional(COUNTER_TYPE),
-    from: optional(union(
-      literal('battlefield', 'hand', 'library', 'graveyard', 'stack', 'exile', 'command', 'outside'),
-      arrayOf(literal('battlefield', 'hand', 'library', 'graveyard', 'stack', 'exile', 'command', 'outside'), { min: 1, max: 6 }),
-    )),
-    notFrom: optional(literal('battlefield', 'hand', 'library', 'graveyard', 'stack', 'exile', 'command', 'outside')),
-    putBy: optional(PLAYER_SET),
-    mostByAPlayer: optional(literal(true)),
-    sumPower: optional(literal(true)),
-    created: optional(literal(true)),
-    distinctCardTypes: optional(literal(true)),
-  }) }),
-  object({ zoneMovesThisTurn: object({
-    event: literal('putIntoHandFromBattlefield', 'leftGraveyard', 'putIntoExile', 'putIntoLibrary'),
-    players: optional(PLAYER_SET),
-    where: optional(lazy(() => OBJECT_FILTER)),
-    from: optional(union(
-      literal('battlefield', 'hand', 'library', 'graveyard', 'stack', 'exile', 'command', 'outside'),
-      arrayOf(literal('battlefield', 'hand', 'library', 'graveyard', 'stack', 'exile', 'command', 'outside'), { min: 1, max: 6 }),
-    )),
-  }) }),
-  object({ divide: QUANTITY, by: integer({ min: 2, max: 100 }), round: literal('up', 'down') }),
-  object({ diceResults: string({ maxLength: 40, pattern: /^[A-Za-z][A-Za-z0-9_]{0,39}$/ }), parity: optional(literal('odd', 'even')), equals: optional(integer({ min: 1, max: 1000 })) }),
-  object({ boundManaSymbols: string({ maxLength: 40, pattern: /^[A-Za-z][A-Za-z0-9_]{0,39}$/ }), color: literal('W', 'U', 'B', 'R', 'G') }),
-  object({ energy: PLAYER_REF }),
-  object({ poison: PLAYER_REF }),
-  object({ experience: PLAYER_REF }),
-  object({ radCounters: PLAYER_SET }),
-  object({ ringTempted: PLAYER_REF }),
-  object({ unspentMana: PLAYER_REF, color: optional(literal('white', 'blue', 'black', 'red', 'green', 'colorless')) }),
-  object({ amongOpponents: literal('most', 'least', 'sum'), of: QUANTITY }),
-  object({ opponentsWhere: lazy(() => CONDITION) }),
-  object({ resolvedThisTurn: literal(true) }),
-  object({ payableGenericMana: object({ player: PLAYER_REF, max: QUANTITY }) }),
-  object({ lastDieRoll: literal(true) }),
-  object({ boundCardManaValue: string({ maxLength: 40 }) }),
-  object({ cardsUntilType: object({ player: PLAYER_REF, type: string({ maxLength: 40 }) }) }),
-  object({ recordedOnSource: literal('processorLifePaid', 'entryLifePaid', 'entryPower', 'entryToughness', 'entrySacrificedPower', 'entrySacrificedToughness') }),
-  object({ totalCounters: lazy(() => OBJECT_FILTER) }),
-  object({ countersAmongPlayersAndPermanents: literal(true) }),
-  object({ powerOfTwo: lazy(() => QUANTITY) }),
-  object({ boundCardsManaSymbols: string({ maxLength: 40, pattern: /^[A-Za-z][A-Za-z0-9_]{0,39}$/ }), color: literal('W', 'U', 'B', 'R', 'G') }),
-  object({ totalCountersOf: object({ type: string({ maxLength: 40 }), among: lazy(() => OBJECT_FILTER) }) }),
-  object({ librarySize: PLAYER_REF }),
-  object({ lifeTotal: PLAYER_REF }),
-  object({ payableLife: PLAYER_REF }),
-  object({ turnsTaken: PLAYER_REF }),
-  object({ dilemmasFacedThisTurn: PLAYER_REF }),
-  object({ diceRolledThisTurn: PLAYER_REF }),
-  object({ lowestLifeTotal: literal(true) }),
-  object({ smallestLibrarySize: literal(true) }),
-  object({ highestLifeTotal: literal(true) }),
-  object({ cardsDrawnThisTurn: PLAYER_REF }),
-  object({ fewestControlledCount: lazy(() => OBJECT_FILTER) }),
-  object({ fewestCardsInHand: literal(true) }),
-  object({ mostCardsInHand: literal(true) }),
-  object({ startingLifeTotal: PLAYER_REF }),
-  object({ startingDeckSize: PLAYER_REF }),
-  object({ playerCounters: object({ player: PLAYER_REF, counterType: string({ minLength: 1, maxLength: 40 }) }) }),
-  object({ damageSourcesDealtDamageThisTurn: PLAYER_REF }),
-  object({ damageDealtThisTurnTo: PLAYER_SET }),
-  object({ damageDealtBySourceThisTurn: union(literal('any'), object({ to: PLAYER_SET })) }),
-  object({ playersDealtDamageThisTurn: object({
-    players: PLAYER_SET,
-    combatOnly: optional(literal(true)),
-    sourceIsSelf: optional(literal(true)),
-    sourceSubtypes: optional(arrayOf(string({ maxLength: 40 }), { min: 1, max: 8 })),
-    sourceOrSelf: optional(literal(true)),
-  }) }),
-  object({ noncombatDamageDealtToOpponentsThisTurn: literal(true) }),
-  object({ noncombatDamageDealtByColorYouControlledThisTurn: literal('W', 'U', 'B', 'R', 'G') }),
-  object({ unlockedRoomDoors: PLAYER_REF }),
-  object({ unlockedRoomDoorNames: PLAYER_REF }),
-  object({ creaturesDealtCombatDamageToPlayerThisTurn: PLAYER_REF }),
-  object({ distinctManaValuesInExile: object({ owners: PLAYER_REF, counterType: optional(string({ maxLength: 40 })), nonland: optional(literal(true)) }) }),
-  object({ boundColorsCount: string({ maxLength: 40, pattern: /^[A-Za-z][A-Za-z0-9_]{0,39}$/ }) }),
-  object({ countersInExile: object({ binding: string({ maxLength: 40, pattern: /^[A-Za-z][A-Za-z0-9_]{0,39}$/ }), counterType: string({ maxLength: 40 }) }) }),
-  object({ sourceRegeneratedThisTurn: literal(true) }),
-  object({ damageDealtToSourceThisTurn: object({
-    otherNamed: optional(string({ maxLength: 120 })),
-    controlledBy: optional(PLAYER_SET),
-    sameObject: optional(literal(true)),
-  }) }),
-  object({ votes: object({ binding: string({ maxLength: 40, pattern: /^[A-Za-z][A-Za-z0-9_]{0,39}$/ }),
-    choice: string({ maxLength: 80 }) }) }),
-  object({ speed: PLAYER_REF }),
-  // Stickers (#383): unique vowels on a bound name sticker, sticker counts, and P&T sticker totals.
-  object({ boundStickerUniqueVowels: string({ maxLength: 40, pattern: /^[A-Za-z][A-Za-z0-9_]{0,39}$/ }) }),
-  object({ stickerCount: object({
-    of: optional(literal('source', 'attached')),
-    kind: optional(literal('any', 'name', 'ability', 'pt', 'art')),
-    letter: optional(string({ maxLength: 1 })),
-    startsWithBoundLetter: optional(string({ maxLength: 40, pattern: /^[A-Za-z][A-Za-z0-9_]{0,39}$/ })),
-    minLetters: optional(integer({ min: 0, max: 100 })),
-    maxLetters: optional(integer({ min: 0, max: 100 })),
-  }) }),
-  object({ totalStickerPower: PLAYER_REF }),
-  object({ totalStickerToughness: PLAYER_REF }),
-  object({ artStickeredOwnedCount: PLAYER_REF }),
-  // Attractions (#385): count of Attractions visited by a player this turn.
-  object({ attractionsVisitedThisTurn: PLAYER_REF }),
-  // #408: word, letter, and rules-text capital-letter quantities.
-  object({ maxWordsInPermanentName: PLAYER_REF }),
-  object({ wordsInNameOf: OBJECT_SET }),
-  object({ wordsInEventSpellName: literal(true) }),
-  object({ letterOccurrencesInName: object({
-    objects: OBJECT_SET,
-    boundLetter: optional(BINDING_NAME),
-    sourceChosenLetter: optional(literal(true)),
-    negate: optional(literal(true)),
-  }) }),
-  object({ letterOccurrencesInEventSpellName: object({
-    sourceChosenLetter: literal(true),
-  }) }),
-  object({ capitalLettersInRulesText: object({
-    objects: OBJECT_SET,
-    negate: optional(literal(true)),
-  }) }),
-  object({ counters: COUNTER_TYPE, of: SOURCE_REF }),
-  object({ cycledCardsNamed: string({ maxLength: 120 }) }),
-  object({ powerOfSource: SOURCE_REF }),
-  object({ toughnessOfSource: SOURCE_REF }),
-  object({ damageMarkedOnSource: SOURCE_REF }),
-  object({
-    watcher: literal('spellsCastThisTurn', 'lifeLostThisTurn', 'playersWhoLostLifeThisTurn', 'creaturesDiedThisTurn',
-      'lifeGainedThisTurn', 'attackersDeclaredThisTurn', 'playersAttackedThisCombat', 'playersDealtDamageThisTurn',
-      'opponentsAttackedThisTurn', 'cardsCycledThisTurn', 'landPlaysThisTurn', 'untappedLandsAtTurnStart',
-      'playersWhoDiscardedThisTurn', 'maxSingleDamageEventThisTurn', 'artifactDamageToSeatThisTurn',
-      'creaturesYouControlNotOwned'),
-    player: optional(PLAYER_REF),
-    players: optional(PLAYER_SET),
-    highest: optional(literal(true)),
-    combat: optional(literal(true)),
-  }),
-  object({ activationsThisTurn: integer({ min: 0, max: 20 }) }),
-  object({ spellsCastThisTurn: object({ players: optional(PLAYER_SET), where: optional(OBJECT_FILTER), fromHand: optional(literal(true)),
-    from: optional(literal('hand', 'notHand')),
-    otherThanSource: optional(literal(true)),
-    totalManaValue: optional(literal(true)),
-    greatestManaValue: optional(literal(true)),
-    beforeCard: optional(union(string({ maxLength: 64 }), object({ binding: string({ maxLength: 40 }) }))) }) }),
-  object({ manaSpent: literal('total', 'colors', 'mostOfAColor', 'white', 'blue', 'black', 'red', 'green', 'colorless', 'snow', 'treasure', 'cave', 'desert'),
-    card: optional(union(string({ maxLength: 64 }), object({ binding: string({ maxLength: 40 }) }))),
-    stackObject: optional(string({ maxLength: 64 })) }),
-  object({ spellColors: object({ card: union(string({ maxLength: 64 }), object({ binding: string({ maxLength: 40 }) })) }) }),
-  object({ creatorCounters: string({ maxLength: 40 }) }),
-  object({ greatestPowerAtCast: literal(true) }),
-  object({ guessOrPileThisTurn: literal(true) }),
-  object({ spellCastOrdinal: literal(true) }),
-  object({ spellsCastLastTurn: literal('all', 'mostByAPlayer') }),
-  object({ commanderCasts: PLAYER_REF }),
-  object({ completedDungeons: PLAYER_REF }),
-  object({ devoured: object({ subtype: optional(string({ maxLength: 40 })) }) }),
-  object({ paidCostObjectCount: literal(true) }),
-  object({ timesKicked: literal(true) }),
-  object({ timesKickedOf: optional(json({ maxLength: 200000 })) }),
-  object({ timesMutated: literal(true) }),
-  object({ convokedCount: literal(true) }),
-  object({ emergeSacrificedToughness: literal(true) }),
-  object({ madnessXOr: integer({ min: 0, max: 99 }) }),
-  object({ stackX: object({ max: integer({ min: 0, max: 1000000 }) }) }),
-  object({ costTappedCreaturePower: literal(true) }),
-  object({ sourceChosenNumber: literal(true) }),
-  object({ sacrificed: literal('power', 'toughness', 'manaValue', 'redSymbols') }),
-  object({ exiledForCost: literal('power', 'toughness', 'manaValue') }),
-  object({ discardedForCost: literal('manaValue') }),
-  object({ revealedForCost: literal('manaValue') }),
-  object({ paidCostTotal: object({ kind: literal('sacrifice', 'discard', 'exilePermanent', 'exileFromGraveyard', 'exileFromHand',
-    'tapUntapped', 'reveal', 'unattachEquipmentFromSource', 'returnToHand'),
-    stat: literal('power', 'manaValue', 'count', 'cardTypes'), where: optional(OBJECT_FILTER) }) }),
-  object({ chosenCostNumber: literal(true) }),
-  object({ eventManaPaidColors: arrayOf(literal('white', 'blue', 'black', 'red', 'green', 'colorless'), { min: 1, max: 6 }) }),
-  object({ repeatableCostCount: string({ maxLength: 24 }) }),
-  object({ activationManaColorCount: literal(true) }),
-  object({ activationTreasureManaSpent: literal(true) }),
-  object({ eventDieResult: literal(true) }),
-  object({ distinctManaCostsInGraveyard: object({ player: PLAYER_REF, where: optional(OBJECT_FILTER) }) }),
-  object({ times: arrayOf(QUANTITY, { min: 2, max: 4 }) }),
-  object({ sum: arrayOf(QUANTITY, { min: 2, max: 8 }) }),
-  object({ minus: arrayOf(QUANTITY, { min: 2, max: 2 }) }),
-  object({ min: arrayOf(QUANTITY, { min: 2, max: 4 }) }),
-  object({ half: QUANTITY, round: literal('up', 'down') }),
-  object({ atLeast: integer(), of: QUANTITY }),
-  object({ if: lazy(() => CONDITION), then: QUANTITY, else: QUANTITY }),
-  object({ damageSourcePower: object({ lastKnown: optional(integer({ min: 0, max: 10000 })) }) }),
-  object({ damageSourceIntensity: literal(true) }),
-  object({ damageSourceCounters: COUNTER_TYPE }),
-  object({ powerOf: object({ card: union(string({ maxLength: 64 }), object({ binding: string({ maxLength: 40 }) })),
-    lastKnown: optional(integer({ min: -1000, max: 10000 })) }) }),
-  object({ toughnessOf: object({ card: union(string({ maxLength: 64 }), object({ binding: string({ maxLength: 40 }) })),
-    lastKnown: optional(integer({ min: -1000, max: 10000 })) }) }),
-  object({ totalToxicValueOf: object({ card: union(string({ maxLength: 64 }), object({ binding: string({ maxLength: 40 }) })) }) }),
-  object({ imprintedCardStat: literal('power', 'toughness') }),
-  object({ timesSubjectAttackedThisTurn: literal(true) }),
-  object({ creaturesExiledUnderOpponentsThisTurn: literal(true) }),
-  object({ subjectBushidoTotal: literal(true) }),
-  object({ distinctPlaneswalkerTypes: PLAYER_REF }),
-  object({ countersOf: object({ card: union(string({ maxLength: 64 }), object({ binding: string({ maxLength: 40 }) })),
-    counters: optional(union(COUNTER_TYPE, literal('all'))),
-    counterTypeFrom: optional(string({ maxLength: 40, pattern: /^[A-Za-z][A-Za-z0-9_]{0,39}$/ })) }) }),
-  object({ powerAboveBaseOf: object({ card: union(string({ maxLength: 64 }), object({ binding: string({ maxLength: 40 }) })) }) }),
-  object({ spellsCastNamed: string({ maxLength: 120 }) }),
-  object({ typeCountOf: object({ card: union(string({ maxLength: 64 }), object({ binding: string({ maxLength: 40 }) })) }) }),
-  object({ attachedCreaturePower: literal(true) }),
-  object({ crewedBy: string({ maxLength: 64 }) }),
-  object({ boundNumber: string({ maxLength: 40, pattern: /^[A-Za-z][A-Za-z0-9_]{0,39}$/ }) }),
-  object({ handCardsOfColor: object({ player: PLAYER_REF, colorFrom: string({ maxLength: 40,
-    pattern: /^[A-Za-z][A-Za-z0-9_]{0,39}$/ }) }) }),
-  object({ devotion: literal('white', 'blue', 'black', 'red', 'green'), andColor: optional(literal('white', 'blue', 'black', 'red', 'green')), player: PLAYER_REF, symbolsOnly: optional(literal(true)), zone: optional(literal('graveyard')) }),
-  object({ domain: PLAYER_REF }),
-  object({ party: PLAYER_REF }),
-  object({ largestCreatureTypeGroup: PLAYER_REF }),
-  object({ boundAmount: string({ maxLength: 40, pattern: /^[A-Za-z][A-Za-z0-9_]{0,39}$/ }) }),
-  object({
-    boundCards: string({ maxLength: 40, pattern: /^[A-Za-z][A-Za-z0-9_]{0,39}$/ }),
-    where: optional(lazy(() => OBJECT_FILTER)),
-    player: optional(PLAYER_REF),
-    aggregate: optional(literal('greatestPower', 'sumPower', 'sumToughness', 'distinctOpponentControllers', 'sharingManaValue')),
-  }),
-  object({ manaValueOf: union(string({ maxLength: 64 }), object({ binding: string({ maxLength: 40 }) })) }),
-  object({ manaValueOfStackObject: string({ maxLength: 64 }) }),
-  object({ manaSymbolsOfStackObject: string({ maxLength: 64 }), color: literal('W', 'U', 'B', 'R', 'G') }),
-  object({ powerOfStackObject: string({ maxLength: 64 }) }),
-  object({ cardCharacteristic: object({ card: union(string({ maxLength: 64 }), object({ binding: string({ maxLength: 40 }) })), characteristic: literal('power', 'toughness', 'manaValue', 'basePower') }) }),
-  object({ boundManaValue: string({ maxLength: 40, pattern: /^[A-Za-z][A-Za-z0-9_]{0,39}$/ }), greatest: optional(literal(true)) }),
-  object({ listSize: arrayOf(string({ maxLength: 64 }), { max: 100 }) }),
-)
 
 function resolveCardSpecId(ctx, cardRef) {
   const bound = typeof cardRef === 'object' ? ctx.bindings?.[cardRef.binding] : undefined
@@ -764,7 +482,7 @@ export const QUANTITY_HANDLERS = Object.freeze(Object.assign(Object.create(null)
     return quantity.madnessXOr
   },
   timesKickedOf(ctx, quantity) {
-    if (quantity.timesKicked) return UNMATCHED
+    if (quantity.timesKickedOf === undefined) return UNMATCHED
     const snapshot = quantity.timesKickedOf
     const card = snapshot?.cardSnapshot
     const paid = new Set([...(Array.isArray(snapshot?.paidOptionalCosts) ? snapshot.paidOptionalCosts : []),

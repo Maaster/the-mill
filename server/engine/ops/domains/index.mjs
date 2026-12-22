@@ -32,7 +32,6 @@ import { LIBRARY_TOP_CAST_AND_PACT_OPS } from './library-top-cast-and-pact-ops.m
 import { LIBRARY_TUTOR_AND_ULTIMATUM_OPS } from './library-tutor-and-ultimatum-ops.mjs'
 import { MANA_COSTS_AND_METALWORKER_OPS } from './mana-costs-and-metalworker-ops.mjs'
 import { MANA_PRODUCTION_AND_RULES_OPS } from './mana-production-and-rules-ops.mjs'
-import { MONARCH_DUNGEON_RING_OPS } from './monarch-dungeon-ring-ops.mjs'
 import { PLANESWALKERS_COMMANDERS_AND_LOYALTY_OPS } from './planeswalkers-commanders-and-loyalty-ops.mjs'
 import { PLANESWALKERS_EMBLEMS_AND_SAGAS_OPS } from './planeswalkers-emblems-and-sagas-ops.mjs'
 import { PLAYERS_LIFE_TURN_OPS } from './players-life-turn-ops.mjs'
@@ -44,11 +43,9 @@ import { STACK_COUNTER_REDIRECT_OPS } from './stack-counter-redirect-ops.mjs'
 import { TOKENS_COPY_AND_CASCADE_OPS } from './tokens-copy-and-cascade-ops.mjs'
 import { TOKENS_SPECIALIZED_AND_AUCTION_OPS } from './tokens-specialized-and-auction-ops.mjs'
 import { TRIGGERS_COMBAT_AND_UPKEEP_OPS } from './triggers-combat-and-upkeep-ops.mjs'
-import { TRIGGERS_DELAY_OPS } from './triggers-delay-ops.mjs'
 import { TRIGGERS_STACK_AND_REFLEXIVE_OPS } from './triggers-stack-and-reflexive-ops.mjs'
 import { ZONES_BATTLEFIELD_CHOICES_AND_COMMAND_OPS } from './zones-battlefield-choices-and-command-ops.mjs'
 import { ZONES_BATTLEFIELD_UPKEEP_AND_EXPLOIT_OPS } from './zones-battlefield-upkeep-and-exploit-ops.mjs'
-import { ZONES_BATTLEFIELD_WARP_OPS } from './zones-battlefield-warp-ops.mjs'
 import { ZONES_BOUNCE_BLINK_OPS } from './zones-bounce-blink-ops.mjs'
 import { ZONES_CONTROL_OWNERSHIP_OPS } from './zones-control-ownership-ops.mjs'
 import { ZONES_EXILE_LINKED_AND_RETURN_OPS } from './zones-exile-linked-and-return-ops.mjs'
@@ -88,7 +85,6 @@ export const DOMAIN_OPS = [
   ...LIBRARY_TUTOR_AND_ULTIMATUM_OPS,
   ...MANA_COSTS_AND_METALWORKER_OPS,
   ...MANA_PRODUCTION_AND_RULES_OPS,
-  ...MONARCH_DUNGEON_RING_OPS,
   ...PLANESWALKERS_COMMANDERS_AND_LOYALTY_OPS,
   ...PLANESWALKERS_EMBLEMS_AND_SAGAS_OPS,
   ...PLAYERS_LIFE_TURN_OPS,
@@ -100,11 +96,9 @@ export const DOMAIN_OPS = [
   ...TOKENS_COPY_AND_CASCADE_OPS,
   ...TOKENS_SPECIALIZED_AND_AUCTION_OPS,
   ...TRIGGERS_COMBAT_AND_UPKEEP_OPS,
-  ...TRIGGERS_DELAY_OPS,
   ...TRIGGERS_STACK_AND_REFLEXIVE_OPS,
   ...ZONES_BATTLEFIELD_CHOICES_AND_COMMAND_OPS,
   ...ZONES_BATTLEFIELD_UPKEEP_AND_EXPLOIT_OPS,
-  ...ZONES_BATTLEFIELD_WARP_OPS,
   ...ZONES_BOUNCE_BLINK_OPS,
   ...ZONES_CONTROL_OWNERSHIP_OPS,
   ...ZONES_EXILE_LINKED_AND_RETURN_OPS,

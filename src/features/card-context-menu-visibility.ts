@@ -4,20 +4,24 @@
 
 import type {
   BattlefieldCard,
+  CardContextMenuOptions,
   HandCard,
   KeywordManaCosts,
-  RulesKeywordAbilityDefinition,
   RulesKeywordAbilitySummary,
   SeatSnapshot,
   TurnState,
 } from '../models.ts'
-import type { CardContextMenuDeps, CardContextMenuOptions } from './card-context-menu.ts'
+import {
+  findSearchKeywordAbility,
+  type CardContextMenuDeps,
+  type ExhaustAbilityDefinition,
+} from './card-context-menu-keyword-prompts.ts'
 import type { CardContextMenuActions } from './card-context-menu-actions.ts'
 import { attackedThisTurn } from '../../shared/attacked-key.ts'
-import { manaCostText } from '../../shared/mana-cost.ts'
+import { isValidManaCost, manaCostText } from '../../shared/mana-cost.ts'
 import { findCardAcrossSeats } from '../domain/card-lookup.ts'
 
-export type ExhaustAbilityDefinition = NonNullable<RulesKeywordAbilitySummary['exhaust']>[number]
+export { findSearchKeywordAbility, isValidManaCost, type ExhaustAbilityDefinition }
 
 export type MenuItemDescriptor = {
   action: string
@@ -29,21 +33,6 @@ export type MenuItemDescriptor = {
   separatorDataset?: Record<string, string>
   dataset?: Record<string, string>
   onSelect: () => void | Promise<void>
-}
-
-export function findSearchKeywordAbility(
-  abilities: RulesKeywordAbilitySummary | undefined,
-): [string, RulesKeywordAbilityDefinition] | undefined {
-  for (const [name, ability] of Object.entries(abilities ?? {})) {
-    if (Array.isArray(ability)) continue
-    if (ability?.searchKind !== undefined) return [name, ability]
-  }
-}
-
-export function isValidManaCost(cost: KeywordManaCosts): boolean {
-  return Object.keys(cost).length > 0
-    && Object.values(cost).every((amount) =>
-      amount === undefined || Array.isArray(amount) || (Number.isSafeInteger(amount) && amount >= 0 && amount <= 999))
 }
 
 const manaLabel = (label: string, ability: { manaCost?: KeywordManaCosts } | undefined): string =>
@@ -603,12 +592,13 @@ export function buildCardContextMenuItems(
     item.kind === 'spell' && item.cardSnapshot?.keywords?.some((keyword) =>
       typeof keyword === 'string' && keyword.toLocaleLowerCase('en') === 'split second'))
 
+  const isReadOnly = deps.isTableReadOnly?.() === true
   const ctx: MenuBuildContext = {
-    deps, actions, cardId, seats, turnState, playerSeat,
+    deps, actions, cardId, seats, turnState, playerSeat: isReadOnly ? undefined : playerSeat,
     options: {
       isTransformed: options.isTransformed ?? false,
       showTransform: options.showTransform ?? false,
-      showSort: options.showSort ?? false,
+      showSort: (options.showSort ?? false) && !isReadOnly,
       showBattlefield: options.showBattlefield ?? false,
       tokenId: options.tokenId,
     },
@@ -616,13 +606,15 @@ export function buildCardContextMenuItems(
     exileCard, exileOwner, commanderCard, commanderOwner, companionCard, companionOwner,
     kw: card?.rulesKeywordAbilities ?? handCard?.rulesKeywordAbilities ?? graveyardCard?.rulesKeywordAbilities ?? commanderCard?.rulesKeywordAbilities,
     splitSecondOnStack,
-    isManualTabletopAllowed: Boolean(playerSeat) && turnState.rulesEnabled !== true,
+    isManualTabletopAllowed: !isReadOnly && Boolean(playerSeat) && turnState.rulesEnabled !== true,
     canActivateAtSorcerySpeed: (seatId) =>
-      seatId !== undefined && turnState.activeSeatId === seatId
+      !isReadOnly
+      && seatId !== undefined && turnState.activeSeatId === seatId
       && (turnState.step === 'precombatMain' || turnState.step === 'postcombatMain')
       && (turnState.stack ?? []).length === 0,
     canActivateInZone: (owner) =>
-      deps.socket.connected && Boolean(turnState.rulesEnabled)
+      !isReadOnly
+      && deps.socket.connected && Boolean(turnState.rulesEnabled)
       && owner?.isMine === true && turnState.prioritySeatId === owner.id
       && turnState.pendingWardPayment == null && turnState.gameOver !== true && !splitSecondOnStack,
   }

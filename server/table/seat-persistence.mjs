@@ -1,4 +1,4 @@
-import { spellProgramSpendEffectError } from '../engine/mana-spend-programs.mjs'
+import { spellProgramSpendEffectError } from '../engine/mana-ability-helpers.mjs'
 import { MAX_SPEED } from '../rules-engine.mjs'
 import { sanitizeConspiracyAgenda } from '../rules-state/conspiracy-agenda.mjs'
 import { isValidManaRestriction } from '../rules-mana/mana-restrictions.mjs'
@@ -359,7 +359,7 @@ export function hydrateSavedSeats(savedSeats, defaultSeats) {
       commanderIds: Array.isArray(savedSeat.commanderIds)
         ? savedSeat.commanderIds.filter((id) => typeof id === 'string' && id.length <= 64).slice(0, 4)
         : [savedSeat.commanderCard?.id, savedSeat.partnerCommanderCard?.id].filter((id) => typeof id === 'string'),
-      companionCard: typeof savedSeat.companionCard?.id === 'string' ? savedSeat.companionCard : null,
+      companionCard: typeof savedSeat.companionCard?.id === 'string' ? sanitizePersistedCard(savedSeat.companionCard) : null,
       companionHasBeenCast: savedSeat.companionHasBeenCast === true,
       commanderCount: Number.isSafeInteger(savedSeat.commanderCount) && savedSeat.commanderCount >= 0
         ? savedSeat.commanderCount
@@ -498,7 +498,7 @@ export function serializeSeatsForSave(seats) {
     commanderCard: seat.commanderCard ? sanitizePersistedCard(seat.commanderCard) : null,
     partnerCommanderCard: seat.partnerCommanderCard ? sanitizePersistedCard(seat.partnerCommanderCard) : null,
     commanderIds: Array.isArray(seat.commanderIds) ? seat.commanderIds : [],
-    companionCard: seat.companionCard ?? null,
+    companionCard: seat.companionCard ? sanitizePersistedCard(seat.companionCard) : null,
     companionHasBeenCast: seat.companionHasBeenCast === true,
     commanderCount: seat.commanderCount ?? 0,
     partnerCount: seat.partnerCount ?? 0,

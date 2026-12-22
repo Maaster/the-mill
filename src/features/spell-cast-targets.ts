@@ -2,7 +2,6 @@
 // and target division prompts. Extracted from spell-cast-controller.ts.
 
 import type { BattlefieldCard, RulesSpellSummary, SeatSnapshot, TurnState } from '../models.ts'
-import { allowsStackKind } from './declared-ability-targets.ts'
 import {
   allowsUntargetedMode,
   dividedX,
@@ -10,6 +9,7 @@ import {
   matchesTargetRequirements,
 } from './spell-cast-choices.ts'
 import {
+  allowsStackKind,
   buildGraveyardTargetCandidates,
   buildPlayerTargetCandidates,
   buildStackTargetCandidates,
@@ -341,7 +341,7 @@ export async function collectSpellTargetChoices(
       let totalToDivide: number
       if (typeof divideAmount === 'number') {
         totalToDivide = divideAmount
-      } else {
+      } else if (divideAmount === 'X') {
         const pickedX = await promptDialog.promptNumber(
           card.name,
           `Choose a value for X (at least ${chosen.length}) to divide among the targets:`,
@@ -349,6 +349,33 @@ export async function collectSpellTargetChoices(
         )
         if (pickedX === null) return null
         totalToDivide = pickedX
+      } else if ('x' in divideAmount) {
+        const minX = Math.max(0, chosen.length - divideAmount.plus)
+        const pickedX = await promptDialog.promptNumber(
+          card.name,
+          `Choose a value for X (at least ${minX}; divides X + ${divideAmount.plus} among the targets):`,
+          { min: minX, max: 999, initial: minX, label: 'X', eyebrow: 'CHOOSE X' },
+        )
+        if (pickedX === null) return null
+        totalToDivide = pickedX + divideAmount.plus
+      } else {
+        const validTotals = divideAmount.oneOf.filter((amount) => Number.isSafeInteger(amount) && amount >= chosen.length)
+        if (validTotals.length === 0) {
+          showTableNotice(`Cannot divide among ${chosen.length} targets for ${card.name}.`)
+          return null
+        }
+        if (validTotals.length === 1) {
+          totalToDivide = validTotals[0]
+        } else {
+          const pickedIndex = await promptDialog.chooseOne(
+            card.name,
+            `Choose the total amount to divide among the ${chosen.length} targets of ${card.name}:`,
+            validTotals.map((amount) => String(amount)),
+            { eyebrow: 'DIVIDE TOTAL' },
+          )
+          if (pickedIndex === null) return null
+          totalToDivide = validTotals[pickedIndex]
+        }
       }
       const shares = await promptDialog.divide(
         card.name,

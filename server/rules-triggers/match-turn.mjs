@@ -7,7 +7,7 @@ import {
   recordCreatureTapThisTurn,
   recordDiceRollOrdinalThisTurn,
 } from '../engine/domains/turn-event-tracking.mjs'
-import { counterRemoverSeatId } from '../engine/combat-and-notes.mjs'
+import { counterRemoverSeatId } from '../engine/counter-helpers.mjs'
 import { matchesCounterPutting } from '../engine/counter-putting.mjs'
 import {
   countLandsWithSubtype,

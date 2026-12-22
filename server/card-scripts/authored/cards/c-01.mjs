@@ -507,6 +507,11 @@ export default [
     face: {"permanentSpell":{"permanentType":"creature","manaCost":{"generic":2,"white":1}},"abilities":[{"kind":"triggered","trigger":"selfAttacks","effect":[{"type":"effectProgram","label":"Each other Hero you control gets +X/+X until end of turn, where X is Captain America's toughness.","program":[{"op":"modify","objects":{"all":{"subtype":"Hero","controller":"you","another":true}},"power":{"atLeast":0,"of":{"toughnessOfSource":{"lookup":"battlefieldOrSnapshot"}}},"toughness":{"atLeast":0,"of":{"toughnessOfSource":{"lookup":"battlefieldOrSnapshot"}}},"duration":"untilEndOfTurn"}]}]}]},
   },
   {
+    name: "Captain America's Motorcycle",
+    oracleText: "Flash\nWhen this Vehicle enters, target creature or Vehicle gets +2/+0 until end of turn.\nCrew 1 (Tap any number of creatures you control with total power 1 or more: This Vehicle becomes an artifact creature until end of turn.)",
+    face: {"permanentSpell":{"permanentType":"artifact","manaCost":{"generic":1,"red":1}},"abilities":[{"kind":"triggered","trigger":"selfEnters","targets":[{"cardId":"targetCard","requirePermanent":true,"requireCreatureOrVehicle":true}],"effect":[{"type":"effectProgram","label":"When this Vehicle enters, target creature or Vehicle gets +2/+0 until end of turn.","targets":[{"cardId":"targetCard","requirePermanent":true,"requireCreatureOrVehicle":true}],"targetCardId":"targetCard","program":[{"op":"modify","objects":{"card":{"slot":"targetCardId"}},"power":2,"toughness":0,"duration":"untilEndOfTurn"}]}]}]},
+  },
+  {
     name: "Captain America's Shield",
     oracleText: "Indestructible\nEquipped creature gets +0/+8 and has vigilance.\nWhenever equipped creature attacks, tap target creature defending player controls.\nEquip {2}",
     triggeredAbilities: [{"eventType":"creature-attacks","filterCardId":"attachedCreature","targetKind":"creature","instructions":[{"type":"effectProgram","label":"Whenever equipped creature attacks, tap target creature defending player controls.","targets":[{"cardId":"targetCard","requireCreature":true,"requireControllerSeatId":"defendingSeatId"}],"targetCardId":"targetCard","defendingSeatId":"eventDefenderSeat","program":[{"op":"tap","objects":{"card":{"slot":"targetCardId"}}}]}]}],

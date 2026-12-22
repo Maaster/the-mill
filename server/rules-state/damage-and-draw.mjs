@@ -77,8 +77,20 @@ export function applyRulesDamageToTarget(
         ? Number(printedDefenseText) : undefined
       const defense = Number.isSafeInteger(targetCard.card.defenseCounters) ? targetCard.card.defenseCounters : printedDefense
       if (!Number.isSafeInteger(defense) || defense < 0) return { error: 'The targeted battle has no valid defense counter.' }
-      targetCard.card.defenseCounters = Math.max(0, defense - amount)
+      const nextDefense = Math.max(0, defense - amount)
+      const removedDefense = defense - nextDefense
+      targetCard.card.defenseCounters = nextDefense
       targetCard.card.showDefenseCounters = true
+      if (removedDefense > 0 && Array.isArray(events)) {
+        events.push({
+          type: 'counter-removed',
+          cardId: targetCard.card.id,
+          seatId: targetCard.seat.id,
+          counterType: 'defense',
+          amount: removedDefense,
+          remaining: nextDefense,
+        })
+      }
     } else if (targetIsCreature
       && (sourceCharacteristics?.keywords.some((keyword) =>
         ['wither', 'infect'].includes(keyword.toLocaleLowerCase('en')))

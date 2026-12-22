@@ -1,8 +1,6 @@
 import { spellOrPermanentTarget } from '../engine/modal-and-spell-targets.mjs'
 import { isFaceDownPermanent } from '../engine/object-characteristics.mjs'
-import { noteTargetExits, chooseTargetGroups, fillTargetGroupSlots, legacyTargetGroups, targetGroupDeclarations } from '../engine/target-groups.mjs'
-
-import { nextSpellTargetGroup, offerDeclaredTargets, singleTargetGroup } from '../engine/target-group-choice.mjs'
+import { chooseTargetGroups, fillTargetGroupSlots, legacyTargetGroups, nextSpellTargetGroup, noteTargetExits, offerDeclaredTargets, singleTargetGroup, targetGroupDeclarations } from '../engine/target-groups.mjs'
 
 import { countedTargetLimit, resolveDivideAmount } from '../engine/quantities.mjs'
 import { randomInt } from '../engine/random.mjs'

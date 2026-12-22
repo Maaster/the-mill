@@ -11,7 +11,7 @@ import { matchesObject } from './filters.mjs'
 import { isUnlockDoorAbility, unlockCostReductionForSeat } from './domains/multiface-and-rooms.mjs'
 import { getArtifactTokenActivatedReduction } from './domains/mana-rules.mjs'
 import { registerActivationCostChanges, withManaAbility, taxesManaAbilities, reduceManaAbilityCosts } from './mana-ability-helpers.mjs'
-import { evaluateCondition, evaluateQuantity } from './quantities.mjs'
+import { CONDITION, evaluateCondition, evaluateQuantity } from './quantities.mjs'
 
 const FIRST_ACTIVATION_REDUCTION_SYMBOL = Symbol.for('mtg.b11.firstActivationReduction')
 const CARD_TYPES = ['Artifact', 'Battle', 'Creature', 'Enchantment', 'Instant', 'Kindred', 'Land', 'Planeswalker', 'Sorcery']
@@ -328,7 +328,7 @@ export function parsePrintedManaCost(text) {
     else if (PRINTED_MANA_COLORS[value]) add(PRINTED_MANA_COLORS[value])
     else if (value === 'S') add('snow')
     else if (/^[WUBRGC]\/[WUBRGC]$/.test(value)) mana.hybrid = [...(mana.hybrid ?? []), [PRINTED_MANA_COLORS[value[0]], PRINTED_MANA_COLORS[value[2]]]]
-    else if (/^2\/[WUBRG]$/.test(value)) mana.hybrid = [...(mana.hybrid ?? []), [PRINTED_MANA_COLORS[value[2]], 'generic2']]
+    else if (/^2\/[WUBRGC]$/.test(value)) mana.hybrid = [...(mana.hybrid ?? []), [PRINTED_MANA_COLORS[value[2]], 'generic2']]
     else if (/^[WUBRGC]\/P$/.test(value)) mana.hybrid = [...(mana.hybrid ?? []), [PRINTED_MANA_COLORS[value[0]], 'life2']]
     else if (/^[WUBRG]\/[WUBRG]\/P$/.test(value)) mana.hybrid = [...(mana.hybrid ?? []), [PRINTED_MANA_COLORS[value[0]], PRINTED_MANA_COLORS[value[2]], 'life2']]
     else return null
@@ -341,4 +341,66 @@ export function manaCostOfObjects(ctx, objects) {
   const [entry] = resolveObjects(ctx, objects)
   if (!entry) return null
   return parsePrintedManaCost(printedManaCost(entry.card))
+}
+
+// --- Activation restrictions (A1 / O4A / B4) ---
+const MAX_PER_TURN = 20
+const TURN_STEPS = [
+  'untap', 'upkeep', 'draw', 'precombatMain', 'beginningOfCombat', 'declareAttackers',
+  'declareBlockers', 'firstStrikeDamage', 'combatDamage', 'endOfCombat', 'postcombatMain', 'endStep', 'cleanup',
+]
+
+export function activationRestrictionError(restriction, path = 'restriction') {
+  if (!restriction || typeof restriction !== 'object' || Array.isArray(restriction)) return `${path} must be an object.`
+  const keys = Object.keys(restriction)
+  if (!keys.length || keys.some((key) => !['condition', 'steps', 'firstCombat', 'perTurn', 'once', 'count'].includes(key))) {
+    return `${path} has unknown or no fields.`
+  }
+  if (restriction.condition !== undefined) {
+    const error = CONDITION.check(restriction.condition, `${path}.condition`)
+    if (error) return error
+  }
+  if (restriction.steps !== undefined && !(Array.isArray(restriction.steps) && restriction.steps.length > 0
+    && restriction.steps.length <= TURN_STEPS.length && new Set(restriction.steps).size === restriction.steps.length
+    && restriction.steps.every((step) => TURN_STEPS.includes(step)))) return `${path}.steps must list distinct turn steps.`
+  if (restriction.firstCombat !== undefined && restriction.firstCombat !== true) return `${path}.firstCombat must be true.`
+  if (restriction.perTurn !== undefined && !(Number.isSafeInteger(restriction.perTurn)
+    && restriction.perTurn >= 1 && restriction.perTurn <= MAX_PER_TURN)) return `${path}.perTurn must be 1-${MAX_PER_TURN}.`
+  if (restriction.once !== undefined && restriction.once !== true) return `${path}.once must be true.`
+  if (restriction.count !== undefined && restriction.count !== true) return `${path}.count must be true.`
+  return null
+}
+
+function activationsThisTurn(card, abilityIndex, turnState) {
+  const record = card.activationCountsByIndex?.[abilityIndex]
+  return record?.turnNumber === turnState.turnNumber ? record.count : 0
+}
+
+export function activationRestrictionFailure(seats, turnState, seatId, card, abilityIndex, restriction) {
+  if (!restriction) return null
+  if (restriction.steps && !restriction.steps.includes(turnState.step)) {
+    return 'That ability can\'t be activated during this step.'
+  }
+  if (restriction.firstCombat && (turnState.combatPhaseNumber ?? 0) > 1) {
+    return 'That ability can only be activated before the first combat.'
+  }
+  if (restriction.perTurn !== undefined && activationsThisTurn(card, abilityIndex, turnState) >= restriction.perTurn) {
+    return `That ability can be activated only ${restriction.perTurn} times each turn.`
+  }
+  if (restriction.once === true && (card.activationCountsByIndex?.[abilityIndex]?.total ?? 0) >= 1) {
+    return 'That ability can be activated only once.'
+  }
+  if (restriction.condition !== undefined && evaluateCondition({ seats, turnState, events: [], bindings: {}, subject: null,
+    stackObject: { controllerSeatId: seatId, sourceCardId: card.id } }, restriction.condition) !== true) {
+    return 'That ability\'s activation condition isn\'t met.'
+  }
+  return null
+}
+
+export function recordRestrictedActivation(card, abilityIndex, turnState, restriction) {
+  if (restriction?.perTurn === undefined && restriction?.once !== true && restriction?.count !== true) return
+  card.activationCountsByIndex ??= {}
+  card.activationCountsByIndex[abilityIndex] = { turnNumber: turnState.turnNumber,
+    count: activationsThisTurn(card, abilityIndex, turnState) + 1,
+    total: (card.activationCountsByIndex[abilityIndex]?.total ?? 0) + 1 }
 }

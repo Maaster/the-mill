@@ -72,8 +72,8 @@ function cyclingError(value) {
   return condition === undefined ? null : CONDITION.check(condition, 'condition')
 }
 
-const cdaQuantity = (value, ability) => (ability.affected !== 'self' ? 'a characteristic-defining ability defines its own object'
-  : QUANTITY.check(value, 'quantity'))
+const cdaQuantity = (value, path, ability) => (ability.affected !== 'self' ? 'a characteristic-defining ability defines its own object'
+  : QUANTITY.check(value, path))
 
 const boolTrue = (value) => (value === true ? null : 'expected true')
 const isPlainObj = (value) => Boolean(value && typeof value === 'object' && !Array.isArray(value))

@@ -41,7 +41,7 @@ import { describeCostPart } from '../server/engine/cost-labels.mjs'
 import { KEYWORD_ABILITY_SOURCE_ZONES } from '../server/rules-casting.mjs'
 import { abilityHasTargetGroups, activateLandAbility, castSpell, createRulesRuntimeState } from '../server/rules-engine.mjs'
 import { addTargetGroup } from '../src/features/target-group-prompt'
-import { chooseTargetGroup } from './support/target-group-sync'
+import { chooseTargetGroup } from './support/table-helpers'
 
 // Browser cast & activation dialogs (src/features/table-controller.ts via costPartZoneCards) read these cost zones.
 const BROWSER_COST_ZONES = new Set(['battlefield', 'hand', 'graveyard', 'battlefieldOrHand', 'opponentExile', 'linkedExile'])

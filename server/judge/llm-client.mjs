@@ -2,23 +2,32 @@
 // Targets Gemini's OpenAI-compatible chat-completions endpoint by default, and supports
 // swapping to any OpenAI-compatible provider (OpenAI, Ollama, vLLM) via env vars.
 
+import { readBoundedResponseJson } from '../app/site-auth.mjs'
+
 const DEFAULT_JUDGE_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'
 const DEFAULT_JUDGE_MODEL = 'gemini-3.5-flash-lite'
 const DEFAULT_JUDGE_TIMEOUT_MS = 30000
+const TRANSIENT_RETRY_STATUSES = new Set([429, 502, 503, 504])
 
 export function resolveJudgeConfig(overrides = {}, env = process.env) {
-  const apiKey = String(overrides.apiKey ?? env.JUDGE_API_KEY ?? env.GEMINI_API_KEY ?? '').trim()
+  const apiKey = String(
+    overrides.apiKey ?? env.JUDGE_API_KEY ?? env.GEMINI_API_KEY ?? env.OPENAI_API_KEY ?? '',
+  ).trim()
   const model = String(overrides.model ?? env.JUDGE_MODEL ?? DEFAULT_JUDGE_MODEL).trim() || DEFAULT_JUDGE_MODEL
   const baseUrl = String(overrides.baseUrl ?? env.JUDGE_API_BASE_URL ?? DEFAULT_JUDGE_BASE_URL).trim() || DEFAULT_JUDGE_BASE_URL
   const rawTimeout = overrides.timeoutMs ?? env.JUDGE_TIMEOUT_MS ?? DEFAULT_JUDGE_TIMEOUT_MS
   const parsedTimeout = Number(rawTimeout)
   const timeoutMs = Number.isFinite(parsedTimeout) && parsedTimeout > 0 ? parsedTimeout : DEFAULT_JUDGE_TIMEOUT_MS
+  const rawRetryBaseDelay = overrides.retryBaseDelayMs ?? env.JUDGE_RETRY_BASE_DELAY_MS
+  const parsedRetryDelay = Number(rawRetryBaseDelay)
+  const retryBaseDelayMs = Number.isFinite(parsedRetryDelay) && parsedRetryDelay >= 0 ? parsedRetryDelay : undefined
 
   return {
     apiKey,
     model,
     baseUrl,
     timeoutMs,
+    ...(retryBaseDelayMs !== undefined ? { retryBaseDelayMs } : {}),
     configured: apiKey.length > 0,
   }
 }
@@ -26,11 +35,13 @@ export function resolveJudgeConfig(overrides = {}, env = process.env) {
 export async function callJudgeLlm({
   messages,
   tools = [],
+  toolChoice = 'auto',
   config,
   fetchImpl = globalThis.fetch,
   maxTokens = 4096,
   temperature = 0.2,
   maxRetries = 2,
+  retryBaseDelayMs = 300,
 }) {
   if (!config?.configured) {
     return { ok: false, error: 'Judge LLM API key is not configured.' }
@@ -38,6 +49,11 @@ export async function callJudgeLlm({
   if (typeof fetchImpl !== 'function') {
     return { ok: false, error: 'HTTP fetch implementation is unavailable.' }
   }
+
+  const baseDelay = Number.isFinite(config?.retryBaseDelayMs) && config.retryBaseDelayMs >= 0
+    ? config.retryBaseDelayMs
+    : retryBaseDelayMs
+  const resolvedToolChoice = toolChoice === 'none' ? 'none' : (toolChoice ?? 'auto')
 
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
     const controller = new AbortController()
@@ -51,7 +67,7 @@ export async function callJudgeLlm({
         temperature,
         max_tokens: maxTokens,
         ...(isGeminiEndpoint ? { reasoning_effort: 'low' } : {}),
-        ...(Array.isArray(tools) && tools.length > 0 ? { tools, tool_choice: 'auto' } : {}),
+        ...(Array.isArray(tools) && tools.length > 0 ? { tools, tool_choice: resolvedToolChoice } : {}),
       }
 
       const response = await fetchImpl(config.baseUrl, {
@@ -65,20 +81,21 @@ export async function callJudgeLlm({
       })
 
       if (!response.ok) {
-        if (response.status === 503 && attempt < maxRetries) {
+        if (TRANSIENT_RETRY_STATUSES.has(response.status) && attempt < maxRetries) {
           clearTimeout(timer)
-          await new Promise((r) => setTimeout(r, 700 * (attempt + 1)))
+          const delayMs = baseDelay * (2 ** attempt)
+          await new Promise((r) => setTimeout(r, delayMs))
           continue
         }
         let detail = ''
         try {
-          const rawText = await response.text()
+          const rawText = (await response.text()).slice(0, 2048)
           try {
             const errJson = JSON.parse(rawText)
             const first = Array.isArray(errJson) ? errJson[0] : errJson
-            detail = first?.error?.message || first?.message || rawText.slice(0, 200)
+            detail = String(first?.error?.message || first?.message || rawText).replace(/\s+/g, ' ').trim().slice(0, 160)
           } catch {
-            detail = rawText.slice(0, 200)
+            detail = rawText.replace(/\s+/g, ' ').trim().slice(0, 160)
           }
         } catch { /* ignore */ }
         return {
@@ -92,7 +109,7 @@ export async function callJudgeLlm({
 
       let payload
       try {
-        payload = await response.json()
+        payload = await readBoundedResponseJson(response, 2_000_000)
       } catch {
         return { ok: false, error: 'Judge LLM returned invalid JSON.' }
       }

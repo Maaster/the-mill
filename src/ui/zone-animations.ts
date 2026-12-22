@@ -1,5 +1,5 @@
 import type { RulesStackObject, SeatSnapshot } from '../models.ts'
-import { iterCardsAcrossSeats } from '../domain/card-lookup.ts'
+import { iterCardsAcrossSeats, sanitizeCardImageUrl } from '../domain/card-lookup.ts'
 
 type CardZoneKind =
   | 'battlefield'
@@ -322,7 +322,7 @@ export function createZoneAnimator(doc: Document = document) {
     ghost.style.height = `${startHeight}px`
 
     const img = doc.createElement('img')
-    img.src = transition.imageUrl || '/card-back.webp'
+    img.src = sanitizeCardImageUrl(transition.imageUrl)
     img.alt = ''
     ghost.append(img)
     doc.body.append(ghost)

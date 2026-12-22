@@ -12,7 +12,7 @@ import { withLocalCatalogData } from '../server/decks/deck-cards.mjs'
 import { resolveLandcycling } from '../server/table/library-actions.mjs'
 import { addSeat } from './support/table-helpers'
 import { addTargetGroup } from '../src/features/target-group-prompt'
-import { chooseTargetGroup } from './support/target-group-sync'
+import { chooseTargetGroup } from './support/table-helpers'
 import { coloredManaSymbolsOf, countersAmongPlayersAndPermanents } from '../server/engine/counter-helpers.mjs'
 
 describe("b30a-open-sweep", () => {

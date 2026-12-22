@@ -4,6 +4,7 @@ import { getCardRuleDefinition, getPlayerStatics } from '../card-rules.mjs'
 // helpers wired via small localized hooks into server/rules-state.mjs.
 
 import { matchesObject } from './filters.mjs'
+import { randomInt } from './random.mjs'
 
 // Additional damage-only match checks for B10 replacement effects.
 // deps: { findBattlefieldCard, deriveCardCharacteristics, damageSourceObject }
@@ -159,7 +160,7 @@ export function applyExtendedDamageOperation(seats, turnState, effect, transform
     const controllerSeatId = source?.seat?.id ?? effect.controllerSeatId
     const statics = Number.isSafeInteger(controllerSeatId) ? getPlayerStatics(seats, turnState, controllerSeatId) : {}
     const extra = Math.min(20, statics?.rollsExtraDice ?? 0)
-    const rolled = Array.from({ length: 1 + extra }, () => Math.floor(Math.random() * 6) + 1)
+    const rolled = Array.from({ length: 1 + extra }, () => randomInt(6) + 1)
     for (let i = 0; i < extra; i += 1) rolled.splice(rolled.indexOf(Math.min(...rolled)), 1)
     const dieBonus = Number.isSafeInteger(statics?.dieRollBonus) ? statics.dieRollBonus : 0
     const roll = Math.max(1, rolled[0] + dieBonus)

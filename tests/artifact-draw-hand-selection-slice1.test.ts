@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { compiled, legacy, entryChoice, animated } from './support/compiled'
 import { getCardActivatedAbilityDefinition, getCardSpellDefinition } from '../server/card-rules.mjs'
-import { ruleDefinitionWithStatics as getCardRuleDefinition } from './support/rule-view'
+import { ruleDefinitionWithStatics as getCardRuleDefinition } from './support/compiled'
 import { getBattlefieldTriggeredAbilities } from '../server/card-rules.mjs'
 import { activateLandAbility, castSpell, queueTriggeredAbilities, resolvePendingKeywordChoice,
   resolveTopOfStack, playBasicLand } from '../server/rules-engine.mjs'

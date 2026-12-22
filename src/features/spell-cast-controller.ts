@@ -2,7 +2,7 @@
 // socket 'cast-rule-spell' submission. Delegates cost rendering to spell-cast-costs.ts,
 // target selection to spell-cast-targets.ts, and face/dialog helpers to spell-cast-dialog.ts.
 
-import type { Socket } from 'socket.io-client'
+import type { TableSocket } from '../services/socket.ts'
 import type {
   BattlefieldCard,
   CastCostPart,
@@ -47,7 +47,7 @@ export type { ModeTarget, SpellCastOptions, SpellSourceZone }
 
 type SpellCastControllerDeps = {
   doc: Document
-  socket: Socket
+  socket: TableSocket
   promptDialog: PromptDialog
   autoTapDialog: ReturnType<typeof createAutoTapDialogController>
   getSeats: () => SeatSnapshot[]

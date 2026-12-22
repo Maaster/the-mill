@@ -1,9 +1,76 @@
 // B25: targeting and modal-trigger primitives.
 import { randomInt } from './random.mjs'
 import { restoreSpellCardColors } from '../faces/spell-faces.mjs'
-import { triggerTargetKind } from './ability-builders.mjs'
 import { publicCardName, publicStackObjectName } from './filters.mjs'
-import { multipleModeCount, triggerModeCombinations } from './trigger-mode-combinations.mjs'
+
+// A targeted trigger names the trigger-target kind that trigger queuing asks
+// for; the declared requirements narrow the candidates.
+export function triggerTargetKind(target) {
+  if (target.orSpell) return 'spellOrPermanent'
+  if (target.stackObjectId) return 'stackObject'
+  if (target.cardId && target.seatId) return 'anyDamageTarget'
+  if (target.seatId) return 'player'
+  if (target.zone === 'graveyard') return target.requireCreature ? 'graveyardCreature' : 'graveyardCard'
+  if (target.requireLand) return 'land'
+  if (target.requirePermanent) return 'permanent'
+  return 'creature'
+}
+
+const SEAT_SLOTS = [['targetSeat', 'targetSeatId'], ['secondTargetSeat', 'secondTargetSeatId'], ['thirdTargetSeat', 'thirdTargetSeatId']]
+
+function combinations(count, min, max) {
+  const sets = []
+  for (let mask = 1; mask < 1 << count; mask += 1) {
+    const set = Array.from({ length: count }, (_, index) => index).filter((index) => mask & (1 << index))
+    if (set.length >= Math.max(1, min) && set.length <= max) sets.push(set)
+  }
+  return sets.sort((left, right) => left.length - right.length || left.join().localeCompare(right.join()))
+}
+
+function renamedSeat(instructions, position) {
+  if (position === 0) return structuredClone(instructions)
+  const [placeholder, field] = SEAT_SLOTS[position]
+  const text = JSON.stringify(instructions).replace(/"targetSeatId"(?!\s*:)/g, `"${field}"`).replaceAll('"targetSeat"', `"${placeholder}"`)
+  const renamed = JSON.parse(text)
+  for (const instruction of renamed) {
+    if (instruction && Object.hasOwn(instruction, 'targetSeatId')) {
+      instruction[field] = instruction.targetSeatId
+      delete instruction.targetSeatId
+    }
+    for (const target of instruction?.targets ?? []) if (target.seatId === placeholder) target.requireDifferentTarget = true
+  }
+  return renamed
+}
+
+export function multipleModeCount(modeCount) {
+  return Boolean(modeCount) && (modeCount.max > 1 || (modeCount.moreIf?.max ?? 0) > 1)
+}
+
+export function triggerModeCombinations(modeCount, modes) {
+  const sets = combinations(modes.length, modeCount.min, modeCount.moreIf ? modeCount.moreIf.max : modeCount.max)
+  return [...sets.map((set) => ({
+    label: set.map((index) => modes[index].label).join(' + ').slice(0, 300),
+    ...(modeCount.maxFromEventX === true ? { maxModesFromEventX: set.length } : {}),
+    ...(modeCount.moreIf && set.length > modeCount.max ? { condition: structuredClone(modeCount.moreIf.condition) } : {}),
+    ...(modeCount.moreIf?.min !== undefined && set.length < modeCount.moreIf.min ? { condition: { not: structuredClone(modeCount.moreIf.condition) } } : {}),
+    ...(set.length === 1 && modes[set[0]].targetKind ? { targetKind: modes[set[0]].targetKind } : {}),
+    ...(set.length > 1 && set.filter((index) => modes[index].targetKind).length === 1
+      ? { targetKind: modes[set.find((index) => modes[index].targetKind)].targetKind } : {}),
+    instructions: set.flatMap((index, position) => {
+      if (set.length === 1 && JSON.stringify(modes[index].instructions).includes('"secondTargetCard"')) {
+        return JSON.parse(JSON.stringify(modes[index].instructions).replaceAll('"secondTargetCardId"', '"targetCardId"')
+          .replaceAll('"secondTargetCard"', '"targetCard"'))
+      }
+      const instructions = modeCount.differentPlayers ? renamedSeat(modes[index].instructions, position)
+        : set.length > 1 ? structuredClone(modes[index].instructions) : modes[index].instructions
+      if (set.length > 1 && (modeCount.differentPlayers
+        || set.filter((other) => modes[other].targetKind).length > 1)) {
+        for (const instruction of instructions) for (const target of instruction?.targets ?? []) target.targetGroup = true
+      }
+      return instructions
+    }),
+  })), ...(modeCount.min === 0 || modeCount.optional === true ? [{ label: 'Choose no mode', instructions: [] }] : [])]
+}
 //
 // Spell-or-permanent targets (115.1, 115.4): one target slot that takes either a
 // spell on the stack or a permanent ("target spell or permanent", "target spell
@@ -132,7 +199,7 @@ export function applySpellOrPermanentTriggerTarget(seats, turnState, stackObject
 export function modesAtRandomError(ability, checkCondition) {
   const value = ability.modesAtRandom
   if (value === undefined) return null
-  if (ability.kind !== 'triggered' || !Array.isArray(ability.modes) || ability.modeCount !== undefined || ability.modesNotChosen !== undefined) {
+  if (!['triggered', 'chapter'].includes(ability.kind) || !Array.isArray(ability.modes) || ability.modeCount !== undefined || ability.modesNotChosen !== undefined) {
     return 'expected a "choose one" trigger with modes'
   }
   if (value === true) return null

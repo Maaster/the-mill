@@ -32,7 +32,7 @@ const VALUE_OPTION = object({ value: string({ maxLength: 80 }), label: string({ 
 const PROMPT = string({ maxLength: 300 })
 const LABEL = string({ maxLength: 120 })
 // A mana cost: { generic, white, blue, black, red, green, colorless }.
-const HYBRID_COLOR = literal('white', 'blue', 'black', 'red', 'green')
+const HYBRID_CHOICE = literal('white', 'blue', 'black', 'red', 'green', 'colorless', 'generic2', 'life2')
 const MANA_AMOUNTS = {
   generic: optional(integer({ min: 0, max: 99 })),
   white: optional(integer({ min: 0, max: 99 })),
@@ -49,7 +49,7 @@ export const PAYABLE_MANA_COST = object({
   ...MANA_AMOUNTS,
   // B16: {S} (one mana from a snow source; Glacial Plating's cumulative upkeep).
   snow: optional(integer({ min: 0, max: 99 })),
-  hybrid: optional(arrayOf(arrayOf(HYBRID_COLOR, { min: 2, max: 2 }), { min: 1, max: 5 })),
+  hybrid: optional(arrayOf(arrayOf(HYBRID_CHOICE, { min: 2, max: 3 }), { min: 1, max: 5 })),
 })
 // A spell a resolving effect lets a player cast: the card, its owner and
 // zone, and its snapshot with its spell definition for the cast dialog.
@@ -213,6 +213,7 @@ export const DECISION = union(
     canPay: boolean(),
     payLabel: LABEL,
     declineLabel: LABEL,
+    cumulativeUpkeep: optional(boolean()),
     // With hybrid mana: the payable ways to pay, one button each.
     ways: optional(arrayOf(object({ value: string({ maxLength: 80 }), label: LABEL }), { max: 32 })),
   }),

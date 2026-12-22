@@ -14,6 +14,7 @@ import {
 import { OBJECT_FILTER } from '../filters.mjs'
 import { hiddenCardsOf, hideawayConditionHolds, landFaces } from '../hideaway.mjs'
 import { CONDITION, evaluateQuantity, QUANTITY } from '../quantities.mjs'
+import { randomInt } from '../random.mjs'
 import { BINDING_NAME, liveSourceEntry, PLAYER_REF, resolvePlayer } from '../refs.mjs'
 import { boolean, integer, json, literal, optional, string, union } from '../schema.mjs'
 import { noteLandPlayedByEffect } from '../turn-history.mjs'
@@ -403,7 +404,7 @@ export const grantLinkedExilePlayPermission = defineOp({
         && (step.ownedByControllerOnly !== true
           || (item.ownerSeatId ?? ctx.seats.find((seat) => seat.exileCards?.includes(item))?.id)
             === ctx.stackObject.controllerSeatId))
-    if (step.random === true && cards.length > 0) cards = [cards[Math.floor(Math.random() * cards.length)]]
+    if (step.random === true && cards.length > 0) cards = [cards[randomInt(cards.length)]]
     else cards = cards.slice(0, step.all === true ? 100 : 1)
     for (const card of cards) {
       const exileOwner = ctx.seats.find((seat) => seat.exileCards?.includes(card))

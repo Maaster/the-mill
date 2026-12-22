@@ -8,13 +8,17 @@ import { writeFileAtomicSync } from '../util/atomic-file.mjs'
 import { createDefaultTurnState, createTableContext, tableRoom } from './table-context.mjs'
 
 export const DEFAULT_TABLE_ID = 'default'
-export const TABLE_INDEX_SCHEMA_VERSION = 1
+const TABLE_INDEX_SCHEMA_VERSION = 1
 
 const VALID_TABLE_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$/
+const WINDOWS_RESERVED_TABLE_ID_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
 const VALID_TABLE_STATUSES = new Set(['active', 'paused', 'completed'])
+const MAX_TABLES = 100
 
-export function isValidTableId(tableId) {
-  return typeof tableId === 'string' && VALID_TABLE_ID_RE.test(tableId)
+function isValidTableId(tableId) {
+  return typeof tableId === 'string'
+    && VALID_TABLE_ID_RE.test(tableId)
+    && !WINDOWS_RESERVED_TABLE_ID_RE.test(tableId)
 }
 
 function sanitizeTableName(name, fallback = 'Untitled Table') {
@@ -69,6 +73,7 @@ export function createTableManager({
   legacyTableStatePath = null,
   backendVersion,
   testMode,
+  enableResetVote = !testMode,
   savedDecksPath,
   playersPath,
   staticDir,
@@ -201,6 +206,9 @@ export function createTableManager({
         if (reactivated) {
           persistIndexImmediate()
           ctx.emitToTable('table-meta', getTableMeta(tableId))
+          void ctx.aiSeatManager?.reattachAllAiSeats?.()?.catch?.((error) => {
+            console.error(`Unable to reattach AI seats after reactivating table ${tableId}:`, error)
+          })
         }
         broadcastTablesList()
       },
@@ -230,6 +238,7 @@ export function createTableManager({
       releasePersistedAiSeatsOnLoad: false,
       backendVersion,
       testMode,
+      enableResetVote,
       tableStatePath: statePath,
       replayPath: getTableReplayPath(tableId),
       savedDecksPath,
@@ -302,8 +311,11 @@ export function createTableManager({
     meta.completedAt = now
     meta.updatedAt = now
     const ts = targetCtx.getTurnState()
-    if (!fromGameOver && ts && ts.gameOver !== true) {
-      targetCtx.setTurnState({ ...ts, gameOver: true })
+    if (!fromGameOver) {
+      targetCtx.markGameStatsRecorded?.(true)
+      if (ts && ts.gameOver !== true) {
+        targetCtx.setTurnState({ ...ts, gameOver: true })
+      }
     }
     syncMetaFromContext(tableId, targetCtx, { touchUpdatedAt: false })
     targetCtx.persistTableState(targetCtx.seats, targetCtx.getTurnState(), targetCtx.log.gameLog)
@@ -405,6 +417,12 @@ export function createTableManager({
   }
 
   function createTable({ id = null, name = '', rulesEnabled = false, planechaseEnabled = false } = {}) {
+    if (tableMetas.size >= MAX_TABLES && (id === null || id === undefined || !tableMetas.has(id))) {
+      return {
+        ok: false,
+        error: `Maximum number of tables (${MAX_TABLES}) reached. Delete completed tables before creating a new one.`,
+      }
+    }
     let tableId
     if (id !== null && id !== undefined && id !== '') {
       if (!isValidTableId(id)) {
@@ -460,6 +478,9 @@ export function createTableManager({
   }
 
   function deleteTable(tableId) {
+    if (tableId === DEFAULT_TABLE_ID) {
+      return { ok: false, error: 'The default table cannot be deleted.' }
+    }
     if (!tableMetas.has(tableId)) {
       return { ok: false, error: 'Table not found.' }
     }
@@ -467,6 +488,7 @@ export function createTableManager({
     if (ctx) {
       ctx.stopPriorityAutomation()
       ctx.cancelPendingSave()
+      ctx.beginShutdown({ flush: false })
       ctx.log.clearPendingTimers()
       ctx.aiSeatManager?.removeAllAiSeats()
       ctx.emitToTable('table-deleted', { tableId })
@@ -508,6 +530,7 @@ export function createTableManager({
     meta.updatedAt = now
     syncMetaFromContext(tableId, ctx, { touchUpdatedAt: false })
     ctx.persistTableState(ctx.seats, ctx.getTurnState(), ctx.log.gameLog)
+    ctx.saveReplayGzipped?.({ recordCurrent: false })
     persistIndexImmediate()
 
     const summary = getTableMeta(tableId)
@@ -563,14 +586,20 @@ export function createTableManager({
     if (!persistState) return false
     if (tableId === DEFAULT_TABLE_ID) return false
     const meta = tableMetas.get(tableId)
-    if (!meta || meta.status === 'active') return false
+    if (!meta) return false
     const ctx = loadedTables.get(tableId)
     if (!ctx) return false
     const roomSockets = io?.sockets?.adapter?.rooms?.get(tableRoom(tableId))
     if (roomSockets && roomSockets.size > 0) return false
+    if (meta.status === 'active') {
+      const hasOccupiedSeat = ctx.seats.some((seat) => Boolean(seat.resumeToken || seat.ownerSocketId))
+      const ts = ctx.getTurnState()
+      if (hasOccupiedSeat || ts?.gameStarted === true) return false
+    }
     ctx.stopPriorityAutomation()
     ctx.log.clearPendingTimers()
     ctx.flushPendingSave()
+    ctx.saveReplayGzipped?.({ recordCurrent: false })
     ctx.aiSeatManager?.detachAllAiSeats()
     loadedTables.delete(tableId)
     return true

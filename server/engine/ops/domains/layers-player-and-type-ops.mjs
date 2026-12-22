@@ -7,8 +7,12 @@ import {
   hasEveryCreatureType,
   isCreature,
 } from '../../../rules-characteristics.mjs'
-import { findAvailableBattlefieldPosition, putPermanentCardOntoBattlefield } from '../../../rules-permanents.mjs'
-import { canSacrificePermanentForRules, changeLifeTotalForRules, sacrificePermanentForRules } from '../../../rules-state.mjs'
+import { putPermanentCardOntoBattlefield } from '../../../rules-permanents.mjs'
+import {
+  canSacrificePermanentForRules,
+  changeLifeTotalForRules,
+  sacrificePermanentForRules,
+} from '../../../rules-state.mjs'
 import { returnCardToGraveyardUnmoved } from '../../../rules-state/graveyard-moves.mjs'
 import { addPlayerEffect } from '../../../rules-state/player-effects.mjs'
 import { discardFromHandForRules } from '../../../rules-state/rules-discard.mjs'
@@ -37,9 +41,12 @@ import {
   pickedIds,
   seatsInTurnOrder,
 } from './op-context-helpers.mjs'
-import { pushContinuous } from './op-continuous-helpers.mjs'
-import { putCardsOnLibraryBottomRandom, putOntoBattlefieldClean, removeFromGraveyard } from './op-zone-helpers.mjs'
-import { randomUUID } from 'node:crypto'
+import {
+  pushContinuous,
+  putCardsOnLibraryBottomRandom,
+  putOntoBattlefieldClean,
+  removeFromGraveyard,
+} from './op-zone-helpers.mjs'
 
 // ============================================================================
 // 11. Hypergenesis (#65): Repeat putting permanent from hand until full pass

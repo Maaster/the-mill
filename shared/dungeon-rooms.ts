@@ -227,7 +227,7 @@ export function getDungeonRooms(oracleText?: string): DungeonRoom[] {
 }
 
 // The rooms a venture can move to next from a room.
-export function getDungeonNextRoomIndexes(rooms: readonly DungeonRoom[], roomIndex: number): number[] {
+function getDungeonNextRoomIndexes(rooms: readonly DungeonRoom[], roomIndex: number): number[] {
   const room = rooms[roomIndex]
   if (!room) return []
   const roomIndexes = new Map(rooms.map((item, index) => [

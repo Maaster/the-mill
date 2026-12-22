@@ -1,4 +1,4 @@
-// Driver-agnostic AI mana solver built directly on server/auto-tap.mjs
+// Driver-agnostic AI mana solver built directly on shared/auto-tap.ts
 // so UI auto-tap and AI mana planning share one source of truth.
 
 import {
@@ -7,6 +7,9 @@ import {
   clonePool,
   collectAutoTapSources,
   computeManaShortfall,
+  getLandManaAbilityChoices,
+  hasCardSubtype,
+  isLandManaOptionAvailable,
   isSimpleDownsideFreeManaOption,
   planAutoTap,
 } from '../../shared/auto-tap.ts'
@@ -17,6 +20,7 @@ import {
   MANA_COLOR_BY_SYMBOL as SYMBOL_TO_COLOR,
   MANA_SYMBOL_BY_COLOR as COLOR_TO_SYMBOL,
 } from '../../shared/mana-cost.ts'
+import { getPlayerStatics } from '../card-rules.mjs'
 import { hasSummoningSickness } from '../rules-state/serialized-action-helpers.mjs'
 
 export {
@@ -25,81 +29,41 @@ export {
   clonePool,
   COLORED_MANA,
   computeManaShortfall,
+  getLandManaAbilityChoices,
+  hasCardSubtype,
+  isLandManaOptionAvailable,
   isSimpleDownsideFreeManaOption,
   planAutoTap,
 }
 
-function hasCardSubtype(card, subtype) {
-  const subtypeLine = (card?.type_line ?? '').split(/\s+[—-]\s+/, 2)[1] ?? ''
-  const escaped = subtype.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-  const isFaceDown = card?.isDisguisedFaceDown === true
-    || card?.isMorphedFaceDown === true
-    || card?.isCloakedFaceDown === true
-    || card?.isManifestedFaceDown === true
-  const hasChangeling = !isFaceDown
-    && Array.isArray(card?.keywords)
-    && card.keywords.some((kw) => String(kw).toLowerCase() === 'changeling')
-  return hasChangeling || new RegExp(`\\b${escaped}\\b`, 'i').test(subtypeLine)
-}
+const VALID_MANA_COST_KEYS = new Set([...ALL_MANA_COLORS, 'generic', 'snow'])
 
-export function getLandManaAbilityChoices(card) {
-  if (Array.isArray(card?.landManaAbilityOptions) && card.landManaAbilityOptions.length > 0) {
-    return card.landManaAbilityOptions
-  }
-  const options = card?.landManaOptions ?? (card?.basicLandManaColor ? [card.basicLandManaColor] : [])
-  return options.map((color) => ({ colors: [color] }))
-}
-
-export function isLandManaOptionAvailable(seats, cardId, optionData) {
-  const owner = seats.find((seat) => seat.battlefieldCards?.some((card) => card.id === cardId))
-  if (!owner) return false
-  if (optionData?.requiresEmptyManaPool
-    && Object.values(owner.manaCounters ?? {}).some((amount) => amount > 0)) {
-    return false
-  }
-  if (optionData?.exileGraveyardCardCount !== undefined) {
-    const nonTokens = (owner.graveyardCards ?? []).filter((card) => card.isToken !== true).length
-    if (nonTokens < optionData.exileGraveyardCardCount) return false
-  }
-  if (optionData?.requiresLandCount !== undefined) {
-    const landCount = (owner.battlefieldCards ?? []).filter((card) => /\bLand\b/i.test(card.type_line ?? '')).length
-    if (landCount < optionData.requiresLandCount) return false
-  }
-  if (Array.isArray(optionData?.requiresSubtypes) && optionData.requiresSubtypes.length > 0) {
-    const hasMatch = (owner.battlefieldCards ?? []).some((card) =>
-      optionData.requiresSubtypes.some((subtype) => hasCardSubtype(card, subtype)))
-    if (!hasMatch) return false
-  }
-  if (optionData?.activationCondition?.type === 'chargeCountersAtLeast') {
-    const card = owner.battlefieldCards.find((c) => c.id === cardId)
-    const charge = card?.counters?.charge ?? card?.counters?.['charge'] ?? 0
-    if (charge < optionData.activationCondition.minimum) return false
-  }
-  if (!optionData?.anyColorFromOpponentLand
-    && !optionData?.anyColorAmongLegendaryCreatureCardsInGraveyard
-    && !optionData?.anyColorAmongControlledGates
-    && !optionData?.anyTypeAmongControlledGates) {
+export function isLifePaymentProhibited(seats, turnState, seat, options = {}) {
+  if (!seat) return true
+  if (options?.prohibitLifePayment === true || options?.allowLifePayment === false) return true
+  if (seat.cantPayLife === true || seat.cantLoseLife === true || seat.lifeTotalCantChange === true) {
     return true
   }
-
-  const color = optionData.colors?.[0]
-  if (!color || optionData.colors.length !== 1) return false
-
-  if (optionData.anyColorFromOpponentLand) {
-    return seats
-      .filter((seat) => seat.id !== owner.id)
-      .some((seat) => (seat.battlefieldCards ?? []).some((land) =>
-        (land.landManaOptions ?? (land.basicLandManaColor ? [land.basicLandManaColor] : [])).includes(color)))
+  const playerEffects = Array.isArray(turnState?.playerEffects) ? turnState.playerEffects : []
+  if (playerEffects.some((eff) =>
+    eff
+    && (eff.seatId === undefined || eff.seatId === seat.id)
+    && (eff.kind === 'cantLoseLife'
+      || eff.kind === 'lifeTotalCantChange'
+      || eff.kind === 'lifeTotalCantChangeUntilYourNextTurn'))) {
+    return true
   }
-  if (optionData.anyColorAmongControlledGates || optionData.anyTypeAmongControlledGates) {
-    return (owner.battlefieldCards ?? []).some((land) =>
-      hasCardSubtype(land, 'Gate') && (land.landManaOptions ?? []).includes(color))
+  if (Array.isArray(seats) && turnState && turnState.rulesEnabled !== false && Number.isInteger(seat.id)) {
+    try {
+      const statics = getPlayerStatics(seats, turnState, seat.id)
+      if (statics?.cantLoseLife === true || statics?.lifeTotalCantChange === true) {
+        return true
+      }
+    } catch {
+      // Ignore static evaluation errors on minimal unit-test states.
+    }
   }
-  const colorSymbol = COLOR_TO_SYMBOL[color]
-  return Boolean(colorSymbol && (owner.graveyardCards ?? []).some((graveyardCard) =>
-    /\bLegendary\b/i.test(graveyardCard.type_line ?? '')
-    && /\bCreature\b/i.test(graveyardCard.type_line ?? '')
-    && graveyardCard.colors?.includes(colorSymbol)))
+  return false
 }
 
 function getChoiceColorsForManaOption(seats, seat, option) {
@@ -109,7 +73,6 @@ function getChoiceColorsForManaOption(seats, seat, option) {
       : [...COLORED_MANA]
   }
   if (option.manaChoice === 'commanderColor') {
-    // Check commander color identity from commander/partner cards or mana_cost/colors
     const commanders = [seat.commanderCard, seat.partnerCommanderCard].filter(Boolean)
     const found = new Set()
     for (const cmd of commanders) {
@@ -298,18 +261,26 @@ export function parseManaCostString(manaCostStr, { extraGeneric = 0, xValue = 0,
     if (token.includes('/')) {
       const parts = token.split('/')
       if (parts.includes('P')) {
-        const colorPart = parts.find((p) => p !== 'P')
-        const mapped = SYMBOL_TO_COLOR[colorPart]
-        if (mapped) {
-          phyrexianColors.push(mapped)
-          if (!payPhyrexianWithLife) add(mapped, 1)
+        const colorParts = parts.filter((p) => p !== 'P').map((p) => SYMBOL_TO_COLOR[p]).filter(Boolean)
+        if (colorParts.length === 1) {
+          phyrexianColors.push(colorParts[0])
+          if (!payPhyrexianWithLife) add(colorParts[0], 1)
+        } else if (colorParts.length > 1) {
+          const options = colorParts.map((col) => ({ key: col, amount: 1, wayToken: col }))
+          if (payPhyrexianWithLife) options.push({ key: null, amount: 0, lifeCost: 2, wayToken: 'life2' })
+          hybridChoices.push(options)
         }
         continue
       }
       const options = []
       for (const p of parts) {
-        if (SYMBOL_TO_COLOR[p]) options.push({ key: SYMBOL_TO_COLOR[p], amount: 1 })
-        else if (/^\d+$/.test(p)) options.push({ key: 'generic', amount: Number(p) })
+        if (SYMBOL_TO_COLOR[p]) {
+          const col = SYMBOL_TO_COLOR[p]
+          options.push({ key: col, amount: 1, wayToken: col })
+        } else if (/^\d+$/.test(p)) {
+          const amt = Number(p)
+          options.push({ key: 'generic', amount: amt, wayToken: amt === 2 ? 'generic2' : 'generic' })
+        }
       }
       if (options.length > 0) hybridChoices.push(options)
     }
@@ -318,22 +289,62 @@ export function parseManaCostString(manaCostStr, { extraGeneric = 0, xValue = 0,
   return { cost: baseCost, hasX, xCount, hybridChoices, phyrexianColors }
 }
 
-function expandHybridCosts(baseCost, hybridChoices) {
-  if (!hybridChoices || hybridChoices.length === 0) return [baseCost]
-  let variants = [{ ...baseCost }]
-  for (const options of hybridChoices) {
+function normalizeHybridGroup(group) {
+  if (!Array.isArray(group)) return []
+  const normalized = []
+  for (const token of group) {
+    if (token === 'life2') {
+      normalized.push({ key: null, amount: 0, lifeCost: 2, wayToken: 'life2' })
+    } else if (token === 'generic2') {
+      normalized.push({ key: 'generic', amount: 2, lifeCost: 0, wayToken: 'generic2' })
+    } else if (typeof token === 'string' && VALID_MANA_COST_KEYS.has(token)) {
+      normalized.push({ key: token, amount: 1, lifeCost: 0, wayToken: token })
+    } else if (token && typeof token === 'object' && ('key' in token || 'lifeCost' in token)) {
+      normalized.push({
+        key: token.key ?? null,
+        amount: token.amount ?? 0,
+        lifeCost: token.lifeCost ?? 0,
+        wayToken: token.wayToken ?? token.key ?? 'pay',
+      })
+    }
+  }
+  return normalized
+}
+
+function expandHybridCostVariants(baseCost, hybridChoices, { lifeTotal = 20, lifePaymentProhibited = false } = {}) {
+  if (!hybridChoices || hybridChoices.length === 0) {
+    return [{ cost: { ...baseCost }, wayTokens: [], wayValue: 'pay', lifeCost: 0 }]
+  }
+  let variants = [{ cost: { ...baseCost }, wayTokens: [], lifeCost: 0 }]
+  for (const rawOptions of hybridChoices) {
+    const options = normalizeHybridGroup(rawOptions)
+    if (options.length === 0) continue
     const next = []
     for (const v of variants) {
       for (const opt of options) {
-        const copy = { ...v }
-        copy[opt.key] = (copy[opt.key] ?? 0) + opt.amount
-        next.push(copy)
+        const nextLife = v.lifeCost + (opt.lifeCost ?? 0)
+        if ((opt.lifeCost ?? 0) > 0) {
+          // Phyrexian 'life2': 0 mana only when lifeTotal >= 3 (or nextLife + 1 for multi-Phyrexian) and life payment is allowed.
+          if (lifePaymentProhibited || lifeTotal < nextLife + 1) continue
+        }
+        const copy = { ...v.cost }
+        if (opt.key && opt.amount > 0) {
+          copy[opt.key] = (copy[opt.key] ?? 0) + opt.amount
+        }
+        next.push({
+          cost: copy,
+          wayTokens: [...v.wayTokens, opt.wayToken],
+          lifeCost: nextLife,
+        })
       }
     }
-    // Cap combinatorial explosion on rare multi-hybrid cards
-    variants = next.slice(0, 16)
+    variants = next.slice(0, 24)
+    if (variants.length === 0) return []
   }
-  return variants
+  return variants.map((v) => ({
+    ...v,
+    wayValue: v.wayTokens.length > 0 ? v.wayTokens.join('+') : 'pay',
+  }))
 }
 
 function enrichSelections(selections, optionMetaByKey, seat) {
@@ -411,33 +422,98 @@ function solveSingleNeededCost(seats, seat, neededCost, flags = {}, turnState = 
   return { canPay: false, status: 'insufficient', selections: [], usedFallback: true }
 }
 
-export function solveManaForCost(seats, seat, costInput, { flags = {}, extraGeneric = 0, xValue = 0, turnState = null, minLifeBuffer = 2 } = {}) {
+export function solveManaForCost(
+  seats,
+  seat,
+  costInput,
+  {
+    flags = {},
+    extraGeneric = 0,
+    xValue = 0,
+    turnState = null,
+    minLifeBuffer = 2,
+    prohibitLifePayment = false,
+    allowLifePayment = true,
+  } = {},
+) {
   if (!seat) return { canPay: false, status: 'insufficient', selections: [] }
+  const lifeTotal = Number(seat.lifeTotal ?? 20)
+  const lifePaymentProhibited = isLifePaymentProhibited(seats, turnState, seat, {
+    prohibitLifePayment,
+    allowLifePayment,
+  })
 
   if (typeof costInput === 'string') {
     const parsed = parseManaCostString(costInput, { extraGeneric, xValue })
-    const variants = expandHybridCosts(parsed.cost, parsed.hybridChoices)
+    const variants = expandHybridCostVariants(parsed.cost, parsed.hybridChoices, {
+      lifeTotal,
+      lifePaymentProhibited,
+    })
     for (const variant of variants) {
-      const result = solveSingleNeededCost(seats, seat, variant, flags, turnState, { minLifeBuffer })
-      if (result.canPay) return { ...result, resolvedCost: variant, parsed }
+      const result = solveSingleNeededCost(seats, seat, variant.cost, flags, turnState, { minLifeBuffer })
+      if (result.canPay) {
+        return {
+          ...result,
+          resolvedCost: variant.cost,
+          chosenWay: variant.wayValue,
+          lifeCost: variant.lifeCost,
+          parsed,
+        }
+      }
+    }
+    // If printed string had Phyrexian mana ({W/P}) and mana payment couldn't afford it, allow life payment if safe
+    if (parsed.phyrexianColors.length > 0 && !lifePaymentProhibited && lifeTotal >= parsed.phyrexianColors.length * 2 + 1) {
+      const parsedWithLife = parseManaCostString(costInput, { extraGeneric, xValue, payPhyrexianWithLife: true })
+      const lifeVariants = expandHybridCostVariants(parsedWithLife.cost, parsedWithLife.hybridChoices, {
+        lifeTotal,
+        lifePaymentProhibited,
+      })
+      for (const variant of lifeVariants) {
+        const result = solveSingleNeededCost(seats, seat, variant.cost, flags, turnState, { minLifeBuffer })
+        if (result.canPay) {
+          return {
+            ...result,
+            resolvedCost: variant.cost,
+            chosenWay: 'life2',
+            lifeCost: parsed.phyrexianColors.length * 2 + variant.lifeCost,
+            parsed,
+          }
+        }
+      }
     }
     return { canPay: false, status: 'insufficient', selections: [], parsed }
   }
 
-  const normalized = { ...(costInput ?? {}) }
+  const rawCost = costInput ?? {}
+  const normalized = {}
+  for (const [k, v] of Object.entries(rawCost)) {
+    if (k === 'hybrid') continue
+    if (VALID_MANA_COST_KEYS.has(k) && typeof v === 'number' && v > 0) {
+      normalized[k] = v
+    }
+  }
   if (extraGeneric > 0) normalized.generic = (normalized.generic ?? 0) + extraGeneric
-  const hybridChoices = Array.isArray(normalized.hybrid)
-    ? normalized.hybrid.map((pair) => pair.map((color) => ({ key: color, amount: 1 })))
-    : []
-  delete normalized.hybrid
+  const hybridGroups = Array.isArray(rawCost.hybrid) ? rawCost.hybrid : []
 
-  const variants = expandHybridCosts(normalized, hybridChoices)
+  const variants = expandHybridCostVariants(normalized, hybridGroups, {
+    lifeTotal,
+    lifePaymentProhibited,
+  })
   for (const variant of variants) {
-    const result = solveSingleNeededCost(seats, seat, variant, flags, turnState, { minLifeBuffer })
-    if (result.canPay) return { ...result, resolvedCost: variant }
+    const result = solveSingleNeededCost(seats, seat, variant.cost, flags, turnState, { minLifeBuffer })
+    if (result.canPay) {
+      return {
+        ...result,
+        resolvedCost: variant.cost,
+        chosenWay: variant.wayValue,
+        lifeCost: variant.lifeCost,
+      }
+    }
   }
   return { canPay: false, status: 'insufficient', selections: [] }
 }
+
+export { solveManaForCost as planManaForCost }
 
 export function estimateTotalAvailableMana(seats, seat, turnState = null) {
   const pool = clonePool(seat?.manaCounters)

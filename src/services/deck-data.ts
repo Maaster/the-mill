@@ -32,7 +32,7 @@ export function getDeckEntryKey(entry: Pick<DeckListEntry, 'name' | 'set' | 'col
   return cnKey ? `${nameKey} (${setKey}) ${cnKey}` : `${nameKey} (${setKey})`
 }
 
-function parseCardSpec(rawSpec: string): { name: string; set?: string; collectorNumber?: string } {
+export function parseCardSpec(rawSpec: string): { name: string; set?: string; collectorNumber?: string } {
   let spec = rawSpec.trim()
   let previous: string
   do {

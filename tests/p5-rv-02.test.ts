@@ -10,7 +10,7 @@ import { getEquipsActivatedThisTurn, recordEquipActivatedThisTurn } from '../ser
 import { exilePlayStatic } from '../server/engine/exile-play-statics.mjs'
 import { createContinuation, runContinuation, validateProgram } from '../server/engine/interpreter.mjs'
 import { defaultRandomInt, resetRandomIntForTests, setRandomIntForTests } from '../server/engine/random.mjs'
-import { triggerModeCombinations } from '../server/engine/trigger-mode-combinations.mjs'
+import { triggerModeCombinations } from '../server/engine/modal-and-spell-targets.mjs'
 import { putCardIntoGraveyard } from '../server/rules-state/graveyard-moves.mjs'
 import { deriveCardCharacteristics as __imp_0_deriveCardCharacteristics } from '../server/rules-characteristics.mjs'
 import { getCounterAmount } from '../server/rules-state/rules-counters.mjs'

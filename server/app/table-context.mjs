@@ -1,23 +1,17 @@
+import { existsSync, rmSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { arrangeAiBattlefield, findBattlefieldSlot } from '../table/battlefield-layout.mjs'
 import {
   getBattlefieldTriggeredAbilities,
   getCardLandRulesDefinitions,
   refreshBattlefieldRuleEffects,
 } from '../card-rules.mjs'
-import {
-  advanceCombatStep,
-  advanceTurnWithCombat,
-  getCombatStepLabel,
-  passPriority,
-  resolveCombatDamage,
-} from '../combat-rules.mjs'
 import { getDamageDealtBySeatThisGame } from '../engine/damage-history.mjs'
 import { getPlayerGameStats } from '../engine/player-stats.mjs'
 import { landPlayOrigin } from '../engine/entry-origin.mjs'
-import { getRedactedFaceDownStackLabel, isFaceDownStackItem } from '../faces/face-down-identity.mjs'
 import { normalizeCreatureType } from '../rules-mana/mana-restrictions.mjs'
 import { recordGameResultForPlayers } from '../table/player-profiles.mjs'
-import { evaluateSeatAutoPass, shouldClearPassTarget } from '../table/priority-automation.mjs'
+import { shouldClearPassTarget } from '../table/priority-automation.mjs'
 import { withDerivationCache } from '../rules-characteristics.mjs'
 import { getLandRulesDefinition, queueTriggeredAbilities } from '../rules-engine.mjs'
 import {
@@ -28,8 +22,9 @@ import {
   releaseSeat,
   resetSeat,
 } from '../table/seat-session.mjs'
-import { loadGameLog, loadTableState, loadTurnState, saveTableState } from '../table/table-store.mjs'
-import { cloneWithSymbols, createUndoStack } from '../table/undo-stack.mjs'
+import { loadTableSnapshot, saveTableState } from '../table/table-store.mjs'
+import { cloneWithSymbols } from '../util/clone-with-symbols.mjs'
+import { createUndoStack } from '../table/undo-stack.mjs'
 import {
   createReplayRecorder,
   getReplaySummary as buildReplaySummary,
@@ -41,12 +36,13 @@ import {
   serializeTurnStateForSocket as serializeTurnStateView,
 } from '../table-view.mjs'
 import { createGameLog } from './game-log.mjs'
+import { createPriorityRunner } from './priority-runner.mjs'
 
 export function tableRoom(tableId) {
   return `table:${tableId}`
 }
 
-export function createDefaultSeats() {
+function createDefaultSeats() {
   return Array.from({ length: 4 }, (_, index) => createDefaultSeat(index + 1))
 }
 
@@ -82,6 +78,7 @@ export function createTableContext({
   releasePersistedAiSeatsOnLoad = false,
   backendVersion,
   testMode,
+  enableResetVote = !testMode,
   tableStatePath,
   replayPath = null,
   savedDecksPath,
@@ -105,8 +102,6 @@ export function createTableContext({
   let io = null
   let judgeService = null
   let aiSeatManager = null
-  let priorityAutomationTimer = null
-  let gameStatsRecorded = false
   let pendingSaveTimer = null
   let pendingSaveArgs = null
   let shuttingDown = false
@@ -114,6 +109,7 @@ export function createTableContext({
   const undoStack = createUndoStack()
   const replayRecorder = createReplayRecorder({ tableId })
   let cachedReplay = null
+  let pendingResetVote = null
   const roomName = tableRoom(tableId)
 
   function emitToTable(event, ...args) {
@@ -149,11 +145,23 @@ export function createTableContext({
     return true
   }
 
-  function beginShutdown() {
+  function beginShutdown({ flush = true } = {}) {
     if (shuttingDown) return false
     shuttingDown = true
     stopPriorityAutomation()
-    return flushPendingSave()
+    if (!flush) {
+      cancelPendingSave()
+      return false
+    }
+    const flushed = flushPendingSave()
+    if (persistState && replayPath && replayRecorder.frameCount > 0) {
+      try {
+        replayRecorder.saveGzippedSync(replayPath)
+      } catch (error) {
+        console.error('Unable to persist in-progress replay on shutdown:', error)
+      }
+    }
+    return flushed
   }
 
   function scheduleTableStateSave(nextSeats = seats, nextTurnState = turnState, nextGameLog = log.gameLog) {
@@ -175,19 +183,45 @@ export function createTableContext({
     pendingSaveTimer.unref?.()
   }
 
-  const seats = loadTableState(loadSavedTableState ? tableStatePath : null, createDefaultSeats())
-  if (releasePersistedAiSeatsOnLoad) {
-    for (const seat of seats) {
-      if (seat.isAi === true) {
-        releaseSeat(seat, seats)
-        seat.isAi = false
-      }
+  const snapshot = loadTableSnapshot(
+    loadSavedTableState ? tableStatePath : null,
+    createDefaultSeats(),
+    {
+      beforeTurnStateHydrate: (loadedSeats) => {
+        if (releasePersistedAiSeatsOnLoad) {
+          for (const seat of loadedSeats) {
+            if (seat.isAi === true) {
+              releaseSeat(seat, loadedSeats)
+              seat.isAi = false
+            }
+          }
+        }
+      },
+    },
+  )
+  const seats = snapshot.seats
+  let turnState = snapshot.turnState
+  const initialGameLog = loadSavedTableState ? snapshot.gameLog : []
+
+  if (loadSavedTableState && replayPath && existsSync(replayPath)) {
+    const savedReplay = loadReplayGzipped(replayPath)
+    if (savedReplay) {
+      replayRecorder.hydrateFromJSON(savedReplay)
+    }
+  }
+
+  function safeFindPlayableCardByName(name) {
+    if (typeof cardCatalog?.findPlayableCardByName !== 'function') return null
+    try {
+      return cardCatalog.findPlayableCardByName(name) ?? null
+    } catch {
+      return null
     }
   }
 
   function hydrateLandRules(card) {
     if (!card || typeof card.type_line !== 'string' || !/\bLand\b/i.test(card.type_line)) return
-    const catalogCard = cardCatalog.findPlayableCardByName(card.name)
+    const catalogCard = safeFindPlayableCardByName(card.name)
     if (!catalogCard) return
     card.produced_mana = catalogCard.produced_mana ?? []
     card.landRulesDefinitions = getCardLandRulesDefinitions(catalogCard)
@@ -198,7 +232,14 @@ export function createTableContext({
     const definition = getLandRulesDefinition(card)
     if (definition?.chooseCreatureTypeOnEntry !== true) return null
     const chosenCreatureType = normalizeCreatureType(position?.chosenCreatureType)
-    const knownCreatureTypes = cardCatalog.getCreatureTypes()
+    let knownCreatureTypes = []
+    try {
+      knownCreatureTypes = typeof cardCatalog?.getCreatureTypes === 'function'
+        ? cardCatalog.getCreatureTypes()
+        : []
+    } catch {
+      knownCreatureTypes = []
+    }
     const isKnownCreatureType = knownCreatureTypes.some((type) =>
       normalizeCreatureType(type) === chosenCreatureType)
     const isAllowedCreatureType = !Array.isArray(definition.chooseCreatureTypeOptions)
@@ -214,12 +255,18 @@ export function createTableContext({
     const cardGroups = [
       seat.mainDeck,
       seat.sideboard,
+      seat.sideboardCards,
       seat.handCards,
       seat.graveyardCards,
       seat.exileCards,
       seat.battlefieldCards,
-      [seat.commanderCard, seat.companionCard],
-      ...(seat.phasedOutPermanentGroups ?? []).map((group) => group.cards),
+      seat.attractionPile,
+      seat.junkyardCards,
+      seat.contraptionPile,
+      seat.scrapyardCards,
+      [seat.commanderCard, seat.partnerCommanderCard, seat.companionCard],
+      ...(seat.phasedOutPermanentGroups ?? []).map((group) =>
+        (group?.cards ?? []).map((entry) => entry?.card ?? entry)),
     ]
     for (const cards of cardGroups) {
       if (Array.isArray(cards)) {
@@ -231,16 +278,15 @@ export function createTableContext({
       const missingLoyalty = /\bPlaneswalker\b/i.test(card.type_line) && typeof card.loyalty !== 'string'
       const missingDefense = /\bBattle\b/i.test(card.type_line) && typeof card.defense !== 'string'
       if (!missingLoyalty && !missingDefense) continue
-      const catalogCard = cardCatalog.findPlayableCardByName(card.name)
+      const catalogCard = safeFindPlayableCardByName(card.name)
       if (missingLoyalty && typeof catalogCard?.loyalty === 'string') card.loyalty = catalogCard.loyalty
       if (missingDefense && typeof catalogCard?.defense === 'string') card.defense = catalogCard.defense
     }
   }
 
-  let turnState = loadTurnState(loadSavedTableState ? tableStatePath : null, seats)
   if (turnState.rulesEnabled) refreshBattlefieldRuleEffects(seats, turnState)
+  let gameStatsRecorded = Boolean(turnState?.gameOver === true || getTableMeta?.()?.status === 'completed')
   let knownBattlefieldCardIds = new Set(seats.flatMap((seat) => seat.battlefieldCards.map((card) => card.id)))
-  const initialGameLog = loadSavedTableState ? loadGameLog(tableStatePath) : []
 
   const log = createGameLog({
     getIo: () => io,
@@ -309,7 +355,6 @@ export function createTableContext({
       keywordValues: card.keywordValues,
       tokens: card.tokens ?? [],
       sourceZone,
-      // R1B: a played land enters from the zone it was played from (server/engine/entry-origin.mjs).
       ...(landPlayOrigin(sourceZone) ? { enteredFromZone: landPlayOrigin(sourceZone), enteredFromSeatId: card.ownerSeatId ?? seat.id } : {}),
       ...(Number.isSafeInteger(card.loreCounters)
         ? { chapterNumber: card.loreCounters }
@@ -348,6 +393,7 @@ export function createTableContext({
 
   function captureUndoSnapshot(seat, actionLabel) {
     if (!seat || !Number.isSafeInteger(seat.id)) return null
+    log.flushAllLifeLogs()
     return undoStack.capture(seat.id, actionLabel, {
       seats,
       turnState,
@@ -377,6 +423,7 @@ export function createTableContext({
     undoStack.restoreSeatsInPlace(seats, snapshot.seats)
     turnState = cloneWithSymbols(snapshot.turnState)
     log.restoreGameLog(snapshot.gameLog)
+    replayRecorder.rewindTo({ seats, turnState, gameLog: log.gameLog })
     syncKnownBattlefieldCardIds()
     broadcastTable()
     return { ok: true, actionLabel: snapshot.actionLabel }
@@ -388,20 +435,24 @@ export function createTableContext({
 
   function resetTableState({
     preserveClaims = false,
-    removeAiSeats = !preserveClaims,
+    removeAiSeats = true,
     clearZoneViewers = true,
     initialTurnState = null,
   } = {}) {
-    if (removeAiSeats && aiSeatManager) aiSeatManager.removeAllAiSeats()
     const savedClaims = preserveClaims
-      ? seats.map((seat) => ({
-        ownerSocketId: seat.ownerSocketId,
-        resumeToken: seat.resumeToken,
-        playerName: seat.playerName,
-        playerId: seat.playerId ?? null,
-        autoPassEnabled: seat.autoPassEnabled === true,
-      }))
+      ? seats.map((seat) => (seat.isAi === true
+        ? null
+        : {
+          ownerSocketId: seat.ownerSocketId,
+          resumeToken: seat.resumeToken,
+          playerName: seat.playerName,
+          playerId: seat.playerId ?? null,
+          autoPassEnabled: seat.autoPassEnabled === true,
+        }))
       : null
+    if (removeAiSeats !== false || preserveClaims) {
+      aiSeatManager?.removeAllAiSeats?.()
+    }
     log.clearGameLog()
     judgeService?.resetAll()
     emitToTable('judge-public-cleared')
@@ -418,10 +469,18 @@ export function createTableContext({
       }
       seat.priorityPassTarget = null
     })
+    pendingResetVote = null
     gameStatsRecorded = false
     undoStack.clear()
     replayRecorder.reset()
     cachedReplay = null
+    if (persistState && replayPath && existsSync(replayPath)) {
+      try {
+        rmSync(replayPath, { force: true })
+      } catch {
+        // Ignore best-effort stale replay cleanup.
+      }
+    }
     turnState = initialTurnState ? { ...initialTurnState } : createDefaultTurnState()
     knownBattlefieldCardIds = new Set()
     if (clearZoneViewers) {
@@ -432,6 +491,109 @@ export function createTableContext({
       onTableReset?.()
     } catch (error) {
       console.error('Unable to reset table lifecycle metadata:', error)
+    }
+  }
+
+  const RESET_VOTE_TTL_MS = 60_000
+
+  function getConnectedHumanSeats() {
+    return seats.filter((s) => s.isAi !== true && Boolean(s.ownerSocketId))
+  }
+
+  function executeConfirmedReset() {
+    pendingResetVote = null
+    resetTableState({
+      preserveClaims: false,
+      removeAiSeats: true,
+      clearZoneViewers: true,
+    })
+    broadcastTable()
+    emitToTable('board-reset')
+  }
+
+  function initiateOrApproveResetVote(callerSeat) {
+    const connectedHumans = getConnectedHumanSeats()
+    if (!enableResetVote || connectedHumans.length <= 1) {
+      executeConfirmedReset()
+      return { ok: true, votePending: false }
+    }
+    if (!callerSeat) {
+      return { ok: false, error: 'Only a seated player can reset the board.' }
+    }
+    if (pendingResetVote && Date.now() >= pendingResetVote.expiresAt) {
+      pendingResetVote = null
+    }
+    if (!pendingResetVote) {
+      const initiatorName = log.getGameLogPlayerName(callerSeat)
+      pendingResetVote = {
+        voteId: randomUUID(),
+        initiatorSeatId: callerSeat.id,
+        initiatorName,
+        approvedSeatIds: new Set([callerSeat.id]),
+        expiresAt: Date.now() + RESET_VOTE_TTL_MS,
+      }
+      emitToTable('reset-board-vote-requested', {
+        voteId: pendingResetVote.voteId,
+        initiatorSeatId: callerSeat.id,
+        initiatorName,
+        approvedCount: 1,
+        requiredCount: connectedHumans.length,
+      })
+      return {
+        ok: true,
+        votePending: true,
+        voteId: pendingResetVote.voteId,
+      }
+    }
+    pendingResetVote.approvedSeatIds.add(callerSeat.id)
+    if (connectedHumans.every((s) => pendingResetVote.approvedSeatIds.has(s.id))) {
+      const resolvedId = pendingResetVote.voteId
+      emitToTable('reset-board-vote-resolved', { voteId: resolvedId, approved: true })
+      executeConfirmedReset()
+      return { ok: true, votePending: false, approved: true }
+    }
+    return {
+      ok: true,
+      votePending: true,
+      voteId: pendingResetVote.voteId,
+    }
+  }
+
+  function respondToResetVote(callerSeat, payload = {}) {
+    if (!callerSeat) {
+      return { ok: false, error: 'Only a seated player can vote on resetting the table.' }
+    }
+    if (!pendingResetVote || Date.now() >= pendingResetVote.expiresAt) {
+      pendingResetVote = null
+      return { ok: false, error: 'There is no active table reset vote.' }
+    }
+    if (typeof payload?.voteId === 'string' && payload.voteId !== pendingResetVote.voteId) {
+      return { ok: false, error: 'That table reset vote is no longer active.' }
+    }
+    const voteId = pendingResetVote.voteId
+    if (payload?.approve !== true) {
+      const declinedByName = log.getGameLogPlayerName(callerSeat)
+      pendingResetVote = null
+      emitToTable('reset-board-vote-resolved', {
+        voteId,
+        approved: false,
+        declinedBySeatId: callerSeat.id,
+        declinedByName,
+      })
+      return { ok: true, approved: false }
+    }
+    pendingResetVote.approvedSeatIds.add(callerSeat.id)
+    const connectedHumans = getConnectedHumanSeats()
+    if (connectedHumans.every((s) => pendingResetVote.approvedSeatIds.has(s.id))) {
+      emitToTable('reset-board-vote-resolved', { voteId, approved: true })
+      executeConfirmedReset()
+      return { ok: true, approved: true, votePending: false }
+    }
+    return {
+      ok: true,
+      votePending: true,
+      approvedCount: pendingResetVote.approvedSeatIds.size,
+      requiredCount: connectedHumans.length,
     }
   }
 
@@ -462,6 +624,7 @@ export function createTableContext({
     if (turnState?.gameStarted === true || turnState?.gameOver === true) {
       try {
         replayRecorder.recordFrame({ seats, turnState, gameLog: log.gameLog })
+        cachedReplay = null
       } catch (error) {
         console.error('Unable to record replay frame:', error)
       }
@@ -544,210 +707,13 @@ export function createTableContext({
     })
   }
 
-  function applyPassPriorityForSeat(seat) {
-    if (seats.some((item) => item.pendingMadness)) {
-      return { ok: false, error: 'Resolve the pending Madness choice before passing priority.' }
-    }
-    const response = passPriority(seats, turnState, seat.id, getBattlefieldTriggeredAbilities)
-    if (!response.ok) {
-      if (
-        Number.isSafeInteger(response.attackerCorrectionSeatId)
-        && seat.id !== response.attackerCorrectionSeatId
-      ) {
-        turnState = {
-          ...turnState,
-          prioritySeatId: response.attackerCorrectionSeatId,
-          passedPrioritySeatIds: [],
-          attackerCorrectionRequired: true,
-        }
-        if (response.error) log.appendGameLogEntry(response.error, 'card')
-        broadcastTable()
-        return {
-          ok: true,
-          warning: response.error,
-          attackerCorrectionRequired: true,
-        }
-      }
-      return response
-    }
-    turnState = response.turnState
-    for (let index = 0; index < (response.drawnCount ?? (response.drewCard ? 1 : 0)); index += 1) {
-      log.recordCardMove(seat, undefined, 'library', 'hand', true)
-    }
-    if (response.warning) log.appendGameLogEntry(response.warning, 'card')
-    const { eliminatedSeatIds } = log.logRulesResolutionEvents(response, {
-      actingSeat: seat,
-      logStackResolution: Boolean(response.stackObject),
-      logTurnTransition: Boolean(response.stackObject),
-      logGameOver: true,
-      includeEvents: Boolean(response.stackObject),
-    })
-    if (!turnState.gameOver && !response.stackObject && !response.pendingKeywordChoice
-      && turnState.step && !response.blockerCorrectionRequired) {
-      log.appendGameLogEntry(
-        `${log.getGameLogPlayerName(seats.find((item) => item.id === turnState.activeSeatId))} advanced to ${getCombatStepLabel(turnState.step)}.`,
-        'card',
-      )
-    }
-    if (response.stackObject || response.turnEnded || turnState.gameOver) {
-      undoStack.clear()
-    }
-    broadcastTable()
-    return {
-      ok: true,
-      warning: response.warning,
-      eliminatedSeatIds,
-      queuedTriggerCount: response.queuedTriggerCount ?? 0,
-      ...(response.waitingForChoice || response.pendingKeywordChoice ? { waitingForChoice: true } : {}),
-      ...(response.stackObject ? {
-        stackResolution: {
-          label: isFaceDownStackItem(response.stackObject) && response.stackObject.controllerSeatId !== seat.id
-            ? getRedactedFaceDownStackLabel(response.stackObject)
-            : response.stackObject.label,
-          queuedTriggerCount: response.queuedTriggerCount ?? 0,
-          events: (response.events ?? []).map((event) => ({ type: event.type })),
-        },
-      } : {}),
-    }
-  }
-
-  function stopPriorityAutomation() {
-    if (priorityAutomationTimer) {
-      clearTimeout(priorityAutomationTimer)
-      priorityAutomationTimer = null
-    }
-  }
-
-  function schedulePriorityAutomation() {
-    stopPriorityAutomation()
-    if (shuttingDown) return
-    const status = getTableMeta?.()?.status
-    if (status && status !== 'active') return
-    if (!turnState?.rulesEnabled || turnState.gameOver
-      || turnState.mulliganWindowOpen === true
-      || turnState.pregameWindow) {
-      return
-    }
-    const isUnresolvedCombatDamage = (turnState.step === 'firstStrikeDamage' || turnState.step === 'combatDamage')
-      && !turnState.damageResolved
-    const actingSeatId = turnState.step === 'untap' || isUnresolvedCombatDamage
-      ? turnState.activeSeatId
-      : turnState.prioritySeatId
-    if (!Number.isSafeInteger(actingSeatId)) return
-    const actingSeat = seats.find((seat) => seat.id === actingSeatId)
-    if (!actingSeat || !actingSeat.resumeToken || actingSeat.isEliminated || actingSeat.isAi === true) return
-    if (!actingSeat.ownerSocketId) return
-    if (!actingSeat.priorityPassTarget && actingSeat.autoPassEnabled !== true) return
-
-    priorityAutomationTimer = setTimeout(() => {
-      priorityAutomationTimer = null
-      try {
-        runPriorityAutomationStep()
-      } catch (error) {
-        console.error('Priority automation error:', error)
-      }
-    }, autoPassDelayMs)
-  }
-
-  function runPriorityAutomationStep() {
-    if (!turnState?.rulesEnabled || turnState.gameOver) return
-    const isUnresolvedCombatDamage = (turnState.step === 'firstStrikeDamage' || turnState.step === 'combatDamage')
-      && !turnState.damageResolved
-    const actingSeatId = turnState.step === 'untap' || isUnresolvedCombatDamage
-      ? turnState.activeSeatId
-      : turnState.prioritySeatId
-    if (!Number.isSafeInteger(actingSeatId)) return
-    const actingSeat = seats.find((seat) => seat.id === actingSeatId)
-    if (!actingSeat || !actingSeat.resumeToken || actingSeat.isEliminated || actingSeat.isAi === true) return
-    if (!actingSeat.ownerSocketId) return
-    if (!actingSeat.priorityPassTarget && actingSeat.autoPassEnabled !== true) return
-
-    const serialized = serializeSeats(actingSeat.ownerSocketId)
-    const verdict = evaluateSeatAutoPass(serialized, turnState, actingSeat)
-    if (verdict.clearPassTarget && actingSeat.priorityPassTarget) {
-      actingSeat.priorityPassTarget = null
-      if (!verdict.shouldPass) {
-        broadcastTable()
-        return
-      }
-    }
-    if (!verdict.shouldPass) return
-
-    if (verdict.viaUntap) {
-      const response = advanceCombatStep(seats, turnState, getBattlefieldTriggeredAbilities, [])
-      if (!response.ok) {
-        actingSeat.priorityPassTarget = null
-        broadcastTable()
-        return
-      }
-      turnState = response.turnState
-      for (let index = 0; index < (response.drawnCount ?? (response.drewCard ? 1 : 0)); index += 1) {
-        log.recordCardMove(actingSeat, undefined, 'library', 'hand', true)
-      }
-      if (response.warning) log.appendGameLogEntry(response.warning, 'card')
-      log.logRulesResolutionEvents(response, {
-        actingSeat,
-        logTurnTransition: true,
-        logGameOver: true,
-      })
-      if (!turnState.gameOver && turnState.step) {
-        log.appendGameLogEntry(
-          `${log.getGameLogPlayerName(seats.find((item) => item.id === turnState.activeSeatId))} advanced to ${getCombatStepLabel(turnState.step)}.`,
-          'card',
-        )
-      }
-      broadcastTable()
-      return
-    }
-
-    if (verdict.viaCombatDamage) {
-      const response = resolveCombatDamage(seats, turnState, getBattlefieldTriggeredAbilities)
-      if (!response.ok) {
-        actingSeat.priorityPassTarget = null
-        broadcastTable()
-        return
-      }
-      if (response.pendingKeywordChoice) {
-        turnState = {
-          ...turnState,
-          prioritySeatId: null,
-          passedPrioritySeatIds: [],
-        }
-        broadcastTable()
-        return
-      }
-      turnState = response.turnEnded
-        ? advanceTurnWithCombat(seats, { ...turnState, damageResolved: true })
-        : {
-          ...turnState,
-          step: response.gameOver ? null : turnState.step,
-          activeSeatId: response.gameOver ? null : turnState.activeSeatId,
-          damageResolved: true,
-          prioritySeatId: response.gameOver ? null : turnState.activeSeatId,
-          passedPrioritySeatIds: [],
-          gameOver: response.gameOver,
-          winnerSeatId: response.winnerSeatId,
-        }
-      log.logRulesResolutionEvents(response, {
-        actingSeat,
-        logTurnTransition: true,
-        logGameOver: true,
-      })
-      broadcastTable()
-      return
-    }
-
-    const passed = applyPassPriorityForSeat(actingSeat)
-    if (!passed.ok) {
-      actingSeat.priorityPassTarget = null
-      broadcastTable()
-    }
-  }
-
-  function saveReplayGzipped() {
+  function saveReplayGzipped({ recordCurrent = true } = {}) {
     if (!persistState || !replayPath) return null
     try {
-      replayRecorder.recordFrame({ seats, turnState, gameLog: log.gameLog, force: replayRecorder.frameCount === 0 })
+      if (recordCurrent && (turnState?.gameStarted === true || turnState?.gameOver === true || replayRecorder.frameCount === 0)) {
+        replayRecorder.recordFrame({ seats, turnState, gameLog: log.gameLog, force: replayRecorder.frameCount === 0 })
+      }
+      if (replayRecorder.frameCount === 0) return null
       const stats = replayRecorder.saveGzippedSync(replayPath)
       cachedReplay = null
       return stats
@@ -758,6 +724,9 @@ export function createTableContext({
   }
 
   function loadOrGetReplay() {
+    if (replayRecorder.frameCount > 0) {
+      return replayRecorder.toJSON()
+    }
     if (cachedReplay) return cachedReplay
     if (replayPath) {
       const fromDisk = loadReplayGzipped(replayPath)
@@ -765,9 +734,6 @@ export function createTableContext({
         cachedReplay = fromDisk
         return fromDisk
       }
-    }
-    if (replayRecorder.frameCount > 0) {
-      return replayRecorder.toJSON()
     }
     return null
   }
@@ -790,7 +756,19 @@ export function createTableContext({
     }
   }
 
-  return {
+  let ctxRef = null
+  const {
+    applyPassPriorityForSeat,
+    schedulePriorityAutomation,
+    stopPriorityAutomation,
+  } = createPriorityRunner({
+    getCtx: () => ctxRef,
+    autoPassDelayMs,
+    isShuttingDown: () => shuttingDown,
+    getTableMeta: () => getTableMeta?.() ?? null,
+  })
+
+  ctxRef = {
     tableId,
     roomName,
     emitToTable,
@@ -821,6 +799,7 @@ export function createTableContext({
     set aiSeatManager(nextAiSeatManager) { aiSeatManager = nextAiSeatManager },
     getTurnState: () => turnState,
     setTurnState: (nextTurnState) => { turnState = nextTurnState },
+    markGameStatsRecorded: (recorded = true) => { gameStatsRecorded = Boolean(recorded) },
     persistTableState,
     flushPendingSave,
     flushTableStateSave: flushPendingSave,
@@ -850,9 +829,13 @@ export function createTableContext({
     emitTableSyncToSocket,
     syncKnownBattlefieldCardIds,
     resetTableState,
+    initiateOrApproveResetVote,
+    respondToResetVote,
     broadcastTable,
     applyPassPriorityForSeat,
     schedulePriorityAutomation,
     stopPriorityAutomation,
   }
+
+  return ctxRef
 }

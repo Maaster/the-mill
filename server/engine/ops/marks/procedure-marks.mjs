@@ -30,7 +30,7 @@ import { noteVenture } from '../../player-and-venture-rules.mjs'
 import { evaluateQuantity } from '../../quantities.mjs'
 import { getSeatSideboardCards, removeSeatSideboardCard } from '../../sideboard.mjs'
 import { PROCEDURE_CLONE_AND_CAST_MARKS } from './procedure-clone-and-cast-marks.mjs'
-import { becomeEnteringCopy, enteringCopyTarget } from './shared.mjs'
+import { becomeEnteringCopy, enteringCopyTarget, isLinkedToSourceExile, unlinkExiledCard } from './shared.mjs'
 
 export const PROCEDURE_MARKS = {
   // PO1 / P6.3A: the target(s) chosen for a spliced card's text on the spell.
@@ -524,7 +524,7 @@ export const PROCEDURE_MARKS = {
     // data.sourceCardId: a card id, or 'sourceCard' (the resolving object's source).
     const sourceCardId = step.data?.sourceCardId === 'sourceCard' ? stackObject.sourceCardId : step.data?.sourceCardId
     const controller = seats.find((seat) => seat.id === stackObject.controllerSeatId && !seat.isEliminated)
-    const linked = seats.flatMap((seat) => (seat.exileCards ?? []).filter((card) => card.exiledWithCardId === sourceCardId
+    const linked = seats.flatMap((seat) => (seat.exileCards ?? []).filter((card) => isLinkedToSourceExile(ctx, card, sourceCardId)
       && card.isToken !== true && /\bCreature\b/i.test(card.type_line ?? '')).map((card) => ({ seat, card })))
     const bottomCard = linked.find(({ card }) => card.id === step.card)
     const returnedCard = linked.find(({ card }) => card.id !== step.card)
@@ -534,7 +534,7 @@ export const PROCEDURE_MARKS = {
     const returnError = returnLinkedExileCards(seats, turnState, sourceCardId, controller.id, ctx.events,
       returnedCard.card.id, false, true, false, true, bottomCard.card.id)
     if (returnError) return returnError
-    delete bottomCard.card.exiledWithCardId
+    unlinkExiledCard(bottomCard.card)
     delete bottomCard.card.airbendCastPermission
     const moved = moveCardToLibrary(seats, { id: bottomCard.card.id, sourceZone: 'exile', sourceSeatId: bottomCard.seat.id,
       targetSeatId: controller.id, position: 'top' })

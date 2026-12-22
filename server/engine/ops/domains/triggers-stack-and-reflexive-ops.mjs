@@ -14,16 +14,8 @@ import { randomInt } from '../../random.mjs'
 import { BINDING_NAME, liveSourceEntry, OBJECT_SET, PLAYER_REF, resolveObjects, resolvePlayer } from '../../refs.mjs'
 import { arrayOf, integer, json, literal, optional, string } from '../../schema.mjs'
 import { defineOp } from '../define.mjs'
-import {
-  adaptP64fDecision,
-  defineAdaptedOp,
-  getSourceLki,
-  liveSeatsInTurnOrder,
-  normalizeP64fAnswer,
-  seatTotalMana,
-} from './op-context-helpers.mjs'
-import { pushContinuous } from './op-continuous-helpers.mjs'
-import { lookupCardAcrossZones } from './op-zone-helpers.mjs'
+import { defineAdaptedOp, getSourceLki, liveSeatsInTurnOrder, seatTotalMana } from './op-context-helpers.mjs'
+import { pushContinuous } from './op-zone-helpers.mjs'
 import { randomUUID } from 'node:crypto'
 
 // ---------------------------------------------------------------------------

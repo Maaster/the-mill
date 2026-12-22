@@ -5,7 +5,7 @@ import { createRulesRuntimeState } from '../server/rules-engine.mjs'
 import { resolveTopOfStack } from '../server/rules-resolution.mjs'
 import {
   activationRestrictionError, activationRestrictionFailure, recordRestrictedActivation,
-} from '../server/engine/activation-restrictions.mjs'
+} from '../server/engine/activation-cost-helpers.mjs'
 import { loadCommanderCardMap } from './support/game-fixtures'
 
 // Activation restrictions of imported activated abilities (A1,

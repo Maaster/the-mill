@@ -1,14 +1,19 @@
 // Comprehensive Rules domain effect operations: library-draw-mill.
 
+import { getCardRuleDefinition, getCardSpellDefinition } from '../../../card-rules.mjs'
+import { findBattlefieldCard } from '../../../rules-characteristics.mjs'
 import { putPermanentCardOntoBattlefield } from '../../../rules-permanents.mjs'
+import { copySpellForRules, copyStackObjectForRules } from '../../../rules-stack/rules-stack-copies.mjs'
 import { getRuntimeArray } from '../../../rules-state.mjs'
 import { putCardsIntoGraveyard } from '../../../rules-state/graveyard-moves.mjs'
-import { moveCardToExile, moveCardToHand } from '../../../table/card-movement.mjs'
+import { moveCardToExile } from '../../../table/card-movement.mjs'
+import { isExiledWithEarlierObject } from '../../exile-and-escape-helpers.mjs'
 import { evaluateQuantity, QUANTITY } from '../../quantities.mjs'
 import { BINDING_NAME, PLAYER_REF, resolvePlayer } from '../../refs.mjs'
-import { integer } from '../../schema.mjs'
+import { integer, literal, optional, string } from '../../schema.mjs'
 import { defineOp } from '../define.mjs'
-import { cardManaValue, readBoundCardIds, readBoundNumber } from './op-context-helpers.mjs'
+import { cardManaValue, readBoundCardIds, readBoundNumber, slotSeatId } from './op-context-helpers.mjs'
+import { randomUUID } from 'node:crypto'
 
 // #9 Sanity Grinding: Chroma — reveal top 10, count {U} symbols in their mana costs, target opp mills that many, put revealed on bottom.
 function countBlueManaSymbols(manaCost) {
@@ -353,7 +358,222 @@ export const sanityGrindingResolve = defineOp({
   describe: () => 'reveal top 10, mill for blue chroma, put on bottom',
 })
 
+// ---------------------------------------------------------------------------
+// 46. Rakdos, the Muscle (#23): Exile top N cards of target player's library;
+//     until your next end step you may play them and spend mana of any type.
+// ---------------------------------------------------------------------------
+const p64eRakdosExileTopPlay = defineOp({
+  op: 'p64eRakdosExileTopPlay',
+  fields: { amount: QUANTITY },
+  execute(ctx, step) {
+    const controller = ctx.seats.find((s) => s.id === ctx.stackObject.controllerSeatId && !s.isEliminated)
+    const targetSeat = ctx.seats.find((s) => s.id === slotSeatId(ctx) && !s.isEliminated)
+    if (!controller || !targetSeat) return undefined
+    const count = Math.max(0, Math.min(99, evaluateQuantity(ctx, step.amount)))
+    for (let i = 0; i < count && (targetSeat.mainDeck ?? []).length > 0; i += 1) {
+      const card = targetSeat.mainDeck.pop()
+      targetSeat.deckCount = targetSeat.mainDeck.length
+      card.impulsePlayable = {
+        controllerSeatId: controller.id,
+        untilControllerNextEndStep: true,
+        createdTurnNumber: ctx.turnState.turnNumber ?? 1,
+        createdStep: ctx.turnState.step,
+        allowLandPlay: true,
+        anyTypeMana: true,
+      }
+      targetSeat.exileCards.push(card)
+      targetSeat.exileCount = targetSeat.exileCards.length
+    }
+    return undefined
+  },
+  describe: () => 'Rakdos exile top N cards playable until your next end step with any type mana',
+})
+
+// ---------------------------------------------------------------------------
+// 22. Baron Helmut Zemo: copy exiled cards and cast up to N copies for free
+// ---------------------------------------------------------------------------
+export const copyAndCastUpToFree = defineOp({
+  op: 'copyAndCastUpToFree',
+  decides: true,
+  fields: {
+    maxCasts: integer({ min: 1, max: 10 }),
+  },
+  execute(ctx, step, resume = {}) {
+    const controller = ctx.seats.find((s) => s.id === ctx.stackObject.controllerSeatId && !s.isEliminated)
+    if (!controller) return undefined
+    const state = resume.state ?? {
+      remainingIds: [...(ctx.stackObject?.boastExiledCardIds ?? [])],
+      castCount: 0,
+    }
+    if (resume.state && resume.answer?.value && resume.answer.value !== '__done__') {
+      const pickedId = resume.answer.value
+      state.remainingIds = state.remainingIds.filter((id) => id !== pickedId)
+      const exiled = (controller.exileCards ?? []).find((c) => c.id === pickedId)
+      if (exiled) {
+        state.castCount += 1
+        const copySnap = { ...structuredClone(exiled), id: randomUUID(), isToken: /\b(?:Creature|Artifact|Enchantment|Planeswalker|Battle)\b/i.test(exiled.type_line ?? '') }
+        const tl = String(exiled.type_line ?? '').split('—', 1)[0]
+        const permType = /\bCreature\b/i.test(tl) ? 'creature'
+          : /\bPlaneswalker\b/i.test(tl) ? 'planeswalker'
+            : /\bArtifact\b/i.test(tl) ? 'artifact'
+              : /\bEnchantment\b/i.test(tl) ? 'enchantment'
+                : /\bBattle\b/i.test(tl) ? 'battle' : undefined
+        const spellDef = getCardRuleDefinition(exiled)
+        const rawSpell = spellDef?.spell ?? spellDef?.permanentSpell
+        const instructions = Array.isArray(rawSpell?.instructions) ? structuredClone(rawSpell.instructions) : []
+        const stackItem = {
+          id: randomUUID(),
+          kind: 'spell',
+          spellCopy: true,
+          controllerSeatId: controller.id,
+          ownerSeatId: controller.id,
+          sourceCardId: copySnap.id,
+          sourceZone: 'exile',
+          cardSnapshot: copySnap,
+          freeCast: true,
+          ...(permType ? { permanentType: permType } : {}),
+          instructions,
+        }
+        ctx.turnState.stack ??= []
+        ctx.turnState.stack.push(stackItem)
+        ctx.events.push({
+          type: 'spell-cast',
+          seatId: controller.id,
+          cardId: copySnap.id,
+          cardName: copySnap.name,
+          typeLine: copySnap.type_line ?? '',
+          fromZone: 'exile',
+          stackObjectId: stackItem.id,
+          spellCopy: true,
+        })
+      }
+    } else if (resume.answer?.value === '__done__') {
+      return undefined
+    }
+    if (state.castCount >= step.maxCasts) return undefined
+    const available = state.remainingIds
+      .map((id) => (controller.exileCards ?? []).find((c) => c.id === id))
+      .filter((c) => c && !/\bLand\b/i.test((c.type_line ?? '').split('—', 1)[0]))
+    if (available.length === 0) return undefined
+    return {
+      decision: {
+        type: 'chooseOption',
+        chooserSeatId: controller.id,
+        prompt: `Cast up to ${step.maxCasts - state.castCount} more copy(ies) without paying mana costs.`,
+        options: [
+          ...available.map((c) => ({ value: c.id, label: c.name })),
+          { value: '__done__', label: 'Done' },
+        ],
+      },
+      state: { remainingIds: available.map((c) => c.id), castCount: state.castCount },
+    }
+  },
+  describe: () => 'copy exiled cards and cast up to N copies without paying their mana costs',
+})
+
+// ---------------------------------------------------------------------------
+// 7. Finale of Promise (#30): copy each spell cast from bound offerCast results
+// ---------------------------------------------------------------------------
+export const copyCastSpellsFromBinding = defineOp({
+  op: 'copyCastSpellsFromBinding',
+  fields: {
+    cardsFrom: BINDING_NAME,
+    count: integer({ min: 1, max: 10 }),
+    chooseNewTargets: optional(literal(true)),
+  },
+  execute(ctx, step) {
+    const entries = [ctx.bindings[step.cardsFrom]].flat().filter(Boolean)
+    const stack = getRuntimeArray(ctx.turnState, 'stack')
+    for (const entry of entries) {
+      const stackObj = [...stack].reverse().find((item) => item.kind === 'spell' && item.sourceCardId === entry.cardId)
+      if (!stackObj) continue
+      const err = copySpellForRules(ctx.seats, ctx.turnState, ctx.stackObject, {
+        sourceStackObjectId: stackObj.id,
+        count: step.count,
+        ...(step.chooseNewTargets === true ? { chooseNewTargets: true } : {}),
+      }, ctx.events)
+      if (err) return err
+    }
+    return undefined
+  },
+  describe: () => 'copy spells cast by an effect',
+})
+
+// ---------------------------------------------------------------------------
+// 24. copySpellAndBothGainWither (Spinerock Tyrant)
+// ---------------------------------------------------------------------------
+export const copySpellAndBothGainWither = defineOp({
+  op: 'copySpellAndBothGainWither',
+  fields: {
+    stackObject: string({ maxLength: 64 }),
+  },
+  execute(ctx, step) {
+    const stack = ctx.turnState.stack ?? []
+    const orig = stack.find((item) => item.id === step.stackObject && item.kind === 'spell')
+    if (!orig) return undefined
+    orig.gainedKeywords = [...new Set([...(orig.gainedKeywords ?? []), 'Wither'])]
+    const beforeIds = new Set(stack.map((item) => item.id))
+    const err = copyStackObjectForRules(ctx.seats, ctx.turnState, ctx.stackObject, {
+      sourceStackObjectSnapshot: structuredClone(orig),
+      mayChooseNewTargets: true,
+    }, ctx.events)
+    if (typeof err === 'string') return err
+    for (const item of ctx.turnState.stack ?? []) {
+      if (!beforeIds.has(item.id)) {
+        item.gainedKeywords = [...new Set([...(item.gainedKeywords ?? []), 'Wither'])]
+      }
+    }
+    return undefined
+  },
+  describe: () => 'copy a spell and grant wither to both the original and the copy',
+})
+
+// ---------------------------------------------------------------------------
+// 3. Elite Arcanist (#4): Copy linked exiled instant card, may cast free.
+// ---------------------------------------------------------------------------
+const p64eEliteArcanistCopyCast = defineOp({
+  op: 'p64eEliteArcanistCopyCast',
+  decides: true,
+  fields: {},
+  execute(ctx, _step, resume = {}) {
+    if (resume?.state) return undefined
+    const controller = ctx.seats.find((s) => s.id === ctx.stackObject.controllerSeatId && !s.isEliminated)
+    if (!controller) return undefined
+    const srcId = ctx.stackObject.sourceCardId
+    const srcLive = findBattlefieldCard(ctx.seats, srcId)
+    const exits = srcLive?.card?.battlefieldExits ?? ctx.stackObject.cardSnapshot?.battlefieldExits ?? 0
+    const exiled = ctx.seats.flatMap((s) => s.exileCards ?? []).find((c) =>
+      c.exiledWithCardId === srcId && !isExiledWithEarlierObject(c, srcId, exits))
+    if (!exiled) return undefined
+    const copyCard = { ...structuredClone(exiled), id: randomUUID(), ownerSeatId: controller.id }
+    const copyDef = getCardSpellDefinition(copyCard)
+    return {
+      decision: {
+        type: 'castOffer',
+        chooserSeatId: controller.id,
+        sourceZone: 'effect',
+        prompt: `Elite Arcanist: you may cast the copy of ${exiled.name} without paying its mana cost.`,
+        options: [{
+          id: copyCard.id,
+          name: String(exiled.name ?? 'Card').slice(0, 200),
+          seatId: controller.id,
+          copy: true,
+          free: true,
+          spellCard: { ...copyCard, ...(copyDef ? { rulesSpell: copyDef } : {}) },
+        }],
+      },
+      state: { done: true },
+    }
+  },
+  describe: () => 'Elite Arcanist copy exiled instant and offer free cast',
+})
+
 export const LIBRARY_TOP_CAST_AND_PACT_OPS = [
+  copyAndCastUpToFree,
+  copyCastSpellsFromBinding,
+  copySpellAndBothGainWither,
+  p64eEliteArcanistCopyCast,
+  p64eRakdosExileTopPlay,
   p65fTaintedPactExileStep,
   p65fThreatsBindNext,
   p65fTripleTriadUpkeep,

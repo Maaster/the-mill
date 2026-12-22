@@ -279,8 +279,6 @@ export function hasCardGameLossReplacement(card) {
 
 export function hasCardLifeTotalLossPrevention(card) {
   return cardHasRule(card, 'ignoresLifeTotalLoss')
-    || cardHasRule(card, 'preventsControllerLosingAtZeroLifeWhileAttached')
-      && typeof card?.attachedToCardId === 'string'
 }
 
 export function getCardDamagePreventionDefinition(card) {

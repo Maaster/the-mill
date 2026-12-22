@@ -8,7 +8,7 @@ import { cardHasRule, getBattlefieldReplacementEffects } from '../../card-rules.
 import { findAvailableEsixForSeat } from '../domains/layers-and-text.mjs'
 import { removeReturnedCombatants } from '../combat-restrictions.mjs'
 import { QUANTITY, evaluateQuantity } from '../quantities.mjs'
-import { BINDING_NAME, PLAYER_REF, resolvePlayer, resolvePlayers } from '../refs.mjs'
+import { BINDING_NAME, PLAYER_REF, resolvePlayer, resolvePlayers, seatedLiveSeats } from '../refs.mjs'
 import { arrayOf, boolean, integer, json, literal, object, optional, string, union } from '../schema.mjs'
 import { defineOp } from './define.mjs'
 import { triggeredAbility } from '../ability-builders.mjs'
@@ -83,7 +83,7 @@ const seatName = (seat) => typeof seat.playerName === 'string' && seat.playerNam
 
 export function attackTargetOptions(ctx, controllerSeatId, onlySeatId) {
   // U1: `ofPlayer` limits the choice to that player and the planeswalkers and battles they protect ("that player or a planeswalker they control").
-  const opponents = ctx.seats.filter((seat) => seat.id !== controllerSeatId && seat.resumeToken && !seat.isEliminated
+  const opponents = seatedLiveSeats(ctx).filter((seat) => seat.id !== controllerSeatId
     && (onlySeatId === undefined || seat.id === onlySeatId))
   const options = []
   for (const opponent of opponents) {
