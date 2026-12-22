@@ -9,6 +9,7 @@ import { buildWave5TierAMatrices } from './tier-a-wave5-matrices.mjs'
 import { buildWave6TierAArenas } from './tier-a-wave6-arenas.mjs'
 import { buildWave7TierAArenas } from './tier-a-wave7-arenas.mjs'
 import { buildWave8TierAArenas } from './tier-a-wave8-arenas.mjs'
+import { buildWave9TierAArenas } from './tier-a-wave9-arenas.mjs'
 
 export function buildTierATasks(catalog) {
   const { cardMap } = catalog
@@ -1249,6 +1250,7 @@ export function buildTierATasks(catalog) {
   tasks.push(...buildWave6TierAArenas(catalog))
   tasks.push(...buildWave7TierAArenas(catalog))
   tasks.push(...buildWave8TierAArenas(catalog))
+  tasks.push(...buildWave9TierAArenas(catalog))
   return tasks
 }
 

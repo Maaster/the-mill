@@ -275,11 +275,14 @@ export function finishSubgame(seats, turnState, winnerSeatId = null, events = []
     }
   }
 
-  // Restore parent seats in place
+  // Restore parent seats in place (clearing subgame-only keys like `isEliminated: true` or `pendingLossReason` first!)
   for (let i = 0; i < seats.length; i += 1) {
     const savedSeat = frame.parentSeats[i]
     if (!savedSeat) continue
+    for (const key of Object.keys(seats[i])) delete seats[i][key]
+    for (const sym of Object.getOwnPropertySymbols(seats[i])) delete seats[i][sym]
     Object.assign(seats[i], savedSeat)
+    seats[i].isEliminated = savedSeat.isEliminated === true
     if (frame.participantSeatIds.includes(seats[i].id)) {
       // Account for every non-token card that entered the subgame for this owner (CR 730.5),
       // even if the player was eliminated mid-subgame while some cards were controlled by opponents.

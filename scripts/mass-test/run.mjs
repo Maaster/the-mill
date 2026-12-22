@@ -23,11 +23,11 @@ function parseArgs(argv) {
     setCodes: [],
     fuzzSeeds: 2500,
     fuzzActions: 50,
-    seedOffset: 8751,
+    seedOffset: 11251,
     aiGames: 80,
     aiMaxTurns: 14,
     aiMaxActions: 450,
-    persistenceCases: 500,
+    persistenceCases: 1200,
     taskTimeoutMs: 90_000,
     maxFailuresPerSuite: 30,
     resetLedger: false,
@@ -215,7 +215,7 @@ function buildMarkdownReport(summary) {
       '| Scope | This Run | Cumulative Ledger (`coverage-ledger.json`) |',
       '| :--- | ---: | ---: |',
       `| **All Tiers (Union)** | **${cov.thisRun.all.toLocaleString('en-US')} / ${tot.toLocaleString('en-US')} (${pct(cov.thisRun.all, tot)})** | **${cov.cumulative.all.toLocaleString('en-US')} / ${tot.toLocaleString('en-US')} (${pct(cov.cumulative.all, tot)})** |`,
-      `| Tier A (CR Seam Matrices \`A1\`–\`A25\`) | ${cov.thisRun.A.toLocaleString('en-US')} (${pct(cov.thisRun.A, tot)}) | ${cov.cumulative.A.toLocaleString('en-US')} (${pct(cov.cumulative.A, tot)}) |`,
+      `| Tier A (CR Seam Matrices \`A1\`–\`A28\`) | ${cov.thisRun.A.toLocaleString('en-US')} (${pct(cov.thisRun.A, tot)}) | ${cov.cumulative.A.toLocaleString('en-US')} (${pct(cov.cumulative.A, tot)}) |`,
       `| Tier B (\`A -> B -> C\` Live Cohorts) | ${cov.thisRun.B.toLocaleString('en-US')} (${pct(cov.thisRun.B, tot)}) | ${cov.cumulative.B.toLocaleString('en-US')} (${pct(cov.cumulative.B, tot)}) |`,
       `| Tier C (Chaos Commander Fuzzer) | ${cov.thisRun.C.toLocaleString('en-US')} (${pct(cov.thisRun.C, tot)}) | ${cov.cumulative.C.toLocaleString('en-US')} (${pct(cov.cumulative.C, tot)}) |`,
       `| Tier D (Full-Stack Socket.IO AI Self-Play) | ${(cov.thisRun.D ?? 0).toLocaleString('en-US')} (${pct(cov.thisRun.D ?? 0, tot)}) | ${(cov.cumulative.D ?? 0).toLocaleString('en-US')} (${pct(cov.cumulative.D ?? 0, tot)}) |`,
@@ -260,6 +260,7 @@ async function main() {
   const ledger = loadCoverageLedger(ledgerPath, opts.resetLedger)
   const priorTierCVisited = [...ledger.C]
   const priorTierDVisited = [...ledger.D]
+  const priorTierEVisited = [...ledger.E]
   const revision = getRepoRevisionInfo()
 
   const ramGb = (totalmem() / 1024 ** 3).toFixed(1)
@@ -267,7 +268,7 @@ async function main() {
     `[mass-test] Revision: v${revision.version} @ ${revision.shortHash} (${revision.branch})${revision.subject ? ` — ${revision.subject}` : ''}`,
   )
   console.log(
-    `[mass-test] Spawning ${opts.workers} worker threads (1 vCPU reserved for coordinator) | System: ${cpus().length} vCPUs, ${ramGb} GB RAM | Tiers: ${opts.tiers.join(',')} (TierB=${opts.tierBWave}${opts.setCodes.length ? `, Sets=${opts.setCodes.join(',')}` : ''}${opts.tiers.includes('D') ? `, AIGames=${opts.aiGames}` : ''}, Prior TierC cards=${priorTierCVisited.length})`,
+    `[mass-test] Spawning ${opts.workers} worker threads (1 vCPU reserved for coordinator) | System: ${cpus().length} vCPUs, ${ramGb} GB RAM | Tiers: ${opts.tiers.join(',')} (TierB=${opts.tierBWave}${opts.setCodes.length ? `, Sets=${opts.setCodes.join(',')}` : ''}${opts.tiers.includes('D') ? `, AIGames=${opts.aiGames}` : ''}, Prior TierC=${priorTierCVisited.length}, Prior TierE=${priorTierEVisited.length})`,
   )
 
   const wallStart = performance.now()
@@ -339,6 +340,7 @@ async function main() {
             persistenceCases: opts.persistenceCases,
             priorTierCVisited,
             priorTierDVisited,
+            priorTierEVisited,
           },
         })
 

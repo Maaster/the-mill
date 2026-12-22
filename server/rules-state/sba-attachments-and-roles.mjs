@@ -240,19 +240,23 @@ export function checkAttachmentAndRoleStateBasedActions({
             : isCreature(target.card, targetCharacteristics))
         // RV36 (702.16d, 704.5m): an Aura on a permanent with protection from it is illegal and goes to the graveyard, unless a protection effect
         // that "doesn't remove" it made the quality (Tattoo Ward, Spectra Ward: the Aura itself, or an Aura on that permanent saying it removes no Auras).
+        const equipmentCharacteristics = deriveCardCharacteristics(equipment, turnState.continuousEffects ?? [], seats, turnState)
         const auraProtectedAgainst = isAura && attachmentTypeIsLegal && target !== null
           && !/doesn't remove (?:this Aura|Auras)/i.test(equipment.oracle_text ?? '')
           && !seats.some((owner) => (owner.battlefieldCards ?? []).some((other) => other.attachedToCardId === target.card.id
             && /doesn't remove Auras/i.test(other.oracle_text ?? '')))
-          && isProtectedFromCard(targetCharacteristics, equipment, deriveCardCharacteristics(equipment, turnState.continuousEffects ?? [], seats, turnState), {
+          && isProtectedFromCard(targetCharacteristics, equipment, equipmentCharacteristics, {
             seats, turnState, sourceSeatId: seat.id, targetSeatId: target.seat.id,
           })
-        const isEquipmentCreature = !isAura && !isFortification && target !== null && isCreature(equipment,
-          deriveCardCharacteristics(equipment, turnState.continuousEffects ?? [], seats, turnState))
-        // RV44 (301.5c, 704.5p): what is no Equipment any more (a Treasure that was one, an Equipment that became a Forest) is attached to nothing.
+        const isEquipmentCreature = !isAura && !isFortification && target !== null && isCreature(equipment, equipmentCharacteristics)
+        // RV44 / CR 704.5p (301.5c): what is no Equipment any more (a Treasure granted Equip, an Equipment turned into a Forest,
+        // or a DFC Equipment like Dowsing Dagger // Lost Vale that transformed into a non-Equipment back face) becomes unattached.
+        const wasOrHasEquipmentFace = equipment.attachedByGrantedEquip === true
+          || /\bEquipment\b/i.test(equipment.type_line ?? '')
+          || (Array.isArray(equipment.card_faces) && equipment.card_faces.some((face) => /\bEquipment\b/i.test(face?.type_line ?? '')))
         const isNoAttachment = !isAura && !isFortification && target !== null
-          && (equipment.attachedByGrantedEquip === true || /\bEquipment\b/i.test(equipment.type_line ?? '')) && !/\bEquipment\b/i.test(
-          deriveCardCharacteristics(equipment, turnState.continuousEffects ?? [], seats, turnState).typeLine)
+          && wasOrHasEquipmentFace
+          && !/\bEquipment\b/i.test(equipmentCharacteristics?.typeLine ?? '')
         const blockedByOtherAura = isAura && attachmentTypeIsLegal && target !== null
           && targetCharacteristics?.cantBeEnchantedByOtherAuras === true
           && !(targetCharacteristics.cantBeEnchantedByOtherAurasSourceIds ?? []).includes(equipment.id)

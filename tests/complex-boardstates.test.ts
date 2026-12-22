@@ -3,8 +3,9 @@
 // and verifies exact Comprehensive Rules behavior across interacting systems.
 import { beforeAll, describe, expect, it } from 'vitest'
 import { getBattlefieldTriggeredAbilities, refreshBattlefieldRuleEffects } from '../server/card-rules.mjs'
-import { declareAttacker, declareBlocker, passPriority } from '../server/combat-rules.mjs'
+import { declareAttacker, declareBlocker, passPriority, resolveCombatDamage } from '../server/combat-rules.mjs'
 import { setChaosDragonCantAttackSeats } from '../server/engine/domains/combat-statics.mjs'
+import { beginSubgame } from '../server/engine/subgames.mjs'
 import { deriveCardCharacteristics, isValidKeywordValues, withDerivationCache } from '../server/rules-characteristics.mjs'
 import { activateKeywordAbility, resolvePendingKeywordChoice } from '../server/rules-engine.mjs'
 import { beginInspection, resolveInspection } from '../server/rules-library/library-inspection.mjs'
@@ -1985,5 +1986,82 @@ describe('Complex boardstate interactions (#3)', () => {
     expect(crewRes.ok).toBe(true)
     nnyGame.resolve()
     expect(nnyGame.view('labship').typeLine).toContain('Creature')
+  })
+
+  it('24. Wave 9 CR regressions: Dowsing Dagger // Lost Vale detaches via CR 704.5p upon transforming into a Land, and finishSubgame clears subgame isEliminated before applying Shahrazad life halving (CR 730.5)', () => {
+    // (a) CR 704.5p / 301.5c: Transforming Equipment whose back face is a Land (Lost Vale) becomes unattached on SBA.
+    const daggerGame = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          life: 20,
+          battlefield: [
+            { name: 'Grizzly Bears', id: 'carrier', enteredTurnNumber: 0 },
+            { name: 'Dowsing Dagger // Lost Vale', id: 'dagger', attachedTo: 'carrier' },
+          ],
+        },
+        { id: 2, life: 20 },
+      ],
+      turnState: {
+        turnNumber: 3,
+        step: 'declareAttackers',
+        activeSeatId: 1,
+        prioritySeatId: 1,
+        attackers: [],
+        blockers: [],
+      },
+    })
+    expect(declareAttacker(daggerGame.seats, daggerGame.state, 1, 'carrier', 2).ok).toBe(true)
+    daggerGame.advance('declareAttackers', 1)
+    daggerGame.advance('declareBlockers', 1)
+    expect(resolveCombatDamage(daggerGame.seats, daggerGame.state, getBattlefieldTriggeredAbilities).ok).toBe(true)
+    while (daggerGame.state.stack.length > 0 || daggerGame.state.pendingKeywordChoice) {
+      if (daggerGame.state.pendingKeywordChoice) {
+        expect(
+          resolvePendingKeywordChoice(
+            daggerGame.seats,
+            daggerGame.state,
+            daggerGame.state.pendingKeywordChoice.chooserSeatId,
+            { value: 'yes' },
+            getBattlefieldTriggeredAbilities,
+          ).ok,
+        ).toBe(true)
+      } else {
+        daggerGame.resolve()
+      }
+      daggerGame.sba()
+    }
+    const lostVale = daggerGame.find('dagger')
+    expect(lostVale).toBeDefined()
+    expect(daggerGame.view('dagger').typeLine).toMatch(/\bLand\b/)
+    expect(lostVale?.attachedToCardId).toBeUndefined()
+    expect(daggerGame.view('carrier').power).toBe(2)
+
+    // (b) CR 730.5: When a parent seat was constructed without an explicit own `isEliminated: false` property,
+    // losing a Shahrazad subgame must NOT leak `isEliminated: true` onto the restored parent seat and must halve life rounded up.
+    const subGame = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          life: 25,
+          battlefield: [{ name: 'Grizzly Bears', id: 'parent-bear' }],
+          library: Array.from({ length: 16 }, () => 'Island'),
+        },
+        {
+          id: 2,
+          life: 31,
+          library: Array.from({ length: 16 }, () => 'Island'),
+        },
+      ],
+    })
+    delete (subGame.seat(1) as any).isEliminated
+    delete (subGame.seat(2) as any).isEliminated
+    expect(beginSubgame(subGame.seats, subGame.state, { variant: 'shahrazad', sourceName: 'Shahrazad' }, []).ok).toBe(true)
+    subGame.seat(2).lifeTotal = 0
+    subGame.sba()
+    expect(subGame.state.subgameStack).toHaveLength(0)
+    expect(Boolean(subGame.seat(2).isEliminated)).toBe(false)
+    expect(subGame.seat(1).lifeTotal).toBe(25)
+    expect(subGame.seat(2).lifeTotal).toBe(15)
   })
 })
