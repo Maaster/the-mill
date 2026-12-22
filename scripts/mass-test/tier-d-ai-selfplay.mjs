@@ -6,7 +6,7 @@
 // Exercises the entire production stack end-to-end:
 //   - `server.mjs` & `server/app/sockets/*.mjs` ack handlers (`claim-seat`, `import-deck`, `start-game`, casts, activations, combat, choices)
 //   - `server/table-view.mjs` per-seat hidden-information redaction (`handCards`, library order, face-down permanents)
-//   - `server/client-cast.mjs` & mana auto-tapper / cost reducer integration
+//   - `server/rules-casting/client-cast.mjs` & mana auto-tapper / cost reducer integration
 //   - `server/ai/bot-core.mjs`, `candidate-actions.mjs`, & `socket-bot-driver.mjs` mandatory choice & priority invariants
 
 import { randomUUID } from 'node:crypto'

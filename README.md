@@ -7,8 +7,10 @@
 ## Features
 
 - **Real-Time Multiplayer Tabletop**
-  - Live synchronized table over Socket.IO with per-seat private visibility (hands, face-down cards, libraries), drag-and-drop card manipulation, context menus, card inspector, and persistent table saves.
+  - Live synchronized table over Socket.IO with per-seat private visibility (hands, face-down cards, libraries), drag-and-drop card manipulation, context menus, card inspector, persistent table saves, and a unanimous multiplayer **Reset Table Vote** when 2+ humans are seated so accidental clicks cannot wipe a live game.
   - Supports multi-player pods (including Commander) with turn/priority controls, combat dialogs, and board-state export.
+- **Self-Hosted Playgroup Security (`SITE_PASSWORD`)**
+  - Optional built-in password-only `/login` gate protecting HTML pages, `/api/*` endpoints, and Socket.IO WebSocket handshakes with a 30-day signed `HttpOnly` session cookie and per-IP brute-force lockout (transparent when unset for local LAN/dev).
 - **Multi-Table Homescreen, Pause/Resume & Completed Game Review**
   - Concurrent tables managed from the `/` lobby (`/` homescreen + `/table/:id` live table routes), mid-game pause/resume with automatic AI seat reattachment, and read-only post-game review with all hands revealed.
 - **Completed Game Replay Timeline**
@@ -80,7 +82,8 @@ Configure the server using environment variables (see [`.env.example`](.env.exam
 | --- | --- | --- |
 | `SOCKET_PORT` | `3001` | HTTP and Socket.IO server port. |
 | `SITE_PASSWORD` | *(unset — open LAN)* | Optional shared password gating all HTTP routes, SPA views, and Socket.IO connections behind a password-only sign-in screen and 30-day `HttpOnly` cookie. |
-| `ALLOWED_ORIGINS` | *(same-origin; localhost in dev)* | Comma-separated allowed cross-origin browser origins for HTTP API and Socket.IO. |
+| `ALLOWED_ORIGINS` | *(same-origin; localhost in dev)* | Optional strict comma-separated origin allowlist for HTTP API and Socket.IO (e.g., `https://mill.domain1.com,https://mill.domain2.com`). When unset, same-origin requests matching `Host` (plus `https://` behind `X-Forwarded-Proto: https`) are allowed automatically; if set, include any LAN IP origin you also open directly in a browser. |
+| `TRUST_PROXY` | `1` | Trust `X-Forwarded-For` / `X-Forwarded-Proto` headers from a local reverse proxy (e.g., Nginx Proxy Manager). Set to `0` only if exposing Node directly without a reverse proxy. |
 | `TABLES_DIR` | `<dirname(TABLE_STATE_PATH)>/tables` | Multi-table persistence directory storing `index.json`, `<tableId>/state.json`, and `<tableId>/replay.json.gz`. |
 | `TABLE_STATE_PATH` | `./data/table-state.json` | Legacy single-table migration path and default parent directory anchor for `TABLES_DIR`, `CARD_DATABASE_PATH`, `CARD_IMAGES_DIR`, `PLAYERS_PATH`, and `SAVED_DECKS_PATH`. |
 | `CARD_DATABASE_PATH` | `<dirname(TABLE_STATE_PATH)>/cards.sqlite` | Path to the local SQLite card catalog (seeded and unpacked automatically from `cards.sqlite.gz`). |

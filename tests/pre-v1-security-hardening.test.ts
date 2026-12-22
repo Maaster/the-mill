@@ -26,7 +26,7 @@ const stubCardImageStore = {
   cancelSync: () => {},
 }
 
-describe('Pre-v1.0 Security Hardening & SITE_PASSWORD Login Gate (v0.44.0)', () => {
+describe('Pre-v1.0 Security Hardening & SITE_PASSWORD Login Gate (v1.0.0)', () => {
   let server: Awaited<ReturnType<typeof createTableServer>> | null = null
   const sockets: ClientSocket[] = []
   const tempDirs: string[] = []
@@ -254,7 +254,7 @@ describe('Pre-v1.0 Security Hardening & SITE_PASSWORD Login Gate (v0.44.0)', () 
     tempDirs.push(dir)
     const tm = createTableManager({
       tablesDir: dir,
-      backendVersion: '0.44.0',
+      backendVersion: '1.0.0',
       testMode: true,
       persistState: false,
       loadSavedTableState: false,
