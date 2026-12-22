@@ -1,5 +1,5 @@
 import type { Player, RulesStackObject, SeatSnapshot } from '../models.ts'
-import { findCardAcrossSeats, isStackObjectFaceDown } from '../domain/card-lookup.ts'
+import { findCardAcrossSeats, isStackObjectFaceDown, sanitizeCardImageUrl } from '../domain/card-lookup.ts'
 import { getSeatLabel } from './table-view-model.ts'
 
 type StackTargetSummary = {
@@ -206,7 +206,7 @@ export function createStackPanelController(options: StackPanelControllerOptions)
         artWrap.className = 'stack-item-art'
         if (item.imageUrl) {
           const img = document.createElement('img')
-          img.src = item.imageUrl
+          img.src = sanitizeCardImageUrl(item.imageUrl)
           img.alt = item.isFaceDown ? 'Face-down spell' : item.label
           img.draggable = false
           artWrap.append(img)

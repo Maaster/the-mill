@@ -154,10 +154,12 @@ export function advanceTurn(seats, turnState, departingSeatId = null) {
   }
 }
 
-export function disconnectSeat(seat, socketId) {
+export function disconnectSeat(seat, socketId, { recordGrace = true } = {}) {
   if (seat.ownerSocketId !== socketId) return false
 
   seat.ownerSocketId = null
+  seat.lastDisconnectedSocketId = socketId
+  seat.lastDisconnectedAt = recordGrace ? Date.now() : null
   return true
 }
 
@@ -229,6 +231,7 @@ export function createDefaultSeat(id) {
 export function releaseSeat(seat, seats = [seat]) {
   seat.ownerSocketId = null
   seat.resumeToken = null
+  delete seat.lastDisconnectedAt
   seat.playerName = null
   seat.playerId = null
   seat.isAi = false
@@ -275,6 +278,7 @@ export function resumeSeat(seats, socketId, resumeToken) {
   }
 
   seat.ownerSocketId = socketId
+  delete seat.lastDisconnectedAt
   return { ok: true }
 }
 

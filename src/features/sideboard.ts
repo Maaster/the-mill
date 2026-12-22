@@ -1,5 +1,6 @@
 // Pre-game sideboard editor, Companion declaration, and active Wish play/cast controls.
 
+import { sanitizeCardImageUrl } from '../domain/card-lookup.ts'
 import type { HandCard, SeatSnapshot, ServerResponse, SideboardCard, TurnState } from '../models.ts'
 import { parseCardSpec } from '../services/deck-data.ts'
 import type { TableSocket } from '../services/socket.ts'
@@ -198,7 +199,7 @@ export function createSideboardController(options: SideboardControllerOptions): 
       })
 
       const image = document.createElement('img')
-      image.src = entry.imageUrl
+      image.src = sanitizeCardImageUrl(entry.imageUrl)
       image.alt = ''
       const nameEl = document.createElement('span')
       nameEl.className = 'sideboard-card-name'

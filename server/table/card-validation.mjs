@@ -112,7 +112,9 @@ export function isValidImportedCard(card) {
 
 export function isValidSpawnedCard(card) {
   return typeof card?.name === 'string'
+    && card.name.length <= 200
     && typeof card?.type_line === 'string'
+    && card.type_line.length <= 200
     && hasValidCardManaValue(card.cmc)
     && hasValidManaCost(card.mana_cost)
     && hasValidCardTags(card.tags)
@@ -123,6 +125,8 @@ export function isValidSpawnedCard(card) {
     && hasValidCardStat(card.toughness)
     && hasValidCardStat(card.loyalty)
     && hasValidCardStat(card.defense)
+    && (card.oracle_text == null
+      || (typeof card.oracle_text === 'string' && card.oracle_text.length <= 10000))
     && isValidCardImageUrl(card?.imageUrl)
     && (card.backImageUrl == null || isValidCardImageUrl(card.backImageUrl))
     && isValidCardTokens(card.tokens)

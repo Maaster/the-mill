@@ -3,6 +3,7 @@
 
 import assert from 'node:assert/strict'
 import '../../server/engine/index.mjs'
+import { buildUntapKeepTappedCardIds } from '../../server/ai/candidate-actions.mjs'
 import {
   getBattlefieldTriggeredAbilities,
   getCardLandRulesDefinition,
@@ -548,12 +549,30 @@ export function createMassBoardstate(cardMap, spec) {
     return res
   }
 
+  const computeUntapKeepTappedIds = (targetSeatId) => {
+    const targetSeat = seats.find((s) => s.id === targetSeatId)
+    if (!targetSeat || (state.untapRestrictions?.length ?? 0) === 0) return []
+    const projectedSeat = {
+      ...targetSeat,
+      battlefieldCards: (targetSeat.battlefieldCards ?? []).map((c) => {
+        const d = deriveCardCharacteristics(c, state.continuousEffects ?? [], seats, state)
+        return {
+          ...c,
+          type_line: d.typeLine,
+          ...(typeof d.power === 'number' && Number.isFinite(d.power) ? { derivedPower: d.power } : {}),
+        }
+      }),
+    }
+    return buildUntapKeepTappedCardIds(projectedSeat, state)
+  }
+
   const advance = (fromStep, activeSeatId = 1) => {
     state.step = fromStep
     state.activeSeatId = activeSeatId
     state.prioritySeatId = activeSeatId
     refresh()
-    const next = advanceCombatStep(seats, state, getBattlefieldTriggeredAbilities)
+    const keepTappedCardIds = fromStep === 'untap' ? computeUntapKeepTappedIds(activeSeatId) : []
+    const next = advanceCombatStep(seats, state, getBattlefieldTriggeredAbilities, keepTappedCardIds)
     assert.equal(next.ok, true, next.error ?? 'advanceCombatStep failed')
     replaceState(next.turnState)
     return next
@@ -580,6 +599,8 @@ export function createMassBoardstate(cardMap, spec) {
         const dmg = resolveCombatDamage(seats, state, getBattlefieldTriggeredAbilities)
         assert.equal(dmg.ok, true, dmg.error ?? 'resolveCombatDamage failed')
         Object.assign(state, { damageResolved: true, prioritySeatId: state.activeSeatId, passedPrioritySeatIds: [] })
+      } else if (state.step === 'untap') {
+        advance('untap', state.activeSeatId)
       } else {
         pass(state.prioritySeatId)
       }

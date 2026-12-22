@@ -444,6 +444,7 @@ export function createTableSocketSync(deps: TableSocketSyncDeps) {
 
   const handleTableDeleted = (payload: { tableId: string }): void => {
     if (destroyed || payload?.tableId !== tableId) return
+    clearSeatResumeToken(tableId)
     showTableNotice('This table was deleted.')
     onTableDeleted?.()
   }

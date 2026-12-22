@@ -1,4 +1,5 @@
 import type { ScryfallCard, SeatSnapshot, ServerResponse } from '../models.ts'
+import { sanitizeCardImageUrl } from '../domain/card-lookup.ts'
 import { getCardTags } from '../services/deck-data.ts'
 import { socket } from '../services/socket.ts'
 
@@ -130,7 +131,7 @@ export function createCardLookupPrintingController({
       if (image instanceof HTMLImageElement) {
         image.alt = ''
         image.loading = 'lazy'
-        image.src = card.imageUrl ?? ''
+        image.src = sanitizeCardImageUrl(card.imageUrl)
       } else {
         image.textContent = 'No image'
         image.setAttribute('aria-label', 'Card image unavailable')

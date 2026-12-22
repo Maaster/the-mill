@@ -1,3 +1,4 @@
+import { createConcurrencyLimiter } from '../app/site-auth.mjs'
 import { registerTestResetHook } from '../util/test-reset-registry.mjs'
 
 function formatDecklistLine(quantity, name, setCode, collectorNumber) {
@@ -37,6 +38,8 @@ export function getArchidektDeckId(value) {
   return match[1]
 }
 
+const archidektLimiter = createConcurrencyLimiter(3, 15)
+
 export function fetchArchidektDeck(deckId, options = {}) {
   if (process.env.NODE_ENV === 'test' && !Object.hasOwn(options, 'fetchImpl')) {
     throw new Error('Archidekt API requests are disabled in tests; provide a mocked fetch.')
@@ -46,10 +49,10 @@ export function fetchArchidektDeck(deckId, options = {}) {
   }
 
   const { fetchImpl = fetch } = options
-  return fetchImpl(`https://archidekt.com/api/decks/${encodeURIComponent(deckId)}/`, {
+  return archidektLimiter(() => fetchImpl(`https://archidekt.com/api/decks/${encodeURIComponent(deckId)}/`, {
     headers: { Accept: 'application/json' },
     signal: AbortSignal.timeout(10000),
-  })
+  }))
 }
 
 function getArchidektCardName(entry) {

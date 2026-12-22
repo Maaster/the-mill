@@ -133,6 +133,31 @@ export function upsertPlayerProfile(filePath, profiles, rawName, options = {}) {
     return existing
   }
 
+  const MAX_PLAYER_PROFILES = 500
+  if (profiles.length >= MAX_PLAYER_PROFILES) {
+    let evictIdx = -1
+    let oldestTs = '\uffff'
+    for (let i = 0; i < profiles.length; i += 1) {
+      const p = profiles[i]
+      const games = Number(p?.stats?.gamesPlayed ?? 0)
+      const ts = String(p?.lastSeenAt ?? '')
+      if (games === 0 && ts < oldestTs) {
+        oldestTs = ts
+        evictIdx = i
+      }
+    }
+    if (evictIdx < 0) {
+      for (let i = 0; i < profiles.length; i += 1) {
+        const ts = String(profiles[i]?.lastSeenAt ?? '')
+        if (ts < oldestTs) {
+          oldestTs = ts
+          evictIdx = i
+        }
+      }
+    }
+    if (evictIdx >= 0) profiles.splice(evictIdx, 1)
+  }
+
   const created = {
     id: randomUUID(),
     name,

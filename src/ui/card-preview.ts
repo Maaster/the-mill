@@ -1,3 +1,4 @@
+import { sanitizeCardImageUrl } from '../domain/card-lookup.ts'
 import { renderCardInspectDetailsInto, type CardInspectData } from './card-inspect.ts'
 
 type CardInspectDetailsSource = CardInspectData | (() => CardInspectData | null) | null | undefined
@@ -68,7 +69,7 @@ export function createCardPreview() {
   ): void {
     hoveredCard = element
     hoveredDetailsSource = details ?? null
-    image.src = imageUrl
+    image.src = sanitizeCardImageUrl(imageUrl)
     image.alt = name
     refresh()
   }

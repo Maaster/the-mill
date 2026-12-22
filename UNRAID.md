@@ -13,7 +13,9 @@ If you intentionally want anyone to be able to pull the built app, you can chang
 ## Start the container on Unraid
 
 1. Copy only `compose.yaml` to a directory on Unraid. The Docker image is built and hosted by GitHub; Unraid does not need the source files or `Dockerfile`.
-2. Set `MOXFIELD_USER_AGENT` to the custom value provided by Moxfield in a `.env` file beside `compose.yaml`. The app refuses Moxfield requests when this value is missing and waits at least three seconds after each request completes before starting another (Archidekt and plain-text deck imports work without extra configuration).
+2. Create a `.env` file beside `compose.yaml`:
+   - *(Recommended for internet access)* Set `SITE_PASSWORD` to a shared password for your playgroup. When set, visitors see a password-only sign-in screen and receive a 30-day `HttpOnly` session cookie verified on every HTTP route and Socket.IO WebSocket connection (leave unset for open LAN-only access).
+   - Set `MOXFIELD_USER_AGENT` to the custom value provided by Moxfield. The app refuses Moxfield requests when this value is missing and waits at least three seconds after each request completes before starting another (Archidekt and plain-text deck imports work without extra configuration).
    - *(Optional — Rules Judge Bot)* To enable AI-powered Judge answers (Gemini Flash by default), also set `JUDGE_API_KEY` (or `GEMINI_API_KEY` / `OPENAI_API_KEY`) in `.env` (and optionally `JUDGE_MODEL` / `JUDGE_API_BASE_URL` for another OpenAI-compatible provider). If omitted, the Judge runs in offline **Engine Diagnostics** mode using local rules-engine probes and the bundled Comprehensive Rules.
    - After starting the container, you can verify Judge health at `GET /api/judge/status` and offline Comprehensive Rules lookup at `GET /api/cr/702.75a`.
 3. In Unraid's Compose Manager, add a stack from the directory containing `compose.yaml` and start it. The `pull_policy: always` setting makes it check GHCR for the image when the stack starts.
@@ -36,7 +38,7 @@ Create a Proxy Host with:
 
 On the SSL tab, request or select your certificate and enable **Force SSL**. Point your DNS record at the address where NPM is reachable. Open the hostname in a browser; do not add `:3001` to the URL.
 
-The app uses same-origin Socket.IO in production, so NPM's normal proxy host forwards both the website and live game traffic. Port `3001` should be reachable from NPM on your LAN; it does not need to be exposed directly to the public internet.
+The app uses same-origin Socket.IO in production, so NPM's normal proxy host forwards both the website and live game traffic. Only port-forward `80`/`443` to Nginx Proxy Manager on your router — port `3001` should stay on your Unraid LAN/Docker network and never be exposed directly to the public internet. For the full security audit and internet-hosting checklist, see `docs/security-audit.md`.
 
 ## Updating
 

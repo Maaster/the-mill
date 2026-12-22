@@ -54,6 +54,7 @@ function prepareCatalogStatements(database) {
       JOIN card_names ON card_names.card_id = cards.id
       WHERE card_names.name_key LIKE ? ESCAPE '\\'
       ORDER BY cards.name COLLATE NOCASE, cards.released_at DESC, cards.id
+      LIMIT 150
     `),
     supplemental: database.prepare(`
       SELECT ${CARD_SELECT} FROM cards
@@ -218,7 +219,7 @@ async function createSqliteCardCatalog(databasePath, { readOnlyOnly = false, fet
 
   function listCardImages({ setCodes = [], cardIds = [] } = {}) {
     const normalizedSets = Array.isArray(setCodes)
-      ? [...new Set(setCodes.map((code) => String(code ?? '').trim().toLowerCase()).filter(Boolean))]
+      ? [...new Set(setCodes.map((code) => String(code ?? '').trim().toLowerCase()).filter(Boolean))].slice(0, 500)
       : []
     const normalizedIds = Array.isArray(cardIds)
       ? [...new Set(cardIds.map((id) => String(id ?? '').trim().toLowerCase()).filter(Boolean))]

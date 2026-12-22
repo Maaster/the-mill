@@ -2,6 +2,7 @@ import type { CardContextMenuOptions, HandCard, SeatSnapshot } from '../models.t
 import type { TableSocket } from '../services/socket.ts'
 import { getSeatDisplayName, type TableStore } from '../state/table-store.ts'
 import { buildCardInspectData } from '../domain/card-inspect-model.ts'
+import { sanitizeCardImageUrl } from '../domain/card-lookup.ts'
 import type { createCardPreview } from './card-preview.ts'
 
 type CardPreview = ReturnType<typeof createCardPreview>
@@ -66,7 +67,7 @@ export function createHandTrayRenderer(deps: HandTrayRendererDeps) {
       const accessibleImageName = hasIntensity
         ? `${imageName} (Intensity ${card.intensity ?? card.startingIntensity ?? 0})`
         : imageName
-      image.src = imageUrl
+      image.src = sanitizeCardImageUrl(imageUrl)
       image.alt = accessibleImageName
       image.title = accessibleImageName
       image.loading = 'lazy'

@@ -13,6 +13,7 @@ import {
   createSocketIoCorsOptions,
   isAllowedCorsOrigin,
 } from './server/app/http-routes.mjs'
+import { createSiteAuth, createSlidingRateLimiter } from './server/app/site-auth.mjs'
 import { createTableManager, DEFAULT_TABLE_ID } from './server/app/table-manager.mjs'
 import { createTestRouteHandler } from './server/app/test-routes.mjs'
 import { registerTableSocketHandlers, respond } from './server/app/sockets/index.mjs'
@@ -60,7 +61,12 @@ export async function createTableServer(options = {}) {
     imageSyncDelayMs,
     judgeConfig = {},
     crPath,
+    sitePassword = testMode ? '' : (process.env.SITE_PASSWORD ?? ''),
+    trustProxy = process.env.TRUST_PROXY !== '0',
+    enableResetVote = !testMode && persistState,
   } = options
+
+  const siteAuth = createSiteAuth({ sitePassword, trustProxy })
 
   const ownsCardCatalog = !providedCardCatalog
   const cardCatalog = providedCardCatalog ?? await createCardCatalog(cardDatabasePath)
@@ -79,6 +85,7 @@ export async function createTableServer(options = {}) {
     legacyTableStatePath: tableStatePath,
     backendVersion: BACKEND_VERSION,
     testMode,
+    enableResetVote,
     savedDecksPath,
     playersPath,
     staticDir,
@@ -121,9 +128,15 @@ export async function createTableServer(options = {}) {
     withLocalImages,
     savedDecks,
     playerProfiles,
+    siteAuth,
+    trustProxy,
   }, testRouteHandler))
+  httpServer.headersTimeout = 20_000
+  httpServer.requestTimeout = 60_000
+  httpServer.keepAliveTimeout = 5_000
 
   const io = new Server(httpServer, {
+    maxHttpBufferSize: testMode ? 1_000_000 : 512 * 1024,
     cors: createSocketIoCorsOptions(),
     allowRequest: (request, callback) => {
       if (isAllowedCorsOrigin(request?.headers?.origin, request)) {
@@ -133,17 +146,31 @@ export async function createTableServer(options = {}) {
       callback('Origin not allowed', false)
     },
   })
+  io.use((socket, next) => {
+    if (!siteAuth.isAuthenticated(socket.request)) {
+      next(new Error('authentication-required'))
+      return
+    }
+    next()
+  })
   tableManager.setIo(io)
 
   io.on('connection', (socket) => {
     const rawSocketOn = socket.on.bind(socket)
     const rawSocketOff = socket.off.bind(socket)
+    const socketEventLimiter = testMode
+      ? null
+      : createSlidingRateLimiter({ windowMs: 5_000, maxRequests: 150, maxBuckets: 4 })
     let currentCtx = null
     let tableListeners = []
 
     function wrapSafeHandler(eventName, handler, guardCtx = null) {
       return (...args) => {
         const maybeAck = typeof args[args.length - 1] === 'function' ? args[args.length - 1] : undefined
+        if (socketEventLimiter && eventName !== 'disconnect' && !socketEventLimiter.allow('events').allowed) {
+          respond(maybeAck, { ok: false, error: 'Too many actions in a short period. Please slow down.' })
+          return
+        }
         if (guardCtx && eventName !== 'disconnect') {
           const meta = guardCtx.getTableMeta?.()
           if (guardCtx.tableId !== DEFAULT_TABLE_ID && !meta) {
@@ -175,6 +202,8 @@ export async function createTableServer(options = {}) {
       }
     }
 
+    const DISCONNECT_GRACE_MS = 30_000
+
     function checkActiveTableSocketPermission(tableId, actionLabel) {
       if (typeof tableId !== 'string' || !tableId) return null
       const targetMeta = tableManager.getTableMeta(tableId)
@@ -182,10 +211,17 @@ export async function createTableServer(options = {}) {
       const targetCtx = tableManager.isLoaded(tableId) ? tableManager.getTable(tableId) : null
       if (!targetCtx) return null
       const getSeatSocketId = (seat) => seat?.ownerSocketId ?? seat?.socketId ?? null
-      const hasConnectedHuman = targetCtx.seats.some((seat) =>
-        seat.isAi !== true && Boolean(getSeatSocketId(seat)))
-      if (!hasConnectedHuman) return null
-      const isSeatedCaller = targetCtx.seats.some((seat) => getSeatSocketId(seat) === socket.id)
+      const now = Date.now()
+      const hasActiveOrGraceHuman = targetCtx.seats.some((seat) =>
+        seat.isAi !== true
+        && (Boolean(getSeatSocketId(seat))
+          || (Boolean(seat.resumeToken)
+            && Number.isFinite(seat.lastDisconnectedAt)
+            && now - seat.lastDisconnectedAt < DISCONNECT_GRACE_MS)))
+      if (!hasActiveOrGraceHuman) return null
+      const isSeatedCaller = targetCtx.seats.some((seat) =>
+        getSeatSocketId(seat) === socket.id
+        || (Boolean(seat.resumeToken) && seat.lastDisconnectedSocketId === socket.id))
       if (!isSeatedCaller) {
         return {
           ok: false,
@@ -214,7 +250,7 @@ export async function createTableServer(options = {}) {
         prevCtx.emitToTable('zone-viewers', prevCtx.zoneViewers.list())
         const seat = prevCtx.getSocketSeat(socket.id)
         if (seat) {
-          const disconnected = disconnectSeat(seat, socket.id)
+          const disconnected = disconnectSeat(seat, socket.id, { recordGrace: isDisconnecting })
           if (disconnected) prevCtx.broadcastTable()
         }
       }

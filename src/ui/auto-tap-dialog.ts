@@ -1,4 +1,5 @@
 import type { SeatSnapshot, ServerResponse, TurnState } from '../models.ts'
+import { sanitizeCardImageUrl } from '../domain/card-lookup.ts'
 import type { TableSocket } from '../services/socket.ts'
 import {
   addManaToPool,
@@ -107,7 +108,7 @@ export function createAutoTapDialogController(
 
         const thumb = doc.createElement('img')
         thumb.className = 'auto-tap-source-thumb'
-        thumb.src = source.imageUrl
+        thumb.src = sanitizeCardImageUrl(source.imageUrl)
         thumb.alt = source.name
         thumb.draggable = false
         if (source.imageUrl) cardPreview?.attach(row, source.imageUrl, source.name)

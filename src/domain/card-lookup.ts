@@ -7,6 +7,36 @@ export const players: Player[] = [
   { id: 4, seat: 'Southeast seat', color: 'gold' },
 ]
 
+export function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+export function sanitizeCardImageUrl(
+  rawUrl: string | null | undefined,
+  fallback = '/card-back.webp',
+): string {
+  if (typeof rawUrl !== 'string') return fallback
+  const url = rawUrl.trim()
+  if (!url) return fallback
+  if (
+    url.startsWith('/')
+    && !url.startsWith('//')
+    && !url.includes('..')
+    && (!url.startsWith('/api/') || url.startsWith('/api/card-images/'))
+  ) {
+    return url
+  }
+  if (url.startsWith('https://cards.scryfall.io/')) return url
+  if (url.startsWith('https://example.test/') || url.startsWith('https://example.invalid/')) return url
+  if (url.startsWith('blob:')) return url
+  return fallback
+}
+
 export function formatSeatDisplayName(
   seat: Pick<SeatSnapshot, 'id' | 'playerName'>,
   seatPlayers: readonly Pick<Player, 'color'>[] = players,

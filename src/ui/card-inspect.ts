@@ -1,5 +1,5 @@
 import type { SeatSnapshot, TurnState } from '../models.ts'
-import { findCardAcrossSeats, type SeatCardZone } from '../domain/card-lookup.ts'
+import { findCardAcrossSeats, sanitizeCardImageUrl, type SeatCardZone } from '../domain/card-lookup.ts'
 import {
   buildCardInspectData,
   type CardInspectData,
@@ -248,7 +248,7 @@ export function createCardInspectDialog(deps: {
 
   function updateArt(): void {
     const activeUrl = showingBack && currentBackUrl ? currentBackUrl : currentFrontUrl
-    artImage.src = activeUrl
+    artImage.src = activeUrl ? sanitizeCardImageUrl(activeUrl) : ''
     artImage.hidden = !activeUrl
     flipButton.hidden = !currentBackUrl
     flipButton.textContent = showingBack ? 'Show front face' : 'Show back face'

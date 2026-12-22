@@ -2,13 +2,17 @@
 // Targets Gemini's OpenAI-compatible chat-completions endpoint by default, and supports
 // swapping to any OpenAI-compatible provider (OpenAI, Ollama, vLLM) via env vars.
 
+import { readBoundedResponseJson } from '../app/site-auth.mjs'
+
 const DEFAULT_JUDGE_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'
 const DEFAULT_JUDGE_MODEL = 'gemini-3.5-flash-lite'
 const DEFAULT_JUDGE_TIMEOUT_MS = 30000
 const TRANSIENT_RETRY_STATUSES = new Set([429, 502, 503, 504])
 
 export function resolveJudgeConfig(overrides = {}, env = process.env) {
-  const apiKey = String(overrides.apiKey ?? env.JUDGE_API_KEY ?? env.GEMINI_API_KEY ?? '').trim()
+  const apiKey = String(
+    overrides.apiKey ?? env.JUDGE_API_KEY ?? env.GEMINI_API_KEY ?? env.OPENAI_API_KEY ?? '',
+  ).trim()
   const model = String(overrides.model ?? env.JUDGE_MODEL ?? DEFAULT_JUDGE_MODEL).trim() || DEFAULT_JUDGE_MODEL
   const baseUrl = String(overrides.baseUrl ?? env.JUDGE_API_BASE_URL ?? DEFAULT_JUDGE_BASE_URL).trim() || DEFAULT_JUDGE_BASE_URL
   const rawTimeout = overrides.timeoutMs ?? env.JUDGE_TIMEOUT_MS ?? DEFAULT_JUDGE_TIMEOUT_MS
@@ -85,13 +89,13 @@ export async function callJudgeLlm({
         }
         let detail = ''
         try {
-          const rawText = await response.text()
+          const rawText = (await response.text()).slice(0, 2048)
           try {
             const errJson = JSON.parse(rawText)
             const first = Array.isArray(errJson) ? errJson[0] : errJson
-            detail = first?.error?.message || first?.message || rawText.slice(0, 200)
+            detail = String(first?.error?.message || first?.message || rawText).replace(/\s+/g, ' ').trim().slice(0, 160)
           } catch {
-            detail = rawText.slice(0, 200)
+            detail = rawText.replace(/\s+/g, ' ').trim().slice(0, 160)
           }
         } catch { /* ignore */ }
         return {
@@ -105,7 +109,7 @@ export async function callJudgeLlm({
 
       let payload
       try {
-        payload = await response.json()
+        payload = await readBoundedResponseJson(response, 2_000_000)
       } catch {
         return { ok: false, error: 'Judge LLM returned invalid JSON.' }
       }

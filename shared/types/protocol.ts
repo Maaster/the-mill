@@ -165,6 +165,21 @@ export type CardCatalogCompletePayload = {
   imageSyncStarted?: boolean
 }
 
+export type ResetBoardVoteRequestedPayload = {
+  voteId: string
+  initiatorSeatId: number
+  initiatorName: string
+  approvedCount: number
+  requiredCount: number
+}
+
+export type ResetBoardVoteResolvedPayload = {
+  voteId: string
+  approved: boolean
+  declinedBySeatId?: number
+  declinedByName?: string
+}
+
 export type CardCatalogFailedPayload = {
   error: string
 }
@@ -287,6 +302,9 @@ export type ServerResponse = {
   entersTapped?: boolean
   imageUrl?: string
   cards?: LibrarySearchCard[]
+  votePending?: boolean
+  voteId?: string
+  approved?: boolean
 }
 
 export type SocketAck<TResponse = ServerResponse> = (response: TResponse) => void
@@ -308,6 +326,8 @@ export interface ServerToClientEvents {
   'judge-public-cleared': () => void
   'zone-viewers': (viewers: ZoneViewerEntry[]) => void
   'board-reset': () => void
+  'reset-board-vote-requested': (payload: ResetBoardVoteRequestedPayload) => void
+  'reset-board-vote-resolved': (payload: ResetBoardVoteResolvedPayload) => void
   'card-catalog-progress': (payload: CardCatalogProgressPayload) => void
   'card-catalog-complete': (payload: CardCatalogCompletePayload) => void
   'card-catalog-failed': (payload: CardCatalogFailedPayload) => void
@@ -344,6 +364,7 @@ export interface ClientToServerEvents {
   'add-ai-seat': (payload: Record<string, unknown>, acknowledge: SocketAck) => void
   'remove-ai-seat': (payload: { seatId: number }, acknowledge: SocketAck) => void
   'reset-board': (acknowledge: SocketAck) => void
+  'respond-reset-board-vote': (payload: { voteId: string; approve: boolean }, acknowledge: SocketAck) => void
   'start-game': (...args: [SocketAck] | [Record<string, unknown>, SocketAck]) => void
   'end-turn': (acknowledge: SocketAck) => void
   'toggle-combat-rules': (enabled: boolean, acknowledge: SocketAck) => void

@@ -1,4 +1,5 @@
 import type { SavedDeck, SavedDeckCard, SavedDeckSummary, SeatSnapshot, ServerResponse } from '../models.ts'
+import { sanitizeCardImageUrl } from '../domain/card-lookup.ts'
 import { socket } from '../services/socket.ts'
 import type { PromptDialog } from '../ui/prompt-dialog.ts'
 
@@ -56,7 +57,7 @@ export function createSavedDecksManager({ ownedSeat, cardPreview, promptDialog }
     row.className = 'library-search-card'
     const image = document.createElement('img')
     image.className = 'library-search-card-image'
-    image.src = card.imageUrl
+    image.src = sanitizeCardImageUrl(card.imageUrl)
     image.alt = ''
     image.loading = 'lazy'
     const name = document.createElement('strong')
@@ -103,7 +104,7 @@ export function createSavedDecksManager({ ownedSeat, cardPreview, promptDialog }
       if (deck.commanderImageUrl) {
         const image = document.createElement('img')
         image.className = 'saved-deck-art'
-        image.src = deck.commanderImageUrl
+        image.src = sanitizeCardImageUrl(deck.commanderImageUrl)
         image.alt = deck.commanderName ?? ''
         image.loading = 'lazy'
         imageFrame.title = `Hold Ctrl to preview ${deck.commanderName ?? 'commander'}`

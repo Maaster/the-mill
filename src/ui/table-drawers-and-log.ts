@@ -1,4 +1,10 @@
-import type { GameLogEntry, JudgeAskResponse, ServerResponse } from '../models.ts'
+import type {
+  GameLogEntry,
+  JudgeAskResponse,
+  ResetBoardVoteRequestedPayload,
+  ResetBoardVoteResolvedPayload,
+  ServerResponse,
+} from '../models.ts'
 import type { TableSocket } from '../services/socket.ts'
 import { getSeatDisplayName, type TableStore } from '../state/table-store.ts'
 import { createCardInspectDialog } from './card-inspect.ts'
@@ -237,9 +243,40 @@ export function createTableDrawersAndLog(deps: TableDrawersAndLogDeps) {
       socket.timeout(5000).emit('reset-board', (error: Error | null, response: ServerResponse) => {
         if (error) showTableNotice('The table server did not respond.')
         else if (!response.ok) showTableNotice(response.error ?? 'Unable to reset the table.')
+        else if (response.votePending) {
+          showTableNotice('Reset vote sent to the other seated players.', 'success')
+        }
       })
     })()
   })
+
+  let activeResetVoteId: string | null = null
+
+  function onResetVoteRequested(payload: ResetBoardVoteRequestedPayload): void {
+    const mySeat = store.getSeats().find((seat) => seat.isMine && seat.occupied)
+    if (!mySeat || mySeat.id === payload.initiatorSeatId) return
+    if (activeResetVoteId === payload.voteId) return
+    activeResetVoteId = payload.voteId
+    void (async () => {
+      const approved = await promptDialog.confirm(
+        'Reset table vote',
+        `${payload.initiatorName} wants to reset the whole table. Clear every deck, card, hand, life total, and seat?`,
+        { confirmLabel: 'Approve reset', cancelLabel: 'Decline', eyebrow: 'RESET VOTE' },
+      )
+      if (activeResetVoteId === payload.voteId) activeResetVoteId = null
+      socket.timeout(5000).emit('respond-reset-board-vote', { voteId: payload.voteId, approve: approved }, () => {})
+    })()
+  }
+
+  function onResetVoteResolved(payload: ResetBoardVoteResolvedPayload): void {
+    if (activeResetVoteId === payload.voteId) activeResetVoteId = null
+    if (!payload.approved) {
+      showTableNotice(`Table reset declined by ${payload.declinedByName ?? 'a player'}.`)
+    }
+  }
+
+  socket.on('reset-board-vote-requested', onResetVoteRequested)
+  socket.on('reset-board-vote-resolved', onResetVoteResolved)
 
   openGameLogButton.addEventListener('click', () => {
     if (gameLogDialog.open) {
@@ -274,6 +311,10 @@ export function createTableDrawersAndLog(deps: TableDrawersAndLogDeps) {
     renderGameLog,
     clearGameLog,
     setReplayGameLogLimit,
-    destroy: clearNoticeTimers,
+    destroy: () => {
+      clearNoticeTimers()
+      socket.off('reset-board-vote-requested', onResetVoteRequested)
+      socket.off('reset-board-vote-resolved', onResetVoteResolved)
+    },
   }
 }

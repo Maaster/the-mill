@@ -1,4 +1,5 @@
 import type { SeatSnapshot, ServerResponse, TurnState } from '../models.ts'
+import { sanitizeCardImageUrl } from '../domain/card-lookup.ts'
 import type { TableSocket } from '../services/socket.ts'
 
 export type PlanechaseAndSubgameHudParams = {
@@ -91,7 +92,7 @@ export function renderPlanechaseAndSubgameHud({
             if (plane.imageUrl) {
               const img = document.createElement('img')
               img.className = 'planechase-card-image'
-              img.src = plane.imageUrl
+              img.src = sanitizeCardImageUrl(plane.imageUrl)
               img.alt = plane.name
               cardWrap.append(img)
             }

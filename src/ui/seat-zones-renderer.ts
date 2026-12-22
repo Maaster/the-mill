@@ -5,7 +5,7 @@ import {
   type SeatSnapshot,
   type ServerResponse,
 } from '../models.ts'
-import { players } from '../domain/card-lookup.ts'
+import { players, sanitizeCardImageUrl } from '../domain/card-lookup.ts'
 import type { TableSocket } from '../services/socket.ts'
 import { getSeatDisplayName, type TableStore } from '../state/table-store.ts'
 import { buildCardInspectData } from '../domain/card-inspect-model.ts'
@@ -191,7 +191,7 @@ export function createSeatZonesRenderer(deps: SeatZonesRendererDeps) {
       }
 
       const image = document.createElement('img')
-      image.src = zone.card.isTransformed && zone.card.backImageUrl ? zone.card.backImageUrl : zone.card.imageUrl
+      image.src = sanitizeCardImageUrl(zone.card.isTransformed && zone.card.backImageUrl ? zone.card.backImageUrl : zone.card.imageUrl)
       image.alt = zone.card.name
       image.draggable = false
       cardButton.append(image)
@@ -389,7 +389,7 @@ export function createSeatZonesRenderer(deps: SeatZonesRendererDeps) {
       const preview = panel.querySelector<HTMLImageElement>(`[data-public-zone-preview="${zone}-${seat.id}"]`)
       if (preview) {
         preview.hidden = !topCard?.imageUrl
-        if (topCard?.imageUrl) preview.src = topCard.imageUrl
+        if (topCard?.imageUrl) preview.src = sanitizeCardImageUrl(topCard.imageUrl)
         preview.closest('.rail-zone')?.classList.toggle('has-top-card', Boolean(topCard?.imageUrl))
       }
     }

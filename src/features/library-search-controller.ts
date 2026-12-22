@@ -8,6 +8,7 @@ import type {
   SeatSnapshot,
   ServerResponse,
 } from '../models.ts'
+import { sanitizeCardImageUrl } from '../domain/card-lookup.ts'
 import type { TableSocket } from '../services/socket.ts'
 import type { createCardPreview } from '../ui/card-preview.ts'
 import { filterLibraryCards } from '../services/deck-data.ts'
@@ -55,7 +56,7 @@ export function createDungeonDialog(deps: DungeonDialogDeps) {
     const canChangeRoom = !isTableReadOnly() && socket.connected && seat.isMine
     dungeonRoomTitle.textContent = card.name
     dungeonRoomOwner.textContent = seat.isMine ? 'YOUR DUNGEON' : `${getSeatDisplayName(seat)}'S DUNGEON`
-    dungeonRoomImage.src = card.imageUrl
+    dungeonRoomImage.src = sanitizeCardImageUrl(card.imageUrl)
     dungeonRoomImage.alt = card.name
     const currentRoom = Number.isInteger(card.dungeonRoom) ? rooms[card.dungeonRoom!] : undefined
     dungeonRoomStatus.textContent = canChangeRoom
@@ -206,7 +207,7 @@ export function createLibrarySearchController(deps: LibrarySearchControllerDeps)
       row.draggable = canDrag
       const image = document.createElement('img')
       image.className = 'library-search-card-image'
-      image.src = card.imageUrl
+      image.src = sanitizeCardImageUrl(card.imageUrl)
       image.alt = ''
       image.loading = 'lazy'
       row.addEventListener('dragstart', (event) => {
@@ -258,7 +259,7 @@ export function createLibrarySearchController(deps: LibrarySearchControllerDeps)
       if (card.imageUrl) {
         const image = document.createElement('img')
         image.className = 'library-search-card-image'
-        image.src = card.imageUrl
+        image.src = sanitizeCardImageUrl(card.imageUrl)
         image.alt = ''
         image.loading = 'lazy'
         row.append(image)

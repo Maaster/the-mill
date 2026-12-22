@@ -28,6 +28,7 @@ const CARD_NAMES = [
   'Winter Moon',
   'Storage Matrix',
   'Stoic Angel',
+  'Smoke',
   'Damping Field',
   'Meekstone',
   'Moraug, Fury of Akoum',
@@ -236,6 +237,29 @@ describe('Pre-v1.0 Colab Mass-Test Failure Reproductions (#2 / PR #12)', () => {
         },
       )
       expect(syntheticPowerKeep).toEqual(['big-prov'])
+
+      // Tier C Colab seed=14473: Smoke ("Players can't untap more than one creature during their untap steps")
+      const smokeSeats = createTwoPlayerSeats(
+        [
+          instantiateCard('Command Tower', 'sm-l1', 1, { rotation: 90 }),
+          instantiateCard('Grizzly Bears', 'sm-c1', 1, { rotation: 90 }),
+          instantiateCard('Mycoid Shepherd', 'sm-c2', 1, { rotation: 90 }),
+        ],
+        [instantiateCard('Smoke', 'smoke', 2, { rotation: 0 })],
+      )
+      const smokeBase: any = { ...moonBase }
+      refreshBattlefieldRuleEffects(smokeSeats, smokeBase)
+      const smokeUntap: any = beginTurn(smokeSeats, smokeBase, 1)
+      const projectedSmokeSeat = {
+        ...smokeSeats[0],
+        battlefieldCards: smokeSeats[0].battlefieldCards.map((c: any) => {
+          const d = deriveCardCharacteristics(c, smokeUntap.continuousEffects ?? [], smokeSeats, smokeUntap)
+          return { ...c, type_line: d.typeLine, derivedPower: d.power }
+        }),
+      }
+      const smokeKeep = buildUntapKeepTappedCardIds(projectedSmokeSeat, smokeUntap)
+      expect(smokeKeep).toEqual(['sm-c1'])
+      expect((advanceCombatStep(smokeSeats, smokeUntap, getBattlefieldTriggeredAbilities, smokeKeep) as any).ok).toBe(true)
     })
   })
 

@@ -1,7 +1,7 @@
 import type { SeatSnapshot, TurnState } from '../models.ts'
 import type { TableSocket } from '../services/socket.ts'
 import type { TableStore } from '../state/table-store.ts'
-import { players } from '../domain/card-lookup.ts'
+import { players, sanitizeCardImageUrl } from '../domain/card-lookup.ts'
 import { resolveVisibleSeats, type SwitcherSeatViewModel } from './table-view-model.ts'
 import { getRingStatus, type RingStatus } from '../../shared/ring-status.ts'
 
@@ -114,7 +114,7 @@ export function renderPlayerSwitcher(
     if (vm.avatar.imageUrl) {
       const img = document.createElement('img')
       img.className = 'switcher-avatar-img'
-      img.src = vm.avatar.imageUrl
+      img.src = sanitizeCardImageUrl(vm.avatar.imageUrl)
       img.alt = vm.avatar.commanderName ?? vm.displayName
       img.draggable = false
       avatarBtn.append(img)
@@ -286,7 +286,7 @@ export function renderOpponentHandFan(
     card.style.setProperty('--fan-lift', `${lift.toFixed(1)}px`)
     const img = document.createElement('img')
     img.src = revealed
-      ? ((revealed.isTransformed && revealed.backImageUrl ? revealed.backImageUrl : revealed.imageUrl) || '/card-back.webp')
+      ? sanitizeCardImageUrl(revealed.isTransformed && revealed.backImageUrl ? revealed.backImageUrl : revealed.imageUrl)
       : '/card-back.webp'
     img.alt = revealed ? revealed.name : ''
     if (revealed) img.title = revealed.name

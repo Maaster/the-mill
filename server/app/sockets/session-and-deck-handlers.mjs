@@ -11,6 +11,7 @@ import {
   getMoxfieldDeckId,
 } from '../../decks/external-deck-importers.mjs'
 import { saveSavedDeck } from '../../decks/saved-decks.mjs'
+import { readBoundedResponseJson } from '../site-auth.mjs'
 import { applySideboardUpdate, setSeatSideboard } from '../../engine/sideboard.mjs'
 import { getFetchableBasicLands, isValidImportedCard, isValidSideboard } from '../../table/card-validation.mjs'
 import { shuffleCards } from '../../table/library-actions.mjs'
@@ -334,7 +335,7 @@ export function registerSessionAndDeckHandlers(socket, ctx) {
       }
       if (!response.ok) throw new Error('Moxfield could not provide that deck. Check that it is public and try again.')
 
-      const deck = await response.json()
+      const deck = await readBoundedResponseJson(response, 5_000_000)
       respond(acknowledge, {
         ok: true,
         decklist: formatMoxfieldDecklist(deck),
@@ -357,7 +358,7 @@ export function registerSessionAndDeckHandlers(socket, ctx) {
       if (response.status === 404) throw new Error('Archidekt could not find that public deck.')
       if (!response.ok) throw new Error('Archidekt could not provide that deck. Check that it is public and try again.')
 
-      const deck = await response.json()
+      const deck = await readBoundedResponseJson(response, 5_000_000)
       respond(acknowledge, {
         ok: true,
         decklist: formatArchidektDecklist(deck),
@@ -533,10 +534,15 @@ export function registerSessionAndDeckHandlers(socket, ctx) {
   })
 
   socket.on('reset-board', (acknowledge) => {
+    const callerSeat = ctx.getSocketSeat(socket.id)
     const anyActiveHumanSeat = seats.some((seat) =>
       (seat.ownerSocketId !== null || Boolean(seat.resumeToken)) && seat.isAi !== true)
-    if (anyActiveHumanSeat && !ctx.getSocketSeat(socket.id)) {
+    if (anyActiveHumanSeat && !callerSeat) {
       return respond(acknowledge, { ok: false, error: 'Only a seated player can reset the board.' })
+    }
+    if (typeof ctx.initiateOrApproveResetVote === 'function') {
+      const voteRes = ctx.initiateOrApproveResetVote(callerSeat)
+      return respond(acknowledge, voteRes)
     }
     ctx.resetTableState({
       preserveClaims: false,
@@ -546,5 +552,17 @@ export function registerSessionAndDeckHandlers(socket, ctx) {
     ctx.broadcastTable()
     ctx.emitToTable('board-reset')
     respond(acknowledge, { ok: true })
+  })
+
+  socket.on('respond-reset-board-vote', (payload, acknowledge) => {
+    if (typeof payload === 'function') {
+      acknowledge = payload
+      payload = {}
+    }
+    const callerSeat = ctx.getSocketSeat(socket.id)
+    if (typeof ctx.respondToResetVote !== 'function') {
+      return respond(acknowledge, { ok: false, error: 'There is no active table reset vote.' })
+    }
+    respond(acknowledge, ctx.respondToResetVote(callerSeat, payload))
   })
 }

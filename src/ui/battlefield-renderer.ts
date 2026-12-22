@@ -3,6 +3,7 @@ import type { TableSocket } from '../services/socket.ts'
 import type { TableStore } from '../state/table-store.ts'
 import { getSeatDisplayName } from '../state/table-store.ts'
 import { buildCardInspectData } from '../domain/card-inspect-model.ts'
+import { sanitizeCardImageUrl } from '../domain/card-lookup.ts'
 import type { createCardPreview } from './card-preview.ts'
 import { BATTLEFIELD_CARD_HEIGHT, BATTLEFIELD_CARD_WIDTH } from '../domain/card-placement.ts'
 import { getDungeonRooms, isDungeonCard } from '../../shared/dungeon-rooms.ts'
@@ -149,7 +150,7 @@ export function createBattlefieldRenderer(deps: BattlefieldRendererDeps) {
       cardButton.draggable = !isReadOnly && socket.connected && Boolean(store.ownedSeat()) && (!turnState.rulesEnabled || seat.isMine)
       cardButton.style.left = `${Number.isFinite(card.x) ? card.x : 50}%`
       cardButton.style.top = `${Number.isFinite(card.y) ? card.y : 50}%`
-      cardButton.style.setProperty('--card-rotation', `${card.rotation ?? 0}deg`)
+      cardButton.style.setProperty('--card-rotation', `${Number.isFinite(card.rotation) ? card.rotation : 0}deg`)
       cardButton.dataset.battlefieldCardId = card.id
       const battlefieldDetails = showFaceDownBack
         ? null
@@ -296,7 +297,7 @@ export function createBattlefieldRenderer(deps: BattlefieldRendererDeps) {
       })
 
       const image = document.createElement('img')
-      image.src = imageUrl
+      image.src = sanitizeCardImageUrl(imageUrl)
       image.alt = imageName
       cardButton.append(image)
       if (isFaceDownPeek) {

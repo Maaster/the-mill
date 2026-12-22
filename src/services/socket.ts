@@ -14,6 +14,12 @@ socket.on('server-version', (payload) => {
 	cachedServerVersion = payload
 })
 
+socket.on('connect_error', (err) => {
+	if (err?.message === 'authentication-required' && !import.meta.env.DEV) {
+		window.location.reload()
+	}
+})
+
 export function getCachedServerVersion(): ServerVersionPayload | null {
 	return cachedServerVersion
 }

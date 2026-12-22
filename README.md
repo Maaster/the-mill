@@ -79,6 +79,7 @@ Configure the server using environment variables (see [`.env.example`](.env.exam
 | Variable | Default | Description |
 | --- | --- | --- |
 | `SOCKET_PORT` | `3001` | HTTP and Socket.IO server port. |
+| `SITE_PASSWORD` | *(unset — open LAN)* | Optional shared password gating all HTTP routes, SPA views, and Socket.IO connections behind a password-only sign-in screen and 30-day `HttpOnly` cookie. |
 | `ALLOWED_ORIGINS` | *(same-origin; localhost in dev)* | Comma-separated allowed cross-origin browser origins for HTTP API and Socket.IO. |
 | `TABLES_DIR` | `<dirname(TABLE_STATE_PATH)>/tables` | Multi-table persistence directory storing `index.json`, `<tableId>/state.json`, and `<tableId>/replay.json.gz`. |
 | `TABLE_STATE_PATH` | `./data/table-state.json` | Legacy single-table migration path and default parent directory anchor for `TABLES_DIR`, `CARD_DATABASE_PATH`, `CARD_IMAGES_DIR`, `PLAYERS_PATH`, and `SAVED_DECKS_PATH`. |
@@ -267,4 +268,5 @@ Because all **32,681** digitally feasible cards compile down to the same ~120 sh
 - [`docs/mass-boardstate-testing-plan.md`](docs/mass-boardstate-testing-plan.md) — 5-tier cloud mass-boardstate & interaction testing architecture and Waves 1–10 record
 - [`docs/new-set-workflow.md`](docs/new-set-workflow.md) — Workflow for adding new sets, promos, and Comprehensive Rules updates
 - [`docs/unimplemented-cards.md`](docs/unimplemented-cards.md) & [`docs/silver-bordered-acorn-exclusions.md`](docs/silver-bordered-acorn-exclusions.md) — Documented exclusions
+- [`docs/security-audit.md`](docs/security-audit.md) — Security audit, `SITE_PASSWORD` protection, and internet-hosting threat model
 - [`UNRAID.md`](UNRAID.md) — Unraid and Nginx Proxy Manager deployment guide

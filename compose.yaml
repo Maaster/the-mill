@@ -9,6 +9,8 @@ services:
       - "3001:3001"
     environment:
       SOCKET_PORT: "3001"
+      SITE_PASSWORD: "${SITE_PASSWORD:-}"
+      ALLOWED_ORIGINS: "${ALLOWED_ORIGINS:-}"
       TABLE_STATE_PATH: /data/table-state.json
       TABLES_DIR: "${TABLES_DIR:-/data/tables}"
       CARD_IMAGES_DIR: "${CARD_IMAGES_DIR:-}"

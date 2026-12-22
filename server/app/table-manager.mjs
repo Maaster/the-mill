@@ -11,10 +11,14 @@ export const DEFAULT_TABLE_ID = 'default'
 const TABLE_INDEX_SCHEMA_VERSION = 1
 
 const VALID_TABLE_ID_RE = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,47}$/
+const WINDOWS_RESERVED_TABLE_ID_RE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i
 const VALID_TABLE_STATUSES = new Set(['active', 'paused', 'completed'])
+const MAX_TABLES = 100
 
 function isValidTableId(tableId) {
-  return typeof tableId === 'string' && VALID_TABLE_ID_RE.test(tableId)
+  return typeof tableId === 'string'
+    && VALID_TABLE_ID_RE.test(tableId)
+    && !WINDOWS_RESERVED_TABLE_ID_RE.test(tableId)
 }
 
 function sanitizeTableName(name, fallback = 'Untitled Table') {
@@ -69,6 +73,7 @@ export function createTableManager({
   legacyTableStatePath = null,
   backendVersion,
   testMode,
+  enableResetVote = !testMode,
   savedDecksPath,
   playersPath,
   staticDir,
@@ -233,6 +238,7 @@ export function createTableManager({
       releasePersistedAiSeatsOnLoad: false,
       backendVersion,
       testMode,
+      enableResetVote,
       tableStatePath: statePath,
       replayPath: getTableReplayPath(tableId),
       savedDecksPath,
@@ -411,6 +417,12 @@ export function createTableManager({
   }
 
   function createTable({ id = null, name = '', rulesEnabled = false, planechaseEnabled = false } = {}) {
+    if (tableMetas.size >= MAX_TABLES && (id === null || id === undefined || !tableMetas.has(id))) {
+      return {
+        ok: false,
+        error: `Maximum number of tables (${MAX_TABLES}) reached. Delete completed tables before creating a new one.`,
+      }
+    }
     let tableId
     if (id !== null && id !== undefined && id !== '') {
       if (!isValidTableId(id)) {
@@ -574,11 +586,16 @@ export function createTableManager({
     if (!persistState) return false
     if (tableId === DEFAULT_TABLE_ID) return false
     const meta = tableMetas.get(tableId)
-    if (!meta || meta.status === 'active') return false
+    if (!meta) return false
     const ctx = loadedTables.get(tableId)
     if (!ctx) return false
     const roomSockets = io?.sockets?.adapter?.rooms?.get(tableRoom(tableId))
     if (roomSockets && roomSockets.size > 0) return false
+    if (meta.status === 'active') {
+      const hasOccupiedSeat = ctx.seats.some((seat) => Boolean(seat.resumeToken || seat.ownerSocketId))
+      const ts = ctx.getTurnState()
+      if (hasOccupiedSeat || ts?.gameStarted === true) return false
+    }
     ctx.stopPriorityAutomation()
     ctx.log.clearPendingTimers()
     ctx.flushPendingSave()

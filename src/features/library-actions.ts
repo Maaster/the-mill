@@ -1,3 +1,4 @@
+import { sanitizeCardImageUrl } from '../domain/card-lookup.ts'
 import type { InspectionPlacement, InspectionResolution, PendingInspection, PendingLandcycling, SeatSnapshot, ServerResponse, TurnState } from '../models.ts'
 import { socket } from '../services/socket.ts'
 import { createEffectDecisionDialog, type LibraryCardPreview } from './effect-decision-dialog.ts'
@@ -73,7 +74,7 @@ export function initializeLibraryActions(
 
       const image = document.createElement('img')
       image.className = 'inspection-card-image'
-      image.src = card.imageUrl
+      image.src = sanitizeCardImageUrl(card.imageUrl)
       image.alt = card.cardName
       item.append(image)
 
@@ -114,7 +115,7 @@ export function initializeLibraryActions(
       button.setAttribute('aria-label', `Choose ${card.name}, ${card.type_line}`)
 
       const image = document.createElement('img')
-      image.src = card.imageUrl
+      image.src = sanitizeCardImageUrl(card.imageUrl)
       image.alt = ''
       const name = document.createElement('strong')
       name.textContent = card.name

@@ -1,4 +1,5 @@
 import { existsSync, rmSync } from 'node:fs'
+import { randomUUID } from 'node:crypto'
 import { arrangeAiBattlefield, findBattlefieldSlot } from '../table/battlefield-layout.mjs'
 import {
   getBattlefieldTriggeredAbilities,
@@ -77,6 +78,7 @@ export function createTableContext({
   releasePersistedAiSeatsOnLoad = false,
   backendVersion,
   testMode,
+  enableResetVote = !testMode,
   tableStatePath,
   replayPath = null,
   savedDecksPath,
@@ -107,6 +109,7 @@ export function createTableContext({
   const undoStack = createUndoStack()
   const replayRecorder = createReplayRecorder({ tableId })
   let cachedReplay = null
+  let pendingResetVote = null
   const roomName = tableRoom(tableId)
 
   function emitToTable(event, ...args) {
@@ -466,6 +469,7 @@ export function createTableContext({
       }
       seat.priorityPassTarget = null
     })
+    pendingResetVote = null
     gameStatsRecorded = false
     undoStack.clear()
     replayRecorder.reset()
@@ -487,6 +491,109 @@ export function createTableContext({
       onTableReset?.()
     } catch (error) {
       console.error('Unable to reset table lifecycle metadata:', error)
+    }
+  }
+
+  const RESET_VOTE_TTL_MS = 60_000
+
+  function getConnectedHumanSeats() {
+    return seats.filter((s) => s.isAi !== true && Boolean(s.ownerSocketId))
+  }
+
+  function executeConfirmedReset() {
+    pendingResetVote = null
+    resetTableState({
+      preserveClaims: false,
+      removeAiSeats: true,
+      clearZoneViewers: true,
+    })
+    broadcastTable()
+    emitToTable('board-reset')
+  }
+
+  function initiateOrApproveResetVote(callerSeat) {
+    const connectedHumans = getConnectedHumanSeats()
+    if (!enableResetVote || connectedHumans.length <= 1) {
+      executeConfirmedReset()
+      return { ok: true, votePending: false }
+    }
+    if (!callerSeat) {
+      return { ok: false, error: 'Only a seated player can reset the board.' }
+    }
+    if (pendingResetVote && Date.now() >= pendingResetVote.expiresAt) {
+      pendingResetVote = null
+    }
+    if (!pendingResetVote) {
+      const initiatorName = log.getGameLogPlayerName(callerSeat)
+      pendingResetVote = {
+        voteId: randomUUID(),
+        initiatorSeatId: callerSeat.id,
+        initiatorName,
+        approvedSeatIds: new Set([callerSeat.id]),
+        expiresAt: Date.now() + RESET_VOTE_TTL_MS,
+      }
+      emitToTable('reset-board-vote-requested', {
+        voteId: pendingResetVote.voteId,
+        initiatorSeatId: callerSeat.id,
+        initiatorName,
+        approvedCount: 1,
+        requiredCount: connectedHumans.length,
+      })
+      return {
+        ok: true,
+        votePending: true,
+        voteId: pendingResetVote.voteId,
+      }
+    }
+    pendingResetVote.approvedSeatIds.add(callerSeat.id)
+    if (connectedHumans.every((s) => pendingResetVote.approvedSeatIds.has(s.id))) {
+      const resolvedId = pendingResetVote.voteId
+      emitToTable('reset-board-vote-resolved', { voteId: resolvedId, approved: true })
+      executeConfirmedReset()
+      return { ok: true, votePending: false, approved: true }
+    }
+    return {
+      ok: true,
+      votePending: true,
+      voteId: pendingResetVote.voteId,
+    }
+  }
+
+  function respondToResetVote(callerSeat, payload = {}) {
+    if (!callerSeat) {
+      return { ok: false, error: 'Only a seated player can vote on resetting the table.' }
+    }
+    if (!pendingResetVote || Date.now() >= pendingResetVote.expiresAt) {
+      pendingResetVote = null
+      return { ok: false, error: 'There is no active table reset vote.' }
+    }
+    if (typeof payload?.voteId === 'string' && payload.voteId !== pendingResetVote.voteId) {
+      return { ok: false, error: 'That table reset vote is no longer active.' }
+    }
+    const voteId = pendingResetVote.voteId
+    if (payload?.approve !== true) {
+      const declinedByName = log.getGameLogPlayerName(callerSeat)
+      pendingResetVote = null
+      emitToTable('reset-board-vote-resolved', {
+        voteId,
+        approved: false,
+        declinedBySeatId: callerSeat.id,
+        declinedByName,
+      })
+      return { ok: true, approved: false }
+    }
+    pendingResetVote.approvedSeatIds.add(callerSeat.id)
+    const connectedHumans = getConnectedHumanSeats()
+    if (connectedHumans.every((s) => pendingResetVote.approvedSeatIds.has(s.id))) {
+      emitToTable('reset-board-vote-resolved', { voteId, approved: true })
+      executeConfirmedReset()
+      return { ok: true, approved: true, votePending: false }
+    }
+    return {
+      ok: true,
+      votePending: true,
+      approvedCount: pendingResetVote.approvedSeatIds.size,
+      requiredCount: connectedHumans.length,
     }
   }
 
@@ -722,6 +829,8 @@ export function createTableContext({
     emitTableSyncToSocket,
     syncKnownBattlefieldCardIds,
     resetTableState,
+    initiateOrApproveResetVote,
+    respondToResetVote,
     broadcastTable,
     applyPassPriorityForSeat,
     schedulePriorityAutomation,

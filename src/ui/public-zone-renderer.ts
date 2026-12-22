@@ -1,5 +1,5 @@
 import type { CardContextMenuOptions, SeatSnapshot, ZoneViewerEntry } from '../models.ts'
-import { players } from '../domain/card-lookup.ts'
+import { players, sanitizeCardImageUrl } from '../domain/card-lookup.ts'
 import type { TableSocket } from '../services/socket.ts'
 import { getSeatDisplayName, type PublicZoneKind, type TableStore } from '../state/table-store.ts'
 import { buildCardInspectData } from '../domain/card-inspect-model.ts'
@@ -76,7 +76,7 @@ export function createPublicZoneRenderer(deps: PublicZoneRendererDeps) {
       }
 
       const image = document.createElement('img')
-      image.src = card.imageUrl
+      image.src = sanitizeCardImageUrl(card.imageUrl)
       image.alt = card.name
       image.loading = 'lazy'
       const name = document.createElement('span')

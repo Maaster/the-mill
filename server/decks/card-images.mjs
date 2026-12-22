@@ -7,6 +7,7 @@ import {
 } from 'node:fs'
 import { mkdir, rename, unlink, writeFile } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
+import { readBoundedResponseBuffer } from '../app/site-auth.mjs'
 import { SCRYFALL_USER_AGENT } from '../version.mjs'
 import { writeFileAtomicSync } from '../util/atomic-file.mjs'
 
@@ -425,12 +426,15 @@ export function createCardImageStore(imagesDir, options = {}) {
     while (attempt <= retryLimit) {
       if (signal.aborted) return { status: 'cancelled' }
       try {
+        const requestSignal = signal
+          ? AbortSignal.any([signal, AbortSignal.timeout(15_000)])
+          : AbortSignal.timeout(15_000)
         const res = await fetchImpl(entry.url, {
           headers: {
             Accept: 'image/webp,*/*;q=0.8',
             'User-Agent': SCRYFALL_USER_AGENT,
           },
-          signal,
+          signal: requestSignal,
         })
         if (res.status === 429 || (res.status >= 500 && res.status <= 599)) {
           if (attempt < retryLimit) {
@@ -445,7 +449,7 @@ export function createCardImageStore(imagesDir, options = {}) {
         if (!res.ok) {
           return { status: 'failed', error: `HTTP ${res.status} for ${entry.url}` }
         }
-        const bytes = Buffer.from(await res.arrayBuffer())
+        const bytes = await readBoundedResponseBuffer(res, 8_000_000)
         if (!isWebpBuffer(bytes)) {
           return { status: 'failed', error: `Invalid WebP response for ${entry.url}` }
         }
