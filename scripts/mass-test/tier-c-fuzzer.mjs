@@ -428,6 +428,9 @@ function tryRandomCast(game, seatId, rng) {
 
   const isSplitLike = String(card.name ?? '').includes(' // ') && Array.isArray(card.card_faces) && card.card_faces.length >= 2
   const hasFuse = (card.keywords ?? []).some((k) => String(k).toLowerCase() === 'fuse')
+  const hasMorph = (card.keywords ?? []).some((k) => ['morph', 'megamorph'].includes(String(k).toLowerCase()))
+  const hasDisguise = (card.keywords ?? []).some((k) => String(k).toLowerCase() === 'disguise')
+  const hasPrototype = (card.keywords ?? []).some((k) => String(k).toLowerCase() === 'prototype')
   const targetAttempts = [
     {},
     ...(targetPool.length > 0 ? [{ targetCardId: rng.pick(targetPool).id }] : []),
@@ -450,7 +453,12 @@ function tryRandomCast(game, seatId, rng) {
         : [{ half: 1, extra: { splitFaceIndex: 1 } }, { half: 0, extra: { splitFaceIndex: 0 } }]),
       { half: undefined, extra: {} },
     ]
-    : [{ half: undefined, extra: {} }]
+    : [
+      ...(hasMorph && rng.next() < 0.5 ? [{ half: undefined, extra: { morph: true } }] : []),
+      ...(hasDisguise && rng.next() < 0.5 ? [{ half: undefined, extra: { disguise: true } }] : []),
+      ...(hasPrototype && rng.next() < 0.5 ? [{ half: undefined, extra: { prototype: true } }] : []),
+      { half: undefined, extra: {} },
+    ]
   const normalized = getCardSpell(card)
   const optCosts = Array.isArray(normalized?.cost?.optional) ? normalized.cost.optional : []
   for (const fa of faceAttempts) {
@@ -492,7 +500,27 @@ function tryRandomBattlefieldActivation(game, seatId, rng) {
 
   game.refresh()
 
-  // 1. Equipment Equip keyword activation onto a controlled creature
+  // 1a. Face-down Morph / Disguise / Manifest / Cloak turn-face-up special action
+  if (perm.isMorphedFaceDown || perm.isMegamorphFaceDown || perm.isDisguisedFaceDown || perm.isManifestedFaceDown || perm.isCloakedFaceDown) {
+    for (const kw of ['morph', 'disguise']) {
+      const upRes = game.activateKeyword(seatId, perm.id, kw)
+      if (upRes?.ok) {
+        if (upRes.events?.length) game.trigger(upRes.events)
+        return true
+      }
+    }
+  }
+
+  // 1b. Level Up sorcery-speed progression
+  if ((perm.keywords ?? []).some((k) => String(k).toLowerCase() === 'level up') && (perm.levelCounters ?? 0) < 8) {
+    const lvRes = game.activateKeyword(seatId, perm.id, 'levelUp')
+    if (lvRes?.ok) {
+      if (lvRes.events?.length) game.trigger(lvRes.events)
+      return true
+    }
+  }
+
+  // 1c. Equipment Equip keyword activation onto a controlled creature
   if (/\bEquipment\b/i.test(perm.type_line ?? '')) {
     const creatures = s.battlefieldCards.filter((c) => c.id !== perm.id && /\bCreature\b/i.test(c.type_line ?? ''))
     if (creatures.length > 0) {

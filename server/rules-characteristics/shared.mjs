@@ -394,6 +394,18 @@ export function restoreAwakenedLandCharacteristics(card) {
     }
     delete card.awakenedLandOriginal
   }
+  // CR 719.4: When a prototyped permanent leaves the battlefield, restore its normal non-prototyped characteristics.
+  const protoOrig = card?.prototypeOriginalCharacteristics
+  if (protoOrig && typeof protoOrig === 'object') {
+    for (const field of ['power', 'toughness', 'colors', 'cmc']) {
+      if (protoOrig[field] === undefined) delete card[field]
+      else card[field] = Array.isArray(protoOrig[field]) ? [...protoOrig[field]] : protoOrig[field]
+    }
+    delete card.prototypeOriginalCharacteristics
+    delete card.prototypePaid
+  } else if (card?.prototypePaid) {
+    delete card.prototypePaid
+  }
 }
 
 function hasChangeling(card) {

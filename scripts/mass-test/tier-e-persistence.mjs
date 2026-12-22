@@ -59,10 +59,10 @@ function roundTripBoardstateExport(catalog, seats, turnState) {
     seats,
     getTurnState: () => turnState,
     cardCatalog,
-    backendVersion: '0.39.3',
+    backendVersion: '0.40.1',
     log: { gameLog: [] },
   }
-  const exported = buildBoardstateExport(exportCtx, { frontendVersion: '0.39.3' })
+  const exported = buildBoardstateExport(exportCtx, { frontendVersion: '0.40.1' })
   assert.equal(exported.format, BOARDSTATE_EXPORT_FORMAT)
   for (const bfEntry of exported.derived?.battlefield ?? []) {
     assert.equal(bfEntry.derivationError, undefined, `Boardstate export derivationError on ${bfEntry.name}: ${bfEntry.derivationError}`)
@@ -151,7 +151,7 @@ export function buildTierETasks(
   catalog,
   {
     persistenceCases = 1200,
-    seedOffset = 11251,
+    seedOffset = 13751,
     priorTierEVisited = null,
     priorTierCVisited = null,
     setFilterNames = null,
@@ -765,7 +765,15 @@ export function buildTierETasks(
         for (const k of Object.keys(game.state)) delete game.state[k]
         Object.assign(game.state, importedTurnState)
         assertBoardInvariants(game, `${title}:post-roundtrip`)
-        return collectSpecFullNames(spec, ['Grizzly Bears'])
+        const extraDeckNames = [
+          'Grizzly Bears',
+          ...(importedSeats[0]?.attractionPile ?? []).map((c) => c?.name),
+          ...(importedSeats[0]?.junkyardCards ?? []).map((c) => c?.name),
+          ...(importedSeats[0]?.contraptionPile ?? []).map((c) => c?.name),
+          ...(importedSeats[0]?.scrapyardCards ?? []).map((c) => c?.name),
+          ...(importedSeats[0]?.battlefieldCards ?? []).map((c) => c?.name),
+        ].filter(Boolean)
+        return collectSpecFullNames(spec, extraDeckNames)
       },
     })
   }
