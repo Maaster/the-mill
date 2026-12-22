@@ -22,6 +22,7 @@ import { attachStickerToCard, ensureSeatStickerSheets, getAvailableStickersForSe
 import { beginSubgame } from '../../server/engine/subgames.mjs'
 import { deriveCardCharacteristics, hasLostAllAbilities } from '../../server/rules-characteristics.mjs'
 import { beginInspection } from '../../server/rules-library/library-inspection.mjs'
+import { validStackObject } from '../../server/rules-stack.mjs'
 import { phaseOutPermanent } from '../../server/rules-state/rules-phasing.mjs'
 import { BOARDSTATE_EXPORT_FORMAT, buildBoardstateExport, importBoardstateIntoContext } from '../../server/table/boardstate-export.mjs'
 import { resolveInspection } from '../../server/table/library-actions.mjs'
@@ -58,10 +59,10 @@ function roundTripBoardstateExport(catalog, seats, turnState) {
     seats,
     getTurnState: () => turnState,
     cardCatalog,
-    backendVersion: '0.39.1',
+    backendVersion: '0.39.2',
     log: { gameLog: [] },
   }
-  const exported = buildBoardstateExport(exportCtx, { frontendVersion: '0.39.1' })
+  const exported = buildBoardstateExport(exportCtx, { frontendVersion: '0.39.2' })
   assert.equal(exported.format, BOARDSTATE_EXPORT_FORMAT)
   for (const bfEntry of exported.derived?.battlefield ?? []) {
     assert.equal(bfEntry.derivationError, undefined, `Boardstate export derivationError on ${bfEntry.name}: ${bfEntry.derivationError}`)
@@ -360,19 +361,25 @@ export function buildTierETasks(
         game.seat(1).deckCount = game.seat(1).mainDeck.length
 
         // Put a spell or Lightning Bolt on the stack AND open a pending library inspection (`explore`, `scry`, etc.)!
-        const castRes = game.castFromHand(1, 'bolt', { targetSeatId: 2 })
+        let castRes = game.castFromHand(1, 'bolt', { targetSeatId: 2 })
         if (!castRes.ok) {
-          // If a chaos stax piece on the board forbade casting/targeting Seat 2 (e.g. Leyline of Sanctity / Rule of Law),
-          // push a canonical stack spell object directly so we still test live stack + inspection persistence together!
-          game.state.stack.push({
+          castRes = game.castFromHand(1, 'bolt', { targetSeatId: 1 })
+        }
+        if (!castRes.ok) {
+          // If a chaos stax piece on the board forbade casting 1-MV instants (e.g. Void Winnower / Chalice / Sanctum Prelate),
+          // push a canonical `validStackObject`-verified spell object directly so we still test live stack + inspection persistence together!
+          const syntheticStackObj = {
             id: 'synthetic-bolt-stack',
             kind: 'spell',
             controllerSeatId: 1,
             ownerSeatId: 1,
             label: 'Lightning Bolt',
-            targetSeatId: 2,
+            targets: [{ seatId: 2 }],
+            instructions: [],
             cardSnapshot: { ...structuredClone(boltTemplate), id: 'bolt-snap', ownerSeatId: 1, controllerSeatId: 1 },
-          })
+          }
+          assert.equal(validStackObject(syntheticStackObj), true, `${title}: syntheticStackObj must satisfy validStackObject`)
+          game.state.stack.push(syntheticStackObj)
         }
         const stackDepthBeforeSave = game.state.stack.length
         assert.ok(stackDepthBeforeSave >= 1, `${title}: expected at least 1 item on stack`)
