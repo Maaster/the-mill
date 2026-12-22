@@ -30,6 +30,6 @@ RUN chmod +x /app/docker-entrypoint.sh && mkdir -p /data && chown -R node:node /
 
 EXPOSE 3001
 HEALTHCHECK --interval=30s --timeout=5s --start-period=15s --retries=3 \
-  CMD node -e "fetch('http://127.0.0.1:' + (process.env.SOCKET_PORT || 3001) + '/api/version').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:' + (process.env.SOCKET_PORT || 3001) + '/api/auth/status').then((r) => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
 ENTRYPOINT ["/app/docker-entrypoint.sh"]
 CMD ["node", "server.mjs"]

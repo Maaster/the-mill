@@ -46,7 +46,7 @@ export function emitAck(socket, event, payload, timeoutMs = 5000) {
 
 export function connectBotSocket(
   serverUrl,
-  { timeoutMs = 5000, onStateChange = null, onDisconnect = null, tableId = null } = {},
+  { timeoutMs = 5000, onStateChange = null, onDisconnect = null, tableId = null, auth = null } = {},
 ) {
   return new Promise((resolveConn, rejectConn) => {
     const waiters = new Set()
@@ -92,6 +92,7 @@ export function connectBotSocket(
       reconnection: false,
       timeout: timeoutMs,
       ...(typeof tableId === 'string' && tableId.length > 0 ? { query: { tableId } } : {}),
+      ...(auth && typeof auth === 'object' ? { auth } : {}),
     })
 
     const timer = setTimeout(() => {

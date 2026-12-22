@@ -80,6 +80,15 @@
 }
 
 .combat-choice-dialog select { min-height: 36px; padding: 0 10px; }
+.combat-choice-dialog .single-card-import {
+  grid-template-columns: minmax(0, 1fr);
+  align-items: stretch;
+  margin: 0;
+}
+.combat-choice-dialog .single-card-import .card-name-input {
+  width: 100%;
+  min-width: 0;
+}
 .card-name-input { width: clamp(200px, 24vw, 360px); height: 36px; padding: 0 10px; font: 11px var(--mono); }
 .decklist-input { display: block; width: 100%; min-height: 280px; max-height: 52vh; resize: vertical; padding: 12px; font: 11px/1.6 var(--mono); }
 

@@ -93,6 +93,7 @@ export function createTableManager({
   judgeConfig = {},
   aiDecksDir,
   aiStepDelayMs,
+  internalAiToken = null,
   getServerUrl,
 }) {
   const indexPath = join(tablesDir, 'index.json')
@@ -280,6 +281,7 @@ export function createTableManager({
       cardCatalog,
       aiDecksDir,
       defaultStepDelayMs: aiStepDelayMs ?? (testMode ? 35 : 450),
+      internalAiToken,
       onSeatMutated: () => {
         ctx.broadcastTable()
       },

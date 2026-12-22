@@ -17,6 +17,7 @@ import { join } from 'node:path'
 const stubCardCatalog = {
   getStatus: () => ({ ready: false, cardCount: 0, importedAt: null }),
   isImporting: () => false,
+  findPlayableCardByName: () => null,
 }
 
 const stubCardImageStore = {
@@ -67,12 +68,17 @@ describe('Pre-v1.0 Security Hardening & SITE_PASSWORD Login Gate (v1.0.0)', () =
     return `http://127.0.0.1:${port}`
   }
 
-  function connectSocket(baseUrl: string, extraHeaders: Record<string, string> = {}): Promise<ClientSocket> {
+  function connectSocket(
+    baseUrl: string,
+    extraHeaders: Record<string, string> = {},
+    auth?: Record<string, unknown>,
+  ): Promise<ClientSocket> {
     return new Promise((resolvePromise, rejectPromise) => {
       const client = createSocketClient(baseUrl, {
         transports: ['polling', 'websocket'],
         reconnection: false,
         extraHeaders,
+        ...(auth ? { auth } : {}),
       })
       sockets.push(client)
       client.once('connect', () => resolvePromise(client))
@@ -111,8 +117,11 @@ describe('Pre-v1.0 Security Hardening & SITE_PASSWORD Login Gate (v1.0.0)', () =
     const unauthTables = await fetch(`${baseUrl}/api/tables`)
     expect(unauthTables.status).toBe(401)
 
-    // 3. Unauthenticated Socket.IO connection is rejected with authentication-required
+    // 3. Unauthenticated Socket.IO connection (and forged internal AI token) is rejected with authentication-required
     await expect(connectSocket(baseUrl)).rejects.toThrow('authentication-required')
+    await expect(
+      connectSocket(baseUrl, {}, { internalAiToken: '0'.repeat(64) }),
+    ).rejects.toThrow('authentication-required')
 
     // 4. Wrong password attempts fail with 401 and lock out after 5 failed attempts (429)
     for (let i = 0; i < 5; i += 1) {
@@ -332,5 +341,23 @@ describe('Pre-v1.0 Security Hardening & SITE_PASSWORD Login Gate (v1.0.0)', () =
 
     const hugeResp = new Response(new Uint8Array(2048))
     await expect(readBoundedResponseBuffer(hugeResp, 1024)).rejects.toThrow(/exceeds maximum allowed size/)
+  })
+
+  it('allows internal loopback AI opponent connections when SITE_PASSWORD is enabled', async () => {
+    const baseUrl = await bootServer({ sitePassword: 'friends-secret-pw' })
+    const loginRes = await fetch(`${baseUrl}/api/auth/login`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password: 'friends-secret-pw' }),
+    })
+    expect(loginRes.status).toBe(200)
+    const cookiePair = (loginRes.headers.get('set-cookie') ?? '').split(';')[0]
+
+    const human = await connectSocket(baseUrl, { Cookie: cookiePair })
+    expect((await emitAck(human, 'claim-seat', 1)).ok).toBe(true)
+
+    const aiRes = await emitAck(human, 'add-ai-seat', { seatId: 2, deckSource: 'random' })
+    expect(aiRes.ok).toBe(true)
+    expect(aiRes.seatId).toBe(2)
   })
 })

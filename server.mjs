@@ -1,4 +1,5 @@
 import { createServer } from 'node:http'
+import { randomBytes, timingSafeEqual } from 'node:crypto'
 import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -26,6 +27,10 @@ const staticFilesPath = join(serverDir, 'dist')
 
 const PAUSED_ALLOWED_EVENTS = new Set(['zone-view', 'ask-judge', 'resume-seat', 'disconnect'])
 const COMPLETED_ALLOWED_EVENTS = new Set(['zone-view', 'ask-judge', 'disconnect'])
+
+function isLoopbackAddress(addr) {
+  return addr === '127.0.0.1' || addr === '::1' || addr === '::ffff:127.0.0.1'
+}
 
 export async function createTableServer(options = {}) {
   const testMode = options.testMode ?? process.env.TEST_MODE === '1'
@@ -67,6 +72,14 @@ export async function createTableServer(options = {}) {
   } = options
 
   const siteAuth = createSiteAuth({ sitePassword, trustProxy })
+  const internalAiToken = randomBytes(32).toString('hex')
+  const internalAiTokenBuf = Buffer.from(internalAiToken, 'utf8')
+  const isInternalAiSocket = (socket) => {
+    const provided = socket?.handshake?.auth?.internalAiToken
+    if (typeof provided !== 'string' || provided.length !== internalAiToken.length) return false
+    if (!isLoopbackAddress(socket?.request?.socket?.remoteAddress)) return false
+    return timingSafeEqual(Buffer.from(provided, 'utf8'), internalAiTokenBuf)
+  }
 
   const ownsCardCatalog = !providedCardCatalog
   const cardCatalog = providedCardCatalog ?? await createCardCatalog(cardDatabasePath)
@@ -105,6 +118,7 @@ export async function createTableServer(options = {}) {
     judgeConfig,
     aiDecksDir: options.aiDecksDir ?? join(serverDir, 'data', 'ai-decks'),
     aiStepDelayMs: options.aiStepDelayMs,
+    internalAiToken,
     getServerUrl: () => {
       const address = httpServer?.address?.()
       const boundPort = typeof address === 'object' && address ? address.port : port
@@ -147,7 +161,7 @@ export async function createTableServer(options = {}) {
     },
   })
   io.use((socket, next) => {
-    if (!siteAuth.isAuthenticated(socket.request)) {
+    if (!siteAuth.isAuthenticated(socket.request) && !isInternalAiSocket(socket)) {
       next(new Error('authentication-required'))
       return
     }

@@ -32,6 +32,7 @@ export function createAiSeatManager({
   cardCatalog,
   aiDecksDir = resolve('data/ai-decks'),
   defaultStepDelayMs = 450,
+  internalAiToken = null,
   onSeatMutated = null,
 }) {
   const activeBots = new Map()
@@ -159,6 +160,7 @@ export function createAiSeatManager({
       conn = await connectBotSocket(serverUrl, {
         timeoutMs: 5000,
         tableId,
+        auth: internalAiToken ? { internalAiToken } : null,
         onStateChange: (nextState) => {
           if (!bot || !bot.ready || bot.stopped || startEpoch !== lifecycleEpoch) return
           if (bot.halted) {
