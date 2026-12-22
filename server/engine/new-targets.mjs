@@ -103,7 +103,8 @@ function objectsOfKind(seats, turnState, object, target, kind) {
     return (turnState.stack ?? []).filter((item) => item.id !== object.id && typeof item.id === 'string' && item.id.length <= 64)
       .map((item) => ({ id: item.id, label: publicStackObjectName(item) }))
   }
-  if (kind === 'seat') return seats.filter((seat) => seat.resumeToken && !seat.isEliminated).map((seat) => ({ id: seat.id, label: `Seat ${seat.id}` }))
+  if (kind === 'seat') return seats.filter((seat) => seat.resumeToken && !seat.isEliminated)
+    .map((seat) => ({ id: seat.id, label: seat.playerName?.trim() || seat.name?.trim() || `Player ${seat.id}` }))
   const zones = target.zone === 'graveyard' ? ['graveyardCards'] : target.zone === 'exile' ? ['exileCards'] : ['battlefieldCards']
   return seats.filter((seat) => !seat.isEliminated).flatMap((seat) => zones.flatMap((zone) => seat[zone] ?? []))
     .filter((card) => typeof card.id === 'string' && card.id.length <= 64).map((card) => ({ id: card.id, label: publicCardName(card) }))

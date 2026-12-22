@@ -280,7 +280,7 @@ const p64aExileAndReturnUnderOpponent = defineOp({
         type: 'chooseOption',
         chooserSeatId: controller.id,
         prompt: `Choose an opponent to return ${live.card.name} under their control.`,
-        options: opponents.map((s) => ({ value: String(s.id), label: `Seat ${s.id}` })),
+        options: opponents.map((s) => ({ value: String(s.id), label: s.playerName?.trim() || s.name?.trim() || `Player ${s.id}` })),
       },
       state: { cardId: live.card.id },
     }

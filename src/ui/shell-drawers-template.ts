@@ -1,32 +1,5 @@
 import type { Player } from '../models.ts'
 
-const exampleDecklist = `Deck
-4 Llanowar Elves
-3 Mossborn Hydra
-4 Esper Origins
-4 Sazh's Chocobo
-4 Icetill Explorer
-4 Mightform Harmonizer
-3 Shared Roots
-1 Meltstrider's Resolve
-4 Earthbender Ascension
-3 Sapling Nursery
-14 Forest
-4 Fabled Passage
-1 Demolition Field
-4 Escape Tunnel
-3 Ba Sing Se
-
-Sideboard
-2 Torpor Orb
-2 Keen-Eyed Curator
-1 Mossborn Hydra
-3 Surrak, Elusive Hunter
-3 Meltstrider's Resolve
-1 Sapling Nursery
-1 Leatherhead, Swamp Stalker
-2 Warg Tactics`
-
 function renderLifeCounter(player: Player): string {
   return `
   <div class="life-counter" data-life-counter="${player.id}" style="--seat-color: var(--${player.color})">
@@ -228,9 +201,9 @@ export function renderCatalogAndDeckDialogsTemplate(): string {
       </form>
       <form id="deck-import-form">
         <label class="decklist-label" for="decklist-input">DECKLIST</label>
-        <textarea class="decklist-input" id="decklist-input" spellcheck="false" required>${exampleDecklist}</textarea>
+        <textarea class="decklist-input" id="decklist-input" spellcheck="false" placeholder="Paste a decklist (e.g. 1 Sol Ring)..." required></textarea>
         <div class="deck-dialog-actions">
-          <output class="deck-import-status" id="deck-import-status" aria-live="polite">Edit the example or paste a decklist.</output>
+          <output class="deck-import-status" id="deck-import-status" aria-live="polite">Paste a decklist or load from a URL.</output>
           <button class="deck-submit-button" type="submit">Import deck</button>
         </div>
       </form>

@@ -94,7 +94,7 @@ describe('skipping steps, phases and turns', () => {
     const game = table()
     game.cast('Stonehorn Dignitary', 'dignitary')
     // The enters trigger targets the opponent.
-    expect(game.state().pendingKeywordChoice?.decision?.options).toEqual([{ value: '2', label: 'Seat 2' }])
+    expect(game.state().pendingKeywordChoice?.decision?.options).toEqual([{ value: '2', label: 'Player 2' }])
     const answered: any = resolvePendingKeywordChoice(game.seats, game.state(), 1, { value: '2' })
     expect(answered.ok, answered.error).toBe(true)
     expect(game.state().stack).toHaveLength(1)

@@ -7,6 +7,7 @@ export function renderGameplayDialogsTemplate(): string {
       </header>
       <form id="combat-choice-form">
         <label class="deck-action-title" id="combat-choice-label" for="combat-choice-select">Choose a player</label>
+        <div class="combat-attacker-gallery" id="combat-attacker-gallery" role="listbox" aria-label="Attacking creatures" hidden></div>
         <select id="combat-choice-select" required></select>
         <label class="deck-action-title" id="combat-enlist-label" for="combat-enlist-select" hidden>Enlist a creature (optional)</label>
         <select id="combat-enlist-select" hidden></select>

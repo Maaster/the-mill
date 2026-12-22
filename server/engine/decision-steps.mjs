@@ -85,7 +85,7 @@ function attackRedirectOptions(ctx, objects, playersOnly = false) {
     }))
   if (players.length === 0 && permanents.length === 0) return []
   return [
-    ...players.map((seat) => ({ value: `seat:${seat.id}`, label: `Attack Seat ${seat.id}` })),
+    ...players.map((seat) => ({ value: `seat:${seat.id}`, label: `Attack ${seat.playerName?.trim() || seat.name?.trim() || `Player ${seat.id}`}` })),
     ...permanents.slice(0, 280).map((card) => ({ value: card.id,
       label: `Attack ${typeof card.name === 'string' ? card.name.slice(0, 200) : 'a permanent'}` })),
     { value: 'decline', label: 'Decline' }]

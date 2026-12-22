@@ -1200,7 +1200,7 @@ describe("b25e-second-targets", () => {
       const hand = game.seats[0].handCards.length
       game.enter('Prophetic Titan', 'titan')
       // Both modes are the only choice: the target of the first is asked at once.
-      expect(options(game)).toEqual(['Seat 1', 'Seat 2', 'Prophetic Titan (Seat 1)'])
+      expect(options(game)).toEqual(['Player 1', 'Player 2', 'Prophetic Titan (Player 1)'])
       answer(game, '2')
       game.drain()
       expect(game.seats[1].lifeTotal).toBe(16)

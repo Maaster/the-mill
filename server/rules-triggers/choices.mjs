@@ -125,11 +125,11 @@ function askTriggerTarget(seats, turnState, events, stackObject, multiple, reque
       { do: 'chooseOption', chooser, bind: 'triggerTarget', alwaysAsk: true,
         prompt: `Choose a target ${kind} for ${name}${request.optionalSelection ? ', or decline' : ''}.`,
         from: { values: [
-          ...(request.candidateSeatIds ?? []).map((seatId) => ({ value: String(seatId), label: `Seat ${seatId}` })),
+          ...(request.candidateSeatIds ?? []).map((seatId) => ({ value: String(seatId), label: triggerSeatLabel(seats, seatId) })),
           ...cards.map((card) => ({ value: String(card.id).slice(0, 64),
-            label: `${String(card.name ?? 'Card').slice(0, 150)} (Seat ${card.seatId})` })),
+            label: `${String(card.name ?? 'Card').slice(0, 150)} (${triggerSeatLabel(seats, card.seatId)})` })),
           ...(request.candidateStackObjects ?? []).map((item) => ({ value: String(item.id).slice(0, 64),
-            label: `${faceDown.has(item.id) ? 'Face-down spell' : item.name} (on the stack, Seat ${item.seatId})` })),
+            label: `${faceDown.has(item.id) ? 'Face-down spell' : item.name} (on the stack, ${triggerSeatLabel(seats, item.seatId)})` })),
           ...(request.optionalSelection ? [{ value: 'decline', label: 'Decline' }] : []),
         ].slice(0, 300) } },
       { op: 'mark', mark: 'triggerTargetChosen', data: { ...data, binding: 'triggerTarget' } },
@@ -138,6 +138,11 @@ function askTriggerTarget(seats, turnState, events, stackObject, multiple, reque
     stackObjectId: stackObject.id, label: name, program }, events)
   if (started.status === 'waiting') return true
   return startNextTriggeredTargetChoice(seats, turnState, events)
+}
+
+function triggerSeatLabel(seats, seatId) {
+  const seat = seats.find((item) => item.id === seatId)
+  return seat?.playerName?.trim() || seat?.name?.trim() || `Player ${seatId}`
 }
 
 // Every way to divide `amount` among `count` targets, at least 1 each, in order.
@@ -294,7 +299,7 @@ export function startNextTriggeredTargetChoice(seats, turnState, events = []) {
         { op: 'mark', mark: 'triggerTargetGroupChosen', data: {}, cardsFrom: 'triggerGroup' }]
         : [{ do: 'chooseOption', chooser: 'you', bind: 'triggerGroup', alwaysAsk: true,
           prompt: `Choose a target for ${name}${next.optional ? ', or decline' : ''}.`,
-          from: { values: [...listed.map((candidate) => ({ value: candidate.id, label: `${candidate.name} (Seat ${candidate.seatId})` })),
+          from: { values: [...listed.map((candidate) => ({ value: candidate.id, label: `${candidate.name} (${triggerSeatLabel(seats, candidate.seatId)})` })),
             ...(next.optional ? [{ value: 'decline', label: 'Decline' }] : [])].slice(0, 300) } },
         { op: 'mark', mark: 'triggerTargetGroupChosen', data: { binding: 'triggerGroup' } }]
       const started = startProcedure(seats, turnState, { kind: 'triggerTarget', controllerSeatId: stackObject.controllerSeatId,

@@ -194,6 +194,7 @@ export function initializeTable(
       ownedSeat: store.ownedSeat,
       getSeatDisplayName,
       showTableNotice,
+      cardPreview,
     })
 
     const specialActionsController = createSpecialActionsController({

@@ -1365,7 +1365,7 @@ describe("c33a-authored-auras", () => {
       const choice = game.state.pendingKeywordChoice
       expect(choice).toBeTruthy()
       const options = choice.decision.options
-      const player = options.find((option: any) => /Seat 2|player/i.test(option.label)) ?? options[0]
+      const player = options.find((option: any) => option.value === '2' || /(?:Seat|Player) 2/i.test(option.label)) ?? options[0]
       game.answer(1, { value: player.value })
       drain(game)
       expect(game.seats[1].lifeTotal).toBe(17)

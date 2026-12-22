@@ -74,7 +74,7 @@ const p64eWyllsReversal = defineOp({
       if (!spec) {
         // Fallback for legacy single-target damage/spell instructions without explicit targets array
         for (const s of ctx.seats) {
-          if (!s.isEliminated) opts.push({ value: `seat:${s.id}`, label: `Target Seat ${s.id}` })
+          if (!s.isEliminated) opts.push({ value: `seat:${s.id}`, label: `Target ${s.playerName?.trim() || s.name?.trim() || `Player ${s.id}`}` })
         }
         return opts
       }
@@ -82,7 +82,7 @@ const p64eWyllsReversal = defineOp({
         for (const s of ctx.seats) {
           if (s.isEliminated) continue
           if (isLegalTarget(ctx.seats, ctx.turnState, { ...spec, seatId: s.id, cardId: undefined }, obj.controllerSeatId, obj.cardSnapshot)) {
-            opts.push({ value: `seat:${s.id}`, label: `Target Seat ${s.id}` })
+            opts.push({ value: `seat:${s.id}`, label: `Target ${s.playerName?.trim() || s.name?.trim() || `Player ${s.id}`}` })
           }
         }
       }

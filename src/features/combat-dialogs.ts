@@ -1,8 +1,11 @@
 // Combat declaration (#combat-choice-dialog) and multi-blocker damage ordering (#combat-order-dialog).
 // Extracted from table-controller.ts.
 
+import { buildCardInspectData } from '../domain/card-inspect-model.ts'
+import { sanitizeCardImageUrl } from '../domain/card-lookup.ts'
 import type { BattlefieldCard, SeatSnapshot, ServerResponse, TurnState } from '../models.ts'
 import type { TableSocket } from '../services/socket.ts'
+import type { createCardPreview } from '../ui/card-preview.ts'
 
 type CombatDialogsDeps = {
   doc: Document
@@ -12,6 +15,7 @@ type CombatDialogsDeps = {
   ownedSeat: () => SeatSnapshot | undefined
   getSeatDisplayName: (seat: Pick<SeatSnapshot, 'id' | 'playerName'>) => string
   showTableNotice: (message: string, state?: 'error' | 'success') => void
+  cardPreview?: ReturnType<typeof createCardPreview>
 }
 
 export function createCombatDialogsController(deps: CombatDialogsDeps) {
@@ -23,6 +27,7 @@ export function createCombatDialogsController(deps: CombatDialogsDeps) {
     ownedSeat,
     getSeatDisplayName,
     showTableNotice,
+    cardPreview,
   } = deps
 
   const orderCombatBlockersButton = doc.querySelector<HTMLButtonElement>('#order-combat-blockers')!
@@ -37,6 +42,7 @@ export function createCombatDialogsController(deps: CombatDialogsDeps) {
   const combatChoiceDialog = doc.querySelector<HTMLDialogElement>('#combat-choice-dialog')!
   const combatChoiceTitle = doc.querySelector<HTMLHeadingElement>('#combat-choice-title')!
   const combatChoiceLabel = doc.querySelector<HTMLLabelElement>('#combat-choice-label')!
+  const combatAttackerGallery = doc.querySelector<HTMLDivElement>('#combat-attacker-gallery')
   const combatChoiceSelect = doc.querySelector<HTMLSelectElement>('#combat-choice-select')!
   const combatBandLabel = doc.querySelector<HTMLLabelElement>('#combat-band-label')!
   const combatBandSelect = doc.querySelector<HTMLSelectElement>('#combat-band-select')!
@@ -201,6 +207,17 @@ export function createCombatDialogsController(deps: CombatDialogsDeps) {
     const attackingCard = seat.battlefieldCards.find((card) => card.id === cardId)
     const canEnlist = kind === 'attacker'
       && attackingCard?.keywords?.some((keyword) => keyword.toLocaleLowerCase('en') === 'enlist') === true
+    const blockerAttackers = kind === 'blocker'
+      ? (turnState.attackers ?? [])
+        .filter((attack) => attack.defenderSeatId === seat.id)
+        .flatMap((attack) => {
+          for (const target of tableSeats) {
+            const attacker = target.battlefieldCards.find((card) => card.id === attack.cardId)
+            if (attacker) return [{ attack, attacker, ownerSeat: target }]
+          }
+          return []
+        })
+      : []
     const options = kind === 'attacker'
       ? tableSeats
         .filter((target) => target.occupied && !target.isEliminated && target.id !== seat.id)
@@ -221,13 +238,7 @@ export function createCombatDialogsController(deps: CombatDialogsDeps) {
               label: `${getSeatDisplayName(target)} — ${card.name} (Battle)`,
             }))),
         ])
-      : (turnState.attackers ?? [])
-        .filter((attack) => attack.defenderSeatId === seat.id)
-        .flatMap((attack) => {
-          const attacker = tableSeats.flatMap((target) => target.battlefieldCards)
-            .find((card) => card.id === attack.cardId)
-          return attacker ? [{ value: attack.cardId, label: attacker.name }] : []
-        })
+      : blockerAttackers.map(({ attack, attacker }) => ({ value: attack.cardId, label: attacker.name }))
     if (options.length === 0) {
       showTableNotice(kind === 'attacker' ? 'No opposing player is available to attack.' : 'There are no unblocked attackers to block.')
       return
@@ -237,13 +248,79 @@ export function createCombatDialogsController(deps: CombatDialogsDeps) {
     combatChoiceTitle.textContent = kind === 'attacker'
       ? 'Choose a defending player, planeswalker, or Battle'
       : 'Choose an attacker to block'
-    combatChoiceLabel.textContent = combatChoiceTitle.textContent
+    combatChoiceLabel.textContent = kind === 'blocker'
+      ? 'Select an attacking creature to block (hold Ctrl to zoom)'
+      : combatChoiceTitle.textContent
     combatChoiceSelect.replaceChildren(...options.map((option) => {
       const element = doc.createElement('option')
       element.value = option.value
       element.textContent = option.label
       return element
     }))
+    const showGallery = kind === 'blocker' && Boolean(combatAttackerGallery)
+    combatChoiceDialog.classList.toggle('is-blocker-gallery', showGallery)
+    combatChoiceSelect.hidden = showGallery
+    if (combatAttackerGallery) {
+      cardPreview?.clearWithin(combatAttackerGallery)
+      combatAttackerGallery.replaceChildren()
+      combatAttackerGallery.hidden = !showGallery
+      if (showGallery) {
+        const updateSelectedCard = (selectedId: string) => {
+          combatChoiceSelect.value = selectedId
+          combatAttackerGallery.querySelectorAll<HTMLButtonElement>('.combat-attacker-card').forEach((tile) => {
+            const isSelected = tile.dataset.attackerCardId === selectedId
+            tile.classList.toggle('is-selected', isSelected)
+            tile.setAttribute('aria-selected', String(isSelected))
+          })
+        }
+        const tiles = blockerAttackers.map(({ attack, attacker, ownerSeat }, index) => {
+          const tile = doc.createElement('button')
+          tile.type = 'button'
+          tile.className = `combat-attacker-card${index === 0 ? ' is-selected' : ''}`
+          tile.dataset.attackerCardId = attack.cardId
+          tile.setAttribute('role', 'option')
+          tile.setAttribute('aria-selected', String(index === 0))
+          const imgUrl = attacker.isTransformed && attacker.backImageUrl ? attacker.backImageUrl : attacker.imageUrl
+          const img = doc.createElement('img')
+          img.src = sanitizeCardImageUrl(imgUrl)
+          img.alt = attacker.name
+          img.draggable = false
+          const caption = doc.createElement('span')
+          caption.className = 'combat-attacker-caption'
+          const nameEl = doc.createElement('span')
+          nameEl.className = 'combat-attacker-name'
+          nameEl.textContent = attacker.name
+          const statsText = (attacker.power !== undefined || attacker.toughness !== undefined)
+            ? `${attacker.power ?? '?'}/${attacker.toughness ?? '?'}`
+            : ''
+          const metaEl = doc.createElement('span')
+          metaEl.className = 'combat-attacker-meta'
+          const kwText = (attacker.keywords ?? []).slice(0, 3).join(', ')
+          metaEl.textContent = [statsText, kwText].filter(Boolean).join(' · ') || getSeatDisplayName(ownerSeat)
+          caption.append(nameEl, metaEl)
+          tile.append(img, caption)
+          tile.addEventListener('click', () => updateSelectedCard(attack.cardId))
+          tile.addEventListener('dblclick', () => {
+            updateSelectedCard(attack.cardId)
+            combatChoiceForm.requestSubmit()
+          })
+          cardPreview?.attach(
+            tile,
+            imgUrl,
+            attacker.name,
+            () => buildCardInspectData(
+              attacker,
+              getSeats(),
+              getTurnState(),
+              getSeatDisplayName,
+              `Attacking · ${getSeatDisplayName(ownerSeat)}`,
+            ),
+          )
+          return tile
+        })
+        combatAttackerGallery.replaceChildren(...tiles)
+      }
+    }
     combatEnlistLabel.hidden = !canEnlist
     combatEnlistSelect.hidden = !canEnlist
     const canExert = kind === 'attacker'
@@ -273,7 +350,11 @@ export function createCombatDialogsController(deps: CombatDialogsDeps) {
     combatChoiceStatus.textContent = ''
     combatChoiceStatus.dataset.state = ''
     if (!combatChoiceDialog.open) combatChoiceDialog.showModal()
-    combatChoiceSelect.focus()
+    if (showGallery && combatAttackerGallery) {
+      combatAttackerGallery.querySelector<HTMLButtonElement>('.combat-attacker-card')?.focus()
+    } else {
+      combatChoiceSelect.focus()
+    }
   }
 
   combatChoiceSelect.addEventListener('change', updateCombatBandOptions)
@@ -313,7 +394,11 @@ export function createCombatDialogsController(deps: CombatDialogsDeps) {
 
   combatChoiceCloseButton.addEventListener('click', () => combatChoiceDialog.close())
   combatChoiceCancelButton.addEventListener('click', () => combatChoiceDialog.close())
-  combatChoiceDialog.addEventListener('close', () => { pendingCombatChoice = null })
+  combatChoiceDialog.addEventListener('close', () => {
+    pendingCombatChoice = null
+    if (combatAttackerGallery) cardPreview?.clearWithin(combatAttackerGallery)
+    combatChoiceDialog.classList.remove('is-blocker-gallery')
+  })
   combatChoiceForm.addEventListener('submit', (event) => {
     event.preventDefault()
     if (!pendingCombatChoice || !socket.connected) return

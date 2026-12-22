@@ -22,10 +22,10 @@ export function spliceTargetCandidates(seats, turnState, target, controllerSeatI
   const zone = requirements.zone === 'graveyard' ? 'graveyardCards' : 'battlefieldCards'
   return [
     ...(seatId !== undefined ? seats.filter((seat) => seat.resumeToken && !seat.isEliminated && legal({ seatId: seat.id }))
-      .map((seat) => ({ value: `seat:${seat.id}`, label: `Seat ${seat.id}` })) : []),
+      .map((seat) => ({ value: `seat:${seat.id}`, label: seat.playerName?.trim() || seat.name?.trim() || `Player ${seat.id}` })) : []),
     ...(cardId !== undefined ? seats.filter((seat) => !seat.isEliminated).flatMap((seat) => (seat[zone] ?? [])
       .filter((candidate) => legal({ cardId: candidate.id }))
-      .map((candidate) => ({ value: candidate.id, label: `${String(candidate.name).slice(0, 150)} (Seat ${seat.id})` }))) : []),
+      .map((candidate) => ({ value: candidate.id, label: `${String(candidate.name).slice(0, 150)} (${seat.playerName?.trim() || seat.name?.trim() || `Player ${seat.id}`})` }))) : []),
   ].slice(0, 300)
 }
 

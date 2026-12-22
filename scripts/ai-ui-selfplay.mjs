@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // CLI wrapper for running Playwright AI browser UI self-play (#358).
 // Usage:
 //   node scripts/ai-ui-selfplay.mjs --games 2 --decks data/ai-decks --max-turns 8 --headed

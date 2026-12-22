@@ -157,6 +157,7 @@ export type EffectDecision =
     nameKind: 'creatureType' | 'cardName' | 'landName'
     excludeLandNames: boolean
     suggestions: string[]
+    excludeCreatureTypes?: string[]
   }
   | {
     type: 'castOffer'

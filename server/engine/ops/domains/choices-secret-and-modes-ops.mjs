@@ -172,7 +172,7 @@ const p64eHawkeyeResolveModes = defineOp({
               type: 'chooseOption',
               chooserSeatId: controller.id,
               prompt: 'Trick Arrows (Explosive): choose target player to deal 2 damage.',
-              options: players.map((s) => ({ value: `seat:${s.id}`, label: `Seat ${s.id}` })),
+              options: players.map((s) => ({ value: `seat:${s.id}`, label: s.playerName?.trim() || s.name?.trim() || `Player ${s.id}` })),
             },
             state,
           }

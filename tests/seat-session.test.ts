@@ -229,9 +229,9 @@ describe('turn order', () => {
     ]
 
     expect(advanceTurn(seats, { turnNumber: 3, activeSeatId: 2 }))
-      .toEqual({ turnNumber: 4, activeSeatId: 4, mulliganWindowOpen: false })
+      .toEqual({ turnNumber: 4, activeSeatId: 4, gameStarted: false, mulliganWindowOpen: false })
     expect(advanceTurn(seats, { turnNumber: 4, activeSeatId: 4 }))
-      .toEqual({ turnNumber: 5, activeSeatId: 1, mulliganWindowOpen: false })
+      .toEqual({ turnNumber: 5, activeSeatId: 1, gameStarted: false, mulliganWindowOpen: false })
   })
 
   it('skips a departing player and returns to waiting when the last leaves', () => {
@@ -241,7 +241,7 @@ describe('turn order', () => {
     ]
 
     expect(advanceTurn(seats, { turnNumber: 4, activeSeatId: 1 }, 1))
-      .toEqual({ turnNumber: 5, activeSeatId: 2, mulliganWindowOpen: false })
+      .toEqual({ turnNumber: 5, activeSeatId: 2, gameStarted: false, mulliganWindowOpen: false })
     expect(advanceTurn([{ id: 2, resumeToken: null }], { turnNumber: 5, activeSeatId: 2 }, 2))
       .toEqual({ turnNumber: 0, activeSeatId: null, mulliganWindowOpen: false })
   })

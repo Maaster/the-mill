@@ -97,7 +97,7 @@ describe('life-loss triggers', () => {
     const game = table('Defiant Bloodlord')
     game.life(1, 4)
     expect(triggerTargetView(game.state)?.candidateSeatIds).toEqual([2])
-    const option = game.state.pendingKeywordChoice.decision.options.find((entry: any) => entry.seatId === 2 || /Seat 2/.test(entry.label ?? ''))
+    const option = game.state.pendingKeywordChoice.decision.options.find((entry: any) => entry.seatId === 2 || entry.value === '2' || /(?:Seat|Player) 2/.test(entry.label ?? ''))
     const response: any = resolvePendingKeywordChoice(game.seats, game.state, 1, { value: option.value })
     expect(response.ok, response.error).toBe(true)
     game.resolveAll()

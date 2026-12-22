@@ -569,6 +569,7 @@ export function advanceTurnWithCombat(seats, turnState, departingSeatId = null, 
   const nextState = combatState({
     turnNumber: turnState.turnNumber + 1 + skippedTurns,
     activeSeatId: nextSeat.id,
+    gameStarted: turnState.gameStarted === true,
     turnsTakenBySeatId: nextTurnsTakenBySeatId,
     // R1H: "if you (an opponent) lost life last turn": the turn that ends.
     lifeLostLastTurnBySeatId: { ...(turnState.lifeLostBySeatThisTurn ?? {}) },

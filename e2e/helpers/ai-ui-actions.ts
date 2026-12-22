@@ -301,7 +301,12 @@ export async function executeActionViaUi(
       const dialog = page.locator('#combat-choice-dialog[open]')
       await dialog.waitFor({ state: 'visible', timeout: 2000 })
       if (action.payload?.attackerId) {
-        await dialog.locator('#combat-choice-select').selectOption(String(action.payload.attackerId)).catch(() => {})
+        const galleryCard = dialog.locator(`.combat-attacker-card[data-attacker-card-id="${action.payload.attackerId}"]`)
+        if (await galleryCard.isVisible().catch(() => false)) {
+          await galleryCard.click()
+        } else {
+          await dialog.locator('#combat-choice-select').selectOption(String(action.payload.attackerId)).catch(() => {})
+        }
       }
       await dialog.locator('#combat-choice-submit').click()
       return { ok: true }

@@ -582,6 +582,14 @@ export function createHttpRequestHandler(ctx, testRouteHandler = null) {
       return respondJson(response, 200, { ready: status.ready, card: withLocalImages(card ?? null) })
     }
 
+    if (requestPath === '/api/cards/creature-types' && request.method === 'GET') {
+      const status = safeCatalogStatus()
+      const creatureTypes = status.ready && typeof cardCatalog.getCreatureTypes === 'function'
+        ? safeCatalogCall(() => cardCatalog.getCreatureTypes(), [])
+        : []
+      return respondJson(response, 200, { ready: status.ready, creatureTypes })
+    }
+
     if (requestPath === '/api/cards/search' && request.method === 'GET') {
       const query = requestUrl.searchParams.get('query')?.trim() ?? ''
       const exact = requestUrl.searchParams.get('exact') === '1' || requestUrl.searchParams.get('exact') === 'true'

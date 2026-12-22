@@ -249,16 +249,164 @@ function distributeControls(decision: Extract<EffectDecision, { type: 'distribut
   return [...rows, confirm]
 }
 
+let cachedCreatureTypes: string[] | null = null
+let creatureTypesPromise: Promise<string[]> | null = null
+
+function loadCreatureTypes(): Promise<string[]> {
+  if (cachedCreatureTypes) return Promise.resolve(cachedCreatureTypes)
+  if (!creatureTypesPromise) {
+    creatureTypesPromise = (async () => {
+      if (typeof fetch !== 'function') return []
+      try {
+        const response = await fetch('/api/cards/creature-types')
+        if (!response.ok) return []
+        const data = await response.json() as { creatureTypes?: unknown }
+        if (Array.isArray(data?.creatureTypes)) {
+          const list = data.creatureTypes.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+          if (list.length > 0) cachedCreatureTypes = list
+          return list
+        }
+        return []
+      } catch {
+        return []
+      } finally {
+        if (!cachedCreatureTypes) creatureTypesPromise = null
+      }
+    })()
+  }
+  return creatureTypesPromise
+}
+
+function creatureTypeControls(
+  decision: Extract<EffectDecision, { type: 'chooseName' }>,
+  disabled: boolean,
+  onChoose: Choose,
+): HTMLElement[] {
+  const excluded = new Set((decision.excludeCreatureTypes ?? []).map((type) => type.toLocaleLowerCase('en')))
+  const suggested = decision.suggestions.filter((type) => !excluded.has(type.toLocaleLowerCase('en')))
+  const wrapper = document.createElement('div')
+  wrapper.className = 'creature-type-picker'
+
+  const input = document.createElement('input')
+  input.type = 'search'
+  input.className = 'creature-type-picker-input'
+  input.maxLength = 60
+  input.disabled = disabled
+  input.autocomplete = 'off'
+  input.setAttribute('aria-label', 'Creature type')
+  input.placeholder = 'Search or pick a creature type...'
+
+  const status = document.createElement('div')
+  status.className = 'creature-type-picker-status'
+  status.setAttribute('aria-live', 'polite')
+
+  const list = document.createElement('div')
+  list.className = 'creature-type-picker-list'
+  list.setAttribute('role', 'listbox')
+  list.setAttribute('aria-label', 'Available creature types')
+
+  let allTypes: string[] = [...new Set(suggested)]
+  let catalogLoaded = false
+
+  const findExactMatch = (raw: string): string | undefined => {
+    const query = raw.trim().replace(/\s+/g, ' ').toLocaleLowerCase('en')
+    if (!query || excluded.has(query)) return undefined
+    return allTypes.find((type) => type.toLocaleLowerCase('en') === query)
+  }
+
+  const confirm = button('Choose this creature type', true, () => {
+    const raw = input.value.trim().replace(/\s+/g, ' ')
+    const exact = findExactMatch(raw)
+    if (exact) {
+      onChoose({ value: exact })
+    } else if (!catalogLoaded && raw && !excluded.has(raw.toLocaleLowerCase('en'))) {
+      onChoose({ value: raw })
+    }
+  }, 'load-card-button')
+
+  const renderList = () => {
+    const query = input.value.trim().toLocaleLowerCase('en')
+    const matches = query
+      ? allTypes.filter((type) => type.toLocaleLowerCase('en').includes(query))
+      : allTypes
+    const exact = findExactMatch(input.value)
+    confirm.disabled = disabled || !(exact || (!catalogLoaded && input.value.trim().length > 0 && !excluded.has(query)))
+    const sorted = query
+      ? [
+        ...matches.filter((type) => type.toLocaleLowerCase('en').startsWith(query)),
+        ...matches.filter((type) => !type.toLocaleLowerCase('en').startsWith(query)),
+      ]
+      : matches
+
+    list.replaceChildren(...sorted.map((type) => {
+      const option = button(type, disabled, () => onChoose({ value: type }))
+      option.setAttribute('role', 'option')
+      return option
+    }))
+    if (sorted.length === 0) {
+      status.textContent = catalogLoaded ? 'No matching creature type.' : 'Loading creature types...'
+    } else {
+      status.textContent = query
+        ? `${sorted.length} matching creature type${sorted.length === 1 ? '' : 's'}`
+        : `${sorted.length} creature types available`
+    }
+  }
+
+  input.addEventListener('input', renderList)
+  input.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return
+    event.preventDefault()
+    const exact = findExactMatch(input.value)
+    if (exact) {
+      onChoose({ value: exact })
+      return
+    }
+    const query = input.value.trim().toLocaleLowerCase('en')
+    const matches = query ? allTypes.filter((type) => type.toLocaleLowerCase('en').includes(query)) : []
+    if (matches.length === 1) {
+      onChoose({ value: matches[0] })
+    } else if (!catalogLoaded && query && !excluded.has(query)) {
+      onChoose({ value: input.value.trim().replace(/\s+/g, ' ') })
+    }
+  })
+
+  wrapper.append(input, status, list, confirm)
+  renderList()
+
+  void loadCreatureTypes().then((fetched) => {
+    if (!wrapper.isConnected && fetched.length === 0) return
+    const merged = new Map<string, string>()
+    for (const type of suggested) {
+      const key = type.toLocaleLowerCase('en')
+      if (!excluded.has(key)) merged.set(key, type)
+    }
+    for (const type of fetched) {
+      const key = type.toLocaleLowerCase('en')
+      if (!excluded.has(key) && !merged.has(key)) merged.set(key, type)
+    }
+    if (merged.size > 0) {
+      allTypes = [...merged.values()]
+      catalogLoaded = fetched.length > 0
+      renderList()
+    }
+  })
+
+  return [wrapper]
+}
+
 // Suggested names as buttons, plus a text field for any other name.
 function nameControls(decision: Extract<EffectDecision, { type: 'chooseName' }>, disabled: boolean, onChoose: Choose) {
-  const label = decision.nameKind === 'creatureType' ? 'Creature type' : decision.nameKind === 'landName' ? 'Land card name' : 'Card name'
+  if (decision.nameKind === 'creatureType') {
+    return creatureTypeControls(decision, disabled, onChoose)
+  }
+  const label = decision.nameKind === 'landName' ? 'Land card name' : 'Card name'
   const input = document.createElement('input')
   input.type = 'text'
   input.maxLength = 120
   input.disabled = disabled
   input.setAttribute('aria-label', label)
   input.placeholder = label
-  const confirm = button(`Choose this ${decision.nameKind === 'creatureType' ? 'creature type' : 'name'}`, disabled,
+  const confirm = button('Choose this name', disabled,
     () => { if (input.value.trim()) onChoose({ value: input.value.trim() }) }, 'load-card-button')
   return [
     ...decision.suggestions.map((name) => button(name, disabled, () => onChoose({ value: name }))),

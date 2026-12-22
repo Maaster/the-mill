@@ -149,6 +149,7 @@ export function advanceTurn(seats, turnState, departingSeatId = null) {
   return {
     turnNumber: nextTurnNumber,
     activeSeatId: nextSeat.id,
+    gameStarted: turnState.gameStarted === true,
     mulliganWindowOpen: false,
     ...playerControl,
   }

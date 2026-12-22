@@ -190,15 +190,16 @@ export function createSeatZonesRenderer(deps: SeatZonesRendererDeps) {
         })
       }
 
+      const commandImageUrl = zone.card.isTransformed && zone.card.backImageUrl ? zone.card.backImageUrl : zone.card.imageUrl
       const image = document.createElement('img')
-      image.src = sanitizeCardImageUrl(zone.card.isTransformed && zone.card.backImageUrl ? zone.card.backImageUrl : zone.card.imageUrl)
+      image.src = sanitizeCardImageUrl(commandImageUrl)
       image.alt = zone.card.name
       image.draggable = false
       cardButton.append(image)
       const commandCard = zone.card
       cardPreview.attach(
         cardButton,
-        image.src,
+        commandImageUrl,
         commandCard.name,
         () => buildCardInspectData(commandCard, store.getSeats(), store.getTurnState(), getSeatDisplayName, `${zone.label} Zone · ${getSeatDisplayName(seat)}`),
       )

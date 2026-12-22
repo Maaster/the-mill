@@ -1087,7 +1087,7 @@ export function resolveEntryTriggers(
       // A target player choice (an entry trigger that targets an opponent)
       // takes the first offered player.
       const options = state.pendingKeywordChoice.decision?.options ?? []
-      const targetsPlayer = options.length > 0 && options.every((option: any) => /^Seat \d+$/.test(option.label))
+      const targetsPlayer = options.length > 0 && options.every((option: any) => /^(?:Seat|Player) \d+$/.test(option.label))
       const choice = resolvePendingKeywordChoice(
         seats,
         state,

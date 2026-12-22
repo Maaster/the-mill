@@ -100,7 +100,7 @@ export function createDeckImporterController({ ownedSeat, onOpenDialog }: DeckIm
 
   document.querySelector<HTMLButtonElement>('#open-deck-import')!.addEventListener('click', () => {
     deckImportStatus.dataset.state = 'idle'
-    deckImportStatus.textContent = 'Edit the example or paste a decklist.'
+    deckImportStatus.textContent = 'Paste a decklist or load from a URL.'
     if (!deckDialog.open) deckDialog.showModal()
     onOpenDialog?.()
   })
