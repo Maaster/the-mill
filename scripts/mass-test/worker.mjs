@@ -42,9 +42,10 @@ async function runShard() {
     aiGames = 70,
     aiMaxTurns = 14,
     aiMaxActions = 450,
-    persistenceCases = 150,
+    persistenceCases = 1200,
     priorTierCVisited = [],
     priorTierDVisited = [],
+    priorTierEVisited = [],
   } = workerData
 
   const t0 = performance.now()
@@ -72,6 +73,7 @@ async function runShard() {
       ...buildTierETasks(catalog, {
         persistenceCases,
         seedOffset,
+        priorTierEVisited,
         priorTierCVisited,
         setFilterNames,
       }),

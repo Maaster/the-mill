@@ -65,8 +65,7 @@ function isSafeHandLandCard(card) {
   return true
 }
 
-let cachedPools = null
-let cachedPoolKey = null
+const poolBuckets = new Map()
 function getComplexFuzzPools(catalog, priorTierCVisited = null, setFilterNames = null) {
   const visitedSet = priorTierCVisited instanceof Set
     ? priorTierCVisited
@@ -74,8 +73,9 @@ function getComplexFuzzPools(catalog, priorTierCVisited = null, setFilterNames =
       ? new Set(priorTierCVisited)
       : new Set()
   const focusSet = setFilterNames instanceof Set && setFilterNames.size > 0 ? setFilterNames : null
-  const poolKey = `${catalog.fullCards.length}:${visitedSet.size}:${focusSet ? focusSet.size : 0}`
-  if (cachedPools && cachedPoolKey === poolKey) return cachedPools
+  const firstVisited = visitedSet.size > 0 ? visitedSet.values().next().value : ''
+  const poolKey = `${catalog.fullCards.length}:${visitedSet.size}:${firstVisited}:${focusSet ? focusSet.size : 0}`
+  if (poolBuckets.has(poolKey)) return poolBuckets.get(poolKey)
 
   // High-complexity pool: all cards with AST complexity >= 6 (~11,000 multi-system cards)
   const highPool = catalog.complexCards.map((e) => e.card)
@@ -102,7 +102,7 @@ function getComplexFuzzPools(catalog, priorTierCVisited = null, setFilterNames =
   const allBfLands = orderedFull.filter(isSafeMidgameLandSeed)
   const allHandLands = orderedFull.filter(isSafeHandLandCard)
 
-  cachedPools = {
+  const built = {
     highPermanents: highPermanents.length > 0 ? highPermanents : allPermanents,
     highHands: highHands.length > 0 ? highHands : allHands,
     allPermanents,
@@ -110,8 +110,9 @@ function getComplexFuzzPools(catalog, priorTierCVisited = null, setFilterNames =
     allBfLands,
     allHandLands,
   }
-  cachedPoolKey = poolKey
-  return cachedPools
+  if (poolBuckets.size >= 8) poolBuckets.clear()
+  poolBuckets.set(poolKey, built)
+  return built
 }
 
 function buildFuzzerCastChoices(card, targets = {}, rng = null) {
@@ -425,35 +426,57 @@ function tryRandomCast(game, seatId, rng) {
   const targetPool = oppBf.length > 0 && rng.next() < 0.7 ? oppBf : allBf
   const targetSeat = oppSeats.length > 0 ? rng.pick(oppSeats).id : seatId
 
+  const isSplitLike = String(card.name ?? '').includes(' // ') && Array.isArray(card.card_faces) && card.card_faces.length >= 2
+  const hasFuse = (card.keywords ?? []).some((k) => String(k).toLowerCase() === 'fuse')
   const targetAttempts = [
     {},
-    ...(targetPool.length > 0 ? [{ targetCardId: rng.pick(targetPool).id }] : [{ targetSeatId: targetSeat }]),
+    ...(targetPool.length > 0 ? [{ targetCardId: rng.pick(targetPool).id }] : []),
+    { targetSeatId: targetSeat },
+    ...(hasFuse && targetPool.length > 0
+      ? [
+        { targetCardId: rng.pick(targetPool).id, secondTargetCardId: rng.pick(targetPool).id },
+        { targetCardId: rng.pick(targetPool).id, secondTargetSeatId: targetSeat },
+        { targetSeatId: targetSeat, secondTargetCardId: rng.pick(targetPool).id },
+      ]
+      : []),
   ]
 
   game.refresh()
-  const spellDef = getCardSpellDefinition(card)
+  const faceAttempts = isSplitLike
+    ? [
+      ...(hasFuse ? [{ half: 0, extra: { splitFaceIndex: 0, fuse: true } }] : []),
+      ...(rng.next() < 0.5
+        ? [{ half: 0, extra: { splitFaceIndex: 0 } }, { half: 1, extra: { splitFaceIndex: 1 } }]
+        : [{ half: 1, extra: { splitFaceIndex: 1 } }, { half: 0, extra: { splitFaceIndex: 0 } }]),
+      { half: undefined, extra: {} },
+    ]
+    : [{ half: undefined, extra: {} }]
   const normalized = getCardSpell(card)
   const optCosts = Array.isArray(normalized?.cost?.optional) ? normalized.cost.optional : []
-  for (const targets of targetAttempts) {
-    const baseChoices = buildFuzzerCastChoices(card, targets, rng)
-    const choiceVariants = optCosts.length > 0 && typeof optCosts[0]?.id === 'string' && rng.next() < 0.5
-      ? [{ ...(baseChoices ?? {}), costs: { optional: [optCosts[0].id] } }, baseChoices]
-      : [baseChoices]
-    for (const castChoices of choiceVariants) {
-      game.state.prioritySeatId = seatId
-      const res = castSpell(
-        game.seats,
-        game.state,
-        seatId,
-        card.id,
-        spellDef,
-        targets,
-        getBattlefieldTriggeredAbilities,
-        castChoices,
-      )
-      if (res?.ok) {
-        if (res.events?.length) game.trigger(res.events)
-        return true
+  for (const fa of faceAttempts) {
+    const spellDef = fa.half !== undefined ? getCardSpellDefinition(card, fa.half) : getCardSpellDefinition(card)
+    if (!spellDef) continue
+    for (const targets of targetAttempts) {
+      const baseChoices = { ...(buildFuzzerCastChoices(card, targets, rng) ?? {}), ...fa.extra }
+      const choiceVariants = optCosts.length > 0 && typeof optCosts[0]?.id === 'string' && rng.next() < 0.5
+        ? [{ ...baseChoices, costs: { optional: [optCosts[0].id] } }, baseChoices]
+        : [baseChoices]
+      for (const castChoices of choiceVariants) {
+        game.state.prioritySeatId = seatId
+        const res = castSpell(
+          game.seats,
+          game.state,
+          seatId,
+          card.id,
+          spellDef,
+          targets,
+          getBattlefieldTriggeredAbilities,
+          Object.keys(castChoices).length > 0 ? castChoices : undefined,
+        )
+        if (res?.ok) {
+          if (res.events?.length) game.trigger(res.events)
+          return true
+        }
       }
     }
   }
@@ -525,7 +548,7 @@ function tryRandomGraveyardAction(game, seatId, rng) {
     }
   }
 
-  // 2. Try graveyard spell cast (Flashback, Escape, Disturb, Mayhem, or static graveyard permission)
+  // 2. Try graveyard spell cast (Aftermath second half, Flashback, Escape, Disturb, Mayhem, or static graveyard permission)
   const allBf = game.seats.flatMap((st) => st.battlefieldCards)
   const oppSeats = game.seats.filter((st) => st.id !== seatId && !st.isEliminated)
   const targetAttempts = [
@@ -533,6 +556,30 @@ function tryRandomGraveyardAction(game, seatId, rng) {
     ...(allBf.length > 0 ? [{ targetCardId: rng.pick(allBf).id }] : []),
     ...(oppSeats.length > 0 ? [{ targetSeatId: rng.pick(oppSeats).id }] : []),
   ]
+  const hasAftermath = (card.keywords ?? []).some((k) => String(k).toLowerCase() === 'aftermath')
+    || /aftermath/i.test(card.oracle_text ?? '')
+  if (hasAftermath) {
+    const afterDef = getCardSpellDefinition(card, 1)
+    if (afterDef) {
+      for (const targets of targetAttempts) {
+        game.state.prioritySeatId = seatId
+        const res = castSpell(
+          game.seats,
+          game.state,
+          seatId,
+          card.id,
+          afterDef,
+          targets,
+          getBattlefieldTriggeredAbilities,
+          { splitFaceIndex: 1, sourceZone: 'aftermath' },
+        )
+        if (res?.ok) {
+          if (res.events?.length) game.trigger(res.events)
+          return true
+        }
+      }
+    }
+  }
   const spellDef = getCardSpellDefinition(card)
   if (!spellDef) return false
   for (const targets of targetAttempts) {
@@ -677,17 +724,24 @@ function tryRandomLandPlay(game, seatId, rng) {
   return false
 }
 
-export function generateChaosSpec(catalog, seed, { priorTierCVisited = null, setFilterNames = null } = {}) {
+export function generateChaosSpec(
+  catalog,
+  seed,
+  { priorTierCVisited = null, setFilterNames = null, cursorIndex = null, guidedCoverageMode = false } = {},
+) {
   const rng = createRng(seed)
   const { highPermanents, highHands, allPermanents, allHands, allBfLands, allHandLands } = getComplexFuzzPools(catalog, priorTierCVisited, setFilterNames)
   const numSeats = seed % 2 === 0 ? 4 : 2
   const fillerLand = catalog.cardMap.has('Command Tower') ? 'Command Tower' : 'Island'
 
-  // Deterministic coverage-guided stride cursor sweeps linearly across unvisited / full-catalog cards as seed increases
-  let permCursor = ((seed - 1) * 9) % Math.max(1, allPermanents.length)
-  let handCursor = ((seed - 1) * 9) % Math.max(1, allHands.length)
-  let bfLandCursor = ((seed - 1) * 5) % Math.max(1, allBfLands.length)
-  let handLandCursor = ((seed - 1) * 3) % Math.max(1, allHandLands.length)
+  // Deterministic coverage-guided stride cursor sweeps linearly from index 0 across unvisited / full-catalog cards
+  const baseIdx = Number.isSafeInteger(cursorIndex) && cursorIndex >= 0 ? cursorIndex : seed - 1
+  const permStride = guidedCoverageMode ? 18 : 9
+  const handStride = guidedCoverageMode ? 16 : 9
+  let permCursor = (baseIdx * permStride) % Math.max(1, allPermanents.length)
+  let handCursor = (baseIdx * handStride) % Math.max(1, allHands.length)
+  let bfLandCursor = (baseIdx * 6) % Math.max(1, allBfLands.length)
+  let handLandCursor = (baseIdx * 3) % Math.max(1, allHandLands.length)
   const nextCoveragePerm = () => {
     const c = allPermanents[permCursor % allPermanents.length]
     permCursor += 1
@@ -717,29 +771,48 @@ export function generateChaosSpec(catalog, seed, { priorTierCVisited = null, set
       { name: fillerLand, id: `land-s${sId}-1` },
       { name: nextBfLandName(), id: `land-s${sId}-2` },
       { name: nextBfLandName(), id: `land-s${sId}-3` },
-      // Mix 2 coverage-guided unvisited permanents + 2 high-AST-complexity (>=6) engine permanents per seat
+      // Mix coverage-guided unvisited permanents + high-AST-complexity (>=6) engine permanents per seat
       { name: nextCoveragePerm().name, id: `perm-s${sId}-1` },
       { name: nextCoveragePerm().name, id: `perm-s${sId}-2` },
-      { name: rng.pick(highPermanents).name, id: `perm-s${sId}-3` },
+      { name: guidedCoverageMode ? nextCoveragePerm().name : rng.pick(highPermanents).name, id: `perm-s${sId}-3` },
       { name: rng.pick(highPermanents).name, id: `perm-s${sId}-4` },
     ]
     const hand = [
       { name: nextCoverageHand().name, id: `h-s${sId}-1` },
       { name: nextCoverageHand().name, id: `h-s${sId}-2` },
-      { name: rng.pick(highHands).name, id: `h-s${sId}-3` },
+      { name: guidedCoverageMode ? nextCoverageHand().name : rng.pick(highHands).name, id: `h-s${sId}-3` },
       { name: rng.pick(highHands).name, id: `h-s${sId}-4` },
       { name: nextHandLandName(), id: `hland-s${sId}-1` },
     ]
     const graveyard = [
       { name: nextCoveragePerm().name, id: `gy-s${sId}-1` },
-      { name: rng.pick(highHands).name, id: `gy-s${sId}-2` },
+      { name: guidedCoverageMode ? nextCoverageHand().name : rng.pick(highHands).name, id: `gy-s${sId}-2` },
     ]
+    const extraGuidedZones = guidedCoverageMode
+      ? {
+        exile: [
+          { name: nextCoveragePerm().name, id: `ex-s${sId}-1` },
+          { name: nextCoverageHand().name, id: `ex-s${sId}-2` },
+        ],
+        library: [
+          nextCoveragePerm().name,
+          nextCoverageHand().name,
+          nextBfLandName(),
+          fillerLand,
+          fillerLand,
+          fillerLand,
+          fillerLand,
+          fillerLand,
+        ],
+      }
+      : {}
     seats.push({
       id: sId,
       life: numSeats === 4 ? 40 : 20,
       battlefield: bf,
       hand,
       graveyard,
+      ...extraGuidedZones,
     })
   }
 
