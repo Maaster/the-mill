@@ -415,14 +415,14 @@ export const ZONE_AND_COPY_MARKS = {
   manifestDreaded: (ctx, step) => {
     const seat = ctx.seats.find((item) => !item.isEliminated && (step.data?.seatId !== undefined
       ? item.id === step.data.seatId : (item.mainDeck ?? []).slice(-2).some((card) => card.id === step.card)))
-    if (!seat || !Array.isArray(seat.mainDeck)) return 'The library for the face-down effect is unavailable.'
+    if (!seat || !Array.isArray(seat.mainDeck) || seat.mainDeck.length === 0) return undefined
     const topCards = seat.mainDeck.slice(-2)
     const selectedCard = topCards.find((card) => card.id === step.card)
-    if (!selectedCard || isBattlefieldEntryProhibitedFromZone(ctx.seats, selectedCard, 'library')) {
-      return 'The selected card cannot enter the battlefield from the library.'
-    }
+    if (!selectedCard) return undefined
+    const entryProhibited = isBattlefieldEntryProhibitedFromZone(ctx.seats, selectedCard, 'library')
     const graveyardCardIds = []
     for (const card of topCards) {
+      if (card.id === selectedCard.id && entryProhibited) continue
       seat.mainDeck.splice(seat.mainDeck.indexOf(card), 1)
       if (card.id !== selectedCard.id) {
         const res = putCardIntoGraveyard(seat, card, { from: 'library', seats: ctx.seats, turnState: ctx.turnState })
@@ -431,6 +431,7 @@ export const ZONE_AND_COPY_MARKS = {
     }
     seat.deckCount = seat.mainDeck.length
     seat.graveyardCount = seat.graveyardCards?.length ?? 0
+    if (entryProhibited) return undefined
     const permanent = putFaceDownCardOntoBattlefield(seat, selectedCard, 'manifest', ctx.turnState)
     ctx.events.push({ type: 'permanent-entered', cardId: permanent.id, seatId: seat.id, cardName: 'Face-down creature',
       typeLine: 'Creature' })

@@ -241,6 +241,9 @@ export function sanitizeRulesRuntimeState(state) {
         && typeof sourceCardId === 'string' && sourceCardId.length > 0 && sourceCardId.length <= 64)
       .slice(-100))
     : {}
+  if (Number.isSafeInteger(state.monarchSeatId)) {
+    runtime.monarchSeatId = state.monarchSeatId
+  }
   runtime.initiativeSeatId = Number.isSafeInteger(state.initiativeSeatId)
     ? state.initiativeSeatId
     : null

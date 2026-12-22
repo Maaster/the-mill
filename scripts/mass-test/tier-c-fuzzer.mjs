@@ -41,7 +41,7 @@ function isSafeMidgameBattlefieldSeed(card) {
 
 function isSafeFuzzHandCard(card) {
   const tl = String(card.type_line ?? '').split('//')[0]
-  if (!/\b(Creature|Instant|Sorcery|Enchantment|Artifact|Planeswalker)\b/i.test(tl)) return false
+  if (!/\b(Creature|Instant|Sorcery|Enchantment|Artifact|Planeswalker|Battle)\b/i.test(tl)) return false
   if (/\b(Contraption|Attraction|Plane|Phenomenon|Scheme|Conspiracy|Vanguard)\b/i.test(tl)) return false
   if (/\bsubgame\b/i.test(card.oracle_text ?? '')) return false
   return true
@@ -61,7 +61,6 @@ function isSafeMidgameLandSeed(card) {
 function isSafeHandLandCard(card) {
   const tl = String(card.type_line ?? '').split('//')[0]
   if (!/\bLand\b/i.test(tl) && !hasPlayableLandBack(card)) return false
-  if (/\bBasic\b/i.test(tl)) return false
   if (/\bsubgame\b/i.test(card.oracle_text ?? '')) return false
   return true
 }
@@ -250,7 +249,7 @@ function tryFulfillMustCastOffer(game, ch, decision, rng) {
   return false
 }
 
-export function settlePendingWithRng(game, rng, maxGuard = 60) {
+export function settlePendingWithRng(game, rng, maxGuard = 240) {
   let guard = 0
   while (
     guard < maxGuard
@@ -260,6 +259,7 @@ export function settlePendingWithRng(game, rng, maxGuard = 60) {
         s.pendingLandcycling || s.pendingInspection || s.pendingDiscover || s.pendingCascade || s.pendingMadness))
   ) {
     guard += 1
+    const converging = guard > 16
     if (game.state.pendingWardPayment) {
       const payerId = game.state.pendingWardPayment.payerSeatId ?? 1
       const payRes = resolveWardPayment(game.seats, game.state, payerId, rng.next() < 0.5)
@@ -343,7 +343,7 @@ export function settlePendingWithRng(game, rng, maxGuard = 60) {
       candidates = [{ values: vals }, ...(vals.length === 1 ? [{ value: vals[0] }] : [])]
     } else if (decision.type === 'payCost') {
       const firstWay = decision.ways?.[0]?.value ?? 'pay'
-      candidates = rng.next() < 0.5
+      candidates = converging || rng.next() < 0.5
         ? [{ value: 'decline' }, { value: firstWay }]
         : [{ value: firstWay }, { value: 'decline' }]
     } else if (decision.type === 'castOffer') {
@@ -354,40 +354,46 @@ export function settlePendingWithRng(game, rng, maxGuard = 60) {
       candidates = [{ values: vals, cardIds: vals }]
     } else if (decision.type === 'chooseObjects') {
       const picked = buildChooseObjectsSelection(decision, options, rng)
-      candidates = [
-        { values: picked, cardIds: picked },
-        ...(Number(decision.min ?? 0) === 0 ? [{ values: [], cardIds: [] }, { value: 'decline' }] : []),
-      ]
+      const emptyOpts = Number(decision.min ?? 0) === 0 ? [{ values: [], cardIds: [] }, { value: 'decline' }] : []
+      candidates = converging && emptyOpts.length > 0
+        ? [...emptyOpts, { values: picked, cardIds: picked }]
+        : [{ values: picked, cardIds: picked }, ...emptyOpts]
     } else if (decision.type === 'choosePlayer' || ch.kind === 'player') {
       const pickedOpt = options.length > 0 ? rng.pick(options) : null
       const raw = pickedOpt?.seatId ?? pickedOpt?.value ?? pickedOpt?.id
       const parsed = Number(String(raw ?? '').replace(/\D+/g, ''))
       const seatPick = Number.isSafeInteger(parsed) && parsed > 0 ? parsed : ch.chooserSeatId
       const optVal = pickedOpt?.value ?? pickedOpt?.id ?? String(seatPick)
-      candidates = [
-        { seatId: seatPick, value: optVal },
-        { seatId: seatPick, value: String(seatPick) },
-        ...(decision.optional ? [{ value: 'decline' }] : []),
-      ]
+      const declineOpts = decision.optional ? [{ value: 'decline' }] : []
+      candidates = converging && declineOpts.length > 0
+        ? [...declineOpts, { seatId: seatPick, value: optVal }, { seatId: seatPick, value: String(seatPick) }]
+        : [{ seatId: seatPick, value: optVal }, { seatId: seatPick, value: String(seatPick) }, ...declineOpts]
     } else if (decision.type === 'chooseNumber') {
       const min = Number.isFinite(Number(decision.min)) ? Number(decision.min) : 0
       const max = Number.isFinite(Number(decision.max)) ? Math.min(Number(decision.max), min + 3) : min + 1
-      const num = min + Math.floor(rng.next() * Math.max(1, max - min + 1))
+      const num = converging ? min : min + Math.floor(rng.next() * Math.max(1, max - min + 1))
       candidates = [{ value: num, number: num }, { value: min, number: min }]
     } else if (decision.type === 'yesNo') {
-      candidates = rng.next() < 0.5
-        ? [{ value: 'yes' }, { value: 'no' }]
-        : [{ value: 'no' }, { value: 'yes' }]
+      candidates = converging || rng.next() >= 0.5
+        ? [{ value: 'no' }, { value: 'yes' }]
+        : [{ value: 'yes' }, { value: 'no' }]
     } else {
       const pickedOpt = options.length > 0 ? rng.pick(options) : null
       const val = pickedOpt?.value ?? pickedOpt?.id
-      candidates = [
-        ...(val !== undefined ? [{ value: val }] : []),
-        ...(options[0]?.value !== undefined ? [{ value: options[0].value }] : []),
-        { pay: false, accept: false, value: 'no' },
-        { pay: true, accept: true, value: 'yes' },
-        { value: 'decline' },
-      ]
+      const declineFirst = [{ pay: false, accept: false, value: 'no' }, { value: 'decline' }]
+      candidates = converging
+        ? [
+          ...declineFirst,
+          ...(val !== undefined ? [{ value: val }] : []),
+          ...(options[0]?.value !== undefined ? [{ value: options[0].value }] : []),
+          { pay: true, accept: true, value: 'yes' },
+        ]
+        : [
+          ...(val !== undefined ? [{ value: val }] : []),
+          ...(options[0]?.value !== undefined ? [{ value: options[0].value }] : []),
+          ...declineFirst,
+          { pay: true, accept: true, value: 'yes' },
+        ]
     }
 
     let resolvedChoice = false
@@ -426,21 +432,29 @@ function tryRandomCast(game, seatId, rng) {
 
   game.refresh()
   const spellDef = getCardSpellDefinition(card)
+  const normalized = getCardSpell(card)
+  const optCosts = Array.isArray(normalized?.cost?.optional) ? normalized.cost.optional : []
   for (const targets of targetAttempts) {
-    game.state.prioritySeatId = seatId
-    const res = castSpell(
-      game.seats,
-      game.state,
-      seatId,
-      card.id,
-      spellDef,
-      targets,
-      getBattlefieldTriggeredAbilities,
-      buildFuzzerCastChoices(card, targets, rng),
-    )
-    if (res?.ok) {
-      if (res.events?.length) game.trigger(res.events)
-      return true
+    const baseChoices = buildFuzzerCastChoices(card, targets, rng)
+    const choiceVariants = optCosts.length > 0 && typeof optCosts[0]?.id === 'string' && rng.next() < 0.5
+      ? [{ ...(baseChoices ?? {}), costs: { optional: [optCosts[0].id] } }, baseChoices]
+      : [baseChoices]
+    for (const castChoices of choiceVariants) {
+      game.state.prioritySeatId = seatId
+      const res = castSpell(
+        game.seats,
+        game.state,
+        seatId,
+        card.id,
+        spellDef,
+        targets,
+        getBattlefieldTriggeredAbilities,
+        castChoices,
+      )
+      if (res?.ok) {
+        if (res.events?.length) game.trigger(res.events)
+        return true
+      }
     }
   }
   return false
@@ -580,16 +594,31 @@ function tryRandomMultiZoneOrAdventureAction(game, seatId, rng) {
     }
   }
 
-  // 2. Try Foretell, Plot, or Adventure face cast from hand
+  // 2. Try Foretell, Plot, Cycling, Hand-Activated Abilities (Channel / Reinforce / Transmute), or Adventure face cast from hand
   if ((s.handCards?.length ?? 0) > 0) {
     const hCard = rng.pick(s.handCards)
-    for (const kw of ['plot', 'foretell']) {
+    for (const kw of ['plot', 'foretell', 'cycling']) {
       if ((hCard.keywords ?? []).some((k) => String(k).toLowerCase() === kw)) {
         game.state.prioritySeatId = seatId
         const kwRes = game.activateKeyword(seatId, hCard.id, kw)
         if (kwRes?.ok) {
           if (kwRes.events?.length) game.trigger(kwRes.events)
           return true
+        }
+      }
+    }
+    const handActs = getCardActivatedAbilities(hCard, game.seats, { turnState: game.state })
+    if (Array.isArray(handActs) && handActs.length > 0) {
+      for (let idx = 0; idx < handActs.length; idx += 1) {
+        const ab = handActs[idx]
+        if (ab?.restrictions?.zone !== 'hand' && ab?.zone !== 'hand') continue
+        for (const extra of targetAttempts) {
+          game.state.prioritySeatId = seatId
+          const actRes = game.activate(hCard.id, { seatId, index: idx, ...extra })
+          if (actRes?.ok) {
+            if (actRes.events?.length) game.trigger(actRes.events)
+            return true
+          }
         }
       }
     }

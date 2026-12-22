@@ -5,7 +5,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { compiled, legacy, animated } from './support/compiled'
 import { getBattlefieldTriggeredAbilities, getCardActivatedAbilityDefinition, getCardKeywordAbilitySummary, getCardRuleDefinition } from '../server/card-rules.mjs'
 import { isValidRuleInstruction } from '../server/rules-instructions.mjs'
-import { activateKeywordAbility, cycleCard, resolveTopOfStack } from '../server/rules-engine.mjs'
+import { activateKeywordAbility, cycleCard, queueTriggeredAbilities, resolvePendingKeywordChoice, resolveTopOfStack } from '../server/rules-engine.mjs'
 import { deriveCardCharacteristics } from '../server/rules-characteristics.mjs'
 
 const names = ['Unidentified Hovership', "Valor's Flagship", 'Veloheart Bike', 'Voyager Glidecar']
@@ -63,10 +63,30 @@ describe('Vehicles and crew: other triggered abilities (slice 3)', () => {
   it('exiles a target creature with toughness 5 or less and links it to Hovership', () => {
     const ability = rule('Unidentified Hovership')?.triggeredAbilities?.find((item: any) =>
       item.eventType === 'permanent-entered')
-    expect(ability).toEqual(expect.objectContaining({ targetKind: 'creature', optionalTarget: true }))
-    expect(ability.instructions[0]).toEqual(legacy({ type: 'exilePermanent',
-      targetFilter: 'creatureOrPlaneswalker', targetToughnessAtMost: 5,
-      exiledWithCardId: 'sourceCard', optionalTarget: true }))
+    expect(ability).toBeDefined()
+    expect(ability.instructions[0]).toMatchObject({
+      type: 'effectProgram',
+      targetCardId: 'targetCard',
+      targets: [expect.objectContaining({
+        cardId: 'targetCard',
+        requireCreature: true,
+        requireToughnessAtMost: 5,
+        minTargets: 0,
+        maxTargets: 1,
+      })],
+    })
+    const hovership = { ...cards.get('Unidentified Hovership'), id: 'hovership', ownerSeatId: 1, rotation: 0 }
+    const seats: any[] = [
+      { id: 1, lifeTotal: 20, resumeToken: 'one', mainDeck: [], handCards: [], graveyardCards: [], exileCards: [], battlefieldCards: [hovership] },
+      { id: 2, lifeTotal: 20, resumeToken: 'two', mainDeck: [], handCards: [], graveyardCards: [], exileCards: [], battlefieldCards: [{ id: 'bear', name: 'Grizzly Bears', type_line: 'Creature — Bear', power: '2', toughness: '2', keywords: [], card_faces: [], colors: [], ownerSeatId: 2 }] },
+    ]
+    const turn: any = { turnNumber: 1, activeSeatId: 1, rulesEnabled: true, stack: [], continuousEffects: [], replacementEffects: [], pendingKeywordChoice: null, passedPrioritySeatIds: [] }
+    queueTriggeredAbilities(seats, turn, [{ type: 'permanent-entered', cardId: 'hovership', seatId: 1 }], getBattlefieldTriggeredAbilities)
+    expect(turn.pendingKeywordChoice).toBeTruthy()
+    expect(resolvePendingKeywordChoice(seats, turn, 1, { value: 'bear', values: ['bear'], cardIds: ['bear'] }, getBattlefieldTriggeredAbilities).ok).toBe(true)
+    expect(resolveTopOfStack(seats, turn, getBattlefieldTriggeredAbilities).ok).toBe(true)
+    expect(seats[1].battlefieldCards).toHaveLength(0)
+    expect(seats[1].exileCards).toEqual([expect.objectContaining({ id: 'bear', exiledWithCardId: 'hovership' })])
     expect(rule('Unidentified Hovership')?.triggeredAbilities?.some((item: any) =>
       item.instructions?.some((instruction: any) =>
         JSON.stringify(instruction).includes('"mark":"manifestDreaded"')
