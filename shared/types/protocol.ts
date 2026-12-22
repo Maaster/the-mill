@@ -158,6 +158,9 @@ export type CardCatalogProgressPayload = {
 
 export type CardCatalogCompletePayload = {
   cardCount: number
+  addedCardCount?: number
+  updatedImageCardCount?: number
+  autoSyncingImages?: boolean
   updatedAt?: string | null
   imageSyncStarted?: boolean
 }
@@ -317,7 +320,6 @@ export interface ClientToServerEvents {
   'list-tables': (acknowledge: SocketAck<ServerResponse & { tables?: TableSummary[] }>) => void
   'create-table': (payload: CreateTablePayload, acknowledge: SocketAck<ServerResponse & { table?: TableSummary }>) => void
   'delete-table': (payload: { tableId: string }, acknowledge: SocketAck<ServerResponse & { tableId?: string }>) => void
-  'rename-table': (payload: { tableId: string; name: string }, acknowledge: SocketAck<ServerResponse & { table?: TableSummary }>) => void
   'join-table': (payload: JoinTablePayload | string, acknowledge: SocketAck<ServerResponse & { table?: TableSummary }>) => void
   'leave-table': (acknowledge?: SocketAck) => void
   'pause-table': (payload: { tableId?: string }, acknowledge: SocketAck<ServerResponse & { table?: TableSummary }>) => void
@@ -380,7 +382,11 @@ export interface ClientToServerEvents {
   'adjust-plus-one-counters': (payload: { cardId: string; delta: number }, acknowledge: SocketAck) => void
   'adjust-card-number-counter': (payload: { cardId: string; delta: number }, acknowledge: SocketAck) => void
   'adjust-card-power-toughness': (payload: { cardId: string; stat: 'power' | 'toughness'; delta: number }, acknowledge: SocketAck) => void
+  'toggle-card-counters': (cardId: string, acknowledge: SocketAck) => void
+  'toggle-card-number-counter': (cardId: string, acknowledge: SocketAck) => void
   'toggle-card-power-toughness': (cardId: string, acknowledge: SocketAck) => void
+  'denote-token': (cardId: string, acknowledge: SocketAck) => void
+  'make-token-copy': (cardId: string, acknowledge: SocketAck) => void
   'transform-card': (cardId: string, acknowledge: SocketAck) => void
   'flip-card': (cardId: string, acknowledge: SocketAck) => void
   'rotate-card': (cardId: string, direction: number, acknowledge: SocketAck) => void
@@ -414,12 +420,6 @@ export interface ClientToServerEvents {
   'lock-in-opening-hand': (acknowledge: SocketAck) => void
   'serum-powder-mulligan': (acknowledge: SocketAck) => void
   'untap-battlefield': (acknowledge: SocketAck) => void
-  'exile-card': (cardId: string, acknowledge: SocketAck) => void
-  'return-card-to-hand': (cardId: string, acknowledge: SocketAck) => void
-  'return-card-to-library-top': (cardId: string, acknowledge: SocketAck) => void
-  'return-card-to-library-bottom': (cardId: string, acknowledge: SocketAck) => void
-  'send-card-to-graveyard': (cardId: string, acknowledge: SocketAck) => void
-  'send-card-to-command-zone': (cardId: string, acknowledge: SocketAck) => void
-  'phase-card': (cardId: string, acknowledge: SocketAck) => void
+  'set-conspiracy-agenda': (payload: { cardId?: string; type: 'hidden' | 'double'; chosenNames: string[] }, acknowledge: SocketAck) => void
   'reveal-conspiracy-agenda': (payload: Record<string, unknown>, acknowledge: SocketAck) => void
 }

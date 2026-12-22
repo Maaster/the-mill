@@ -85,7 +85,11 @@ export function removeBattlefieldCard(seats, seat, cardIndex) {
 
 export function removeCardFromSeat(seats, seat, cardId) {
   const libraryIndex = seat.mainDeck.findIndex((card) => card.id === cardId)
-  if (libraryIndex >= 0) return seat.mainDeck.splice(libraryIndex, 1)[0]
+  if (libraryIndex >= 0) {
+    const [card] = seat.mainDeck.splice(libraryIndex, 1)
+    seat.deckCount = seat.mainDeck.length
+    return card
+  }
 
   const battlefieldIndex = seat.battlefieldCards.findIndex((card) => card.id === cardId)
   if (battlefieldIndex >= 0) return removeBattlefieldCard(seats, seat, battlefieldIndex)

@@ -247,5 +247,8 @@ export function initializeDeckImport(
       savedDecks.updateAvailability(hasSeat)
       catalogSync.updateAvailability()
     },
+    destroy(): void {
+      cardLookup.destroy()
+    },
   }
 }

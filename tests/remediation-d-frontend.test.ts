@@ -15,7 +15,7 @@ import { createEffectDecisionControls } from '../src/features/decision-renderers
 import { populateSpellCastCostControls } from '../src/features/spell-cast-cost-controls.ts'
 import { createBattlefieldRenderer } from '../src/ui/battlefield-renderer.ts'
 import { createCardInspectDialog } from '../src/ui/card-inspect.ts'
-import { createPaymentDialogs } from '../src/ui/payment-dialogs.ts'
+import { createPaymentDialogs } from '../src/ui/auto-tap-dialog.ts'
 import { createTableSocketSync } from '../src/services/table-socket-sync.ts'
 import type { BattlefieldCard, SeatSnapshot, TurnState, ZoneCardSnapshot } from '../src/models.ts'
 

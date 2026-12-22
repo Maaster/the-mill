@@ -5,6 +5,7 @@
 const DEFAULT_JUDGE_BASE_URL = 'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions'
 const DEFAULT_JUDGE_MODEL = 'gemini-3.5-flash-lite'
 const DEFAULT_JUDGE_TIMEOUT_MS = 30000
+const TRANSIENT_RETRY_STATUSES = new Set([429, 502, 503, 504])
 
 export function resolveJudgeConfig(overrides = {}, env = process.env) {
   const apiKey = String(overrides.apiKey ?? env.JUDGE_API_KEY ?? env.GEMINI_API_KEY ?? '').trim()
@@ -13,12 +14,16 @@ export function resolveJudgeConfig(overrides = {}, env = process.env) {
   const rawTimeout = overrides.timeoutMs ?? env.JUDGE_TIMEOUT_MS ?? DEFAULT_JUDGE_TIMEOUT_MS
   const parsedTimeout = Number(rawTimeout)
   const timeoutMs = Number.isFinite(parsedTimeout) && parsedTimeout > 0 ? parsedTimeout : DEFAULT_JUDGE_TIMEOUT_MS
+  const rawRetryBaseDelay = overrides.retryBaseDelayMs ?? env.JUDGE_RETRY_BASE_DELAY_MS
+  const parsedRetryDelay = Number(rawRetryBaseDelay)
+  const retryBaseDelayMs = Number.isFinite(parsedRetryDelay) && parsedRetryDelay >= 0 ? parsedRetryDelay : undefined
 
   return {
     apiKey,
     model,
     baseUrl,
     timeoutMs,
+    ...(retryBaseDelayMs !== undefined ? { retryBaseDelayMs } : {}),
     configured: apiKey.length > 0,
   }
 }
@@ -26,11 +31,13 @@ export function resolveJudgeConfig(overrides = {}, env = process.env) {
 export async function callJudgeLlm({
   messages,
   tools = [],
+  toolChoice = 'auto',
   config,
   fetchImpl = globalThis.fetch,
   maxTokens = 4096,
   temperature = 0.2,
   maxRetries = 2,
+  retryBaseDelayMs = 300,
 }) {
   if (!config?.configured) {
     return { ok: false, error: 'Judge LLM API key is not configured.' }
@@ -38,6 +45,11 @@ export async function callJudgeLlm({
   if (typeof fetchImpl !== 'function') {
     return { ok: false, error: 'HTTP fetch implementation is unavailable.' }
   }
+
+  const baseDelay = Number.isFinite(config?.retryBaseDelayMs) && config.retryBaseDelayMs >= 0
+    ? config.retryBaseDelayMs
+    : retryBaseDelayMs
+  const resolvedToolChoice = toolChoice === 'none' ? 'none' : (toolChoice ?? 'auto')
 
   for (let attempt = 0; attempt <= maxRetries; attempt += 1) {
     const controller = new AbortController()
@@ -51,7 +63,7 @@ export async function callJudgeLlm({
         temperature,
         max_tokens: maxTokens,
         ...(isGeminiEndpoint ? { reasoning_effort: 'low' } : {}),
-        ...(Array.isArray(tools) && tools.length > 0 ? { tools, tool_choice: 'auto' } : {}),
+        ...(Array.isArray(tools) && tools.length > 0 ? { tools, tool_choice: resolvedToolChoice } : {}),
       }
 
       const response = await fetchImpl(config.baseUrl, {
@@ -65,9 +77,10 @@ export async function callJudgeLlm({
       })
 
       if (!response.ok) {
-        if (response.status === 503 && attempt < maxRetries) {
+        if (TRANSIENT_RETRY_STATUSES.has(response.status) && attempt < maxRetries) {
           clearTimeout(timer)
-          await new Promise((r) => setTimeout(r, 700 * (attempt + 1)))
+          const delayMs = baseDelay * (2 ** attempt)
+          await new Promise((r) => setTimeout(r, delayMs))
           continue
         }
         let detail = ''

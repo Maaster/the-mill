@@ -1,17 +1,14 @@
 import { getBattlefieldTriggeredAbilities } from '../../card-rules.mjs'
 import {
-  advanceCombatStep,
-  advanceTurnWithCombat,
   declareAttacker,
   declareBlocker,
   enableCombatRules,
-  getCombatStepLabel,
   orderCombatBlockers,
-  resolveCombatDamage,
   unassignBlocker,
 } from '../../combat-rules.mjs'
 import { queueTriggeredAbilities } from '../../rules-engine.mjs'
 import { advanceTurn } from '../../table/seat-session.mjs'
+import { stepThroughCombatDamage, stepThroughUntap } from '../priority-runner.mjs'
 import { respond } from './session-and-deck-handlers.mjs'
 
 export function registerCombatAndPriorityHandlers(socket, ctx) {
@@ -64,25 +61,8 @@ export function registerCombatAndPriorityHandlers(socket, ctx) {
       return respond(acknowledge, { ok: false, error: 'Players pass priority to advance this step.' })
     }
 
-    const response = advanceCombatStep(
-      seats,
-      turnState,
-      getBattlefieldTriggeredAbilities,
-      choices?.keepTappedCardIds ?? [],
-    )
-    if (!response.ok) return respond(acknowledge, response)
-    ctx.clearUndoStack?.()
-    ctx.setTurnState(response.turnState)
-    const nextTurnState = ctx.getTurnState()
-    for (let index = 0; index < (response.drawnCount ?? (response.drewCard ? 1 : 0)); index += 1) {
-      log.recordCardMove(seat, undefined, 'library', 'hand', true)
-    }
-    if (response.warning) log.appendGameLogEntry(response.warning, 'card')
-    if (nextTurnState.step) {
-      log.appendGameLogEntry(`${log.getGameLogPlayerName(seats.find((item) => item.id === nextTurnState.activeSeatId))} advanced to ${getCombatStepLabel(nextTurnState.step)}.`, 'card')
-    }
-    ctx.broadcastTable()
-    respond(acknowledge, { ok: true, warning: response.warning })
+    const result = stepThroughUntap(ctx, seat, choices?.keepTappedCardIds ?? [])
+    respond(acknowledge, result)
   })
 
   socket.on('pass-priority', (acknowledge) => {
@@ -112,37 +92,8 @@ export function registerCombatAndPriorityHandlers(socket, ctx) {
       return respond(acknowledge, { ok: false, error: 'Combat damage has already been resolved for this step.' })
     }
 
-    const response = resolveCombatDamage(seats, turnState, getBattlefieldTriggeredAbilities)
-    if (!response.ok) return respond(acknowledge, response)
-    if (response.pendingKeywordChoice) {
-      ctx.setTurnState({
-        ...turnState,
-        prioritySeatId: null,
-        passedPrioritySeatIds: [],
-      })
-      ctx.broadcastTable()
-      return respond(acknowledge, { ok: true, waitingForChoice: true })
-    }
-    ctx.setTurnState(response.turnEnded
-      ? advanceTurnWithCombat(seats, { ...turnState, damageResolved: true })
-      : {
-        ...turnState,
-        step: response.gameOver ? null : turnState.step,
-        activeSeatId: response.gameOver ? null : turnState.activeSeatId,
-        damageResolved: true,
-        prioritySeatId: response.gameOver ? null : turnState.activeSeatId,
-        passedPrioritySeatIds: [],
-        gameOver: response.gameOver,
-        winnerSeatId: response.winnerSeatId,
-      })
-    log.logRulesResolutionEvents(response, {
-      logTurnTransition: true,
-      logGameOver: true,
-      includeEvents: false,
-    })
-    ctx.clearUndoStack?.()
-    ctx.broadcastTable()
-    respond(acknowledge, { ok: true, combatResult: response })
+    const result = stepThroughCombatDamage(ctx, seat)
+    respond(acknowledge, result)
   })
 
   socket.on('declare-attacker', (payload, acknowledge) => {
@@ -164,11 +115,9 @@ export function registerCombatAndPriorityHandlers(socket, ctx) {
       payload?.bandWithCardId,
       payload?.defenderCardId,
       payload?.attackTaxPayments,
-      // EX2: "You may exert this creature as it attacks".
       payload?.exert === true ? true : undefined,
     )
     if (!response.ok) return respond(acknowledge, response)
-    // RV42: permanents sacrificed to attack ("can't attack unless you sacrifice a land") trigger abilities.
     if (response.events?.length) {
       queueTriggeredAbilities(seats, turnState, response.events, getBattlefieldTriggeredAbilities(seats, response.events, turnState))
     }

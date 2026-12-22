@@ -1,16 +1,14 @@
-import type { SeatSnapshot } from '../models.ts'
-import { players } from '../app-shell.ts'
-import type { socket as SocketInstance } from '../services/socket.ts'
-import type { ZoneViewerEntry } from '../services/table-socket-sync.ts'
+import type { CardContextMenuOptions, SeatSnapshot, ZoneViewerEntry } from '../models.ts'
+import { players } from '../domain/card-lookup.ts'
+import type { TableSocket } from '../services/socket.ts'
 import { getSeatDisplayName, type PublicZoneKind, type TableStore } from '../state/table-store.ts'
-import { buildCardInspectData } from './card-inspect.ts'
+import { buildCardInspectData } from '../domain/card-inspect-model.ts'
 import type { createCardPreview } from './card-preview.ts'
-import type { CardContextMenuOptions } from '../features/card-context-menu.ts'
 
 type CardPreview = ReturnType<typeof createCardPreview>
 
 export type PublicZoneRendererDeps = {
-  socket: typeof SocketInstance
+  socket: TableSocket
   store: TableStore
   cardPreview: CardPreview
   publicZoneDialog: HTMLDialogElement
@@ -50,7 +48,8 @@ export function createPublicZoneRenderer(deps: PublicZoneRendererDeps) {
         : seat.phasedOutCards ?? []
     publicZoneDialogTitle.textContent = `${getSeatDisplayName(seat)} ${zoneName}`
     cardPreview.clearWithin(publicZoneCardList)
-    const canDragPublicZone = !isPhasedOut && socket.connected && Boolean(store.ownedSeat()) && !turnState.rulesEnabled
+    const isReadOnly = typeof store.isTableReadOnly === 'function' && store.isTableReadOnly()
+    const canDragPublicZone = !isReadOnly && !isPhasedOut && socket.connected && Boolean(store.ownedSeat()) && !turnState.rulesEnabled
     const items: HTMLElement[] = [...cards].reverse().map((card) => {
       const item = document.createElement('article')
       item.className = 'public-zone-card'

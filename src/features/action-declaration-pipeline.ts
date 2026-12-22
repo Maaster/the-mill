@@ -4,8 +4,8 @@
 // - Shared target legality (hexproof/shroud) and candidate builders (battlefield/player/stack/graveyard)
 // - Shared cost/mana DOM builders (checkbox lists, hybrid/Phyrexian controls, mana cost parsing, counters)
 
-import type { Socket } from 'socket.io-client'
-import { MANA_COLOR_BY_SYMBOL } from '../../shared/mana-cost.ts'
+import { isValidManaCost, MANA_COLOR_BY_SYMBOL } from '../../shared/mana-cost.ts'
+import type { TableSocket } from '../services/socket.ts'
 import type {
   BattlefieldCard,
   KeywordManaCosts,
@@ -27,7 +27,15 @@ import {
 } from '../../shared/auto-tap.ts'
 import { chooseTargetGroupAsync, type TargetGroupValue } from './target-group-prompt.ts'
 
+export { isValidManaCost }
+
 export type SeatDisplayNameFn = (seat: Pick<SeatSnapshot, 'id' | 'playerName'>) => string
+
+// Whether a stack object of this kind can be offered for a stack target that
+// allows `kinds` (spells only when none are given).
+export function allowsStackKind(kinds: readonly string[] | undefined, kind: string): boolean {
+  return (kinds ?? ['spell']).includes(kind)
+}
 
 export function seatLabelForId(
   seats: readonly SeatSnapshot[],
@@ -38,11 +46,16 @@ export function seatLabelForId(
   return seat ? getSeatDisplayName(seat) : `Seat ${seatId}`
 }
 
+export type TargetGroupEmitEvent =
+  | 'activate-land-ability'
+  | 'activate-keyword-ability'
+  | 'cast-rule-spell'
+
 // Unified recursive socket emit loop that handles server-driven `targetGroupChoice`
 // prompts one at a time, plus an optional `onNeededManaCost` hook for auto-tap retries.
 export function emitWithTargetGroupLoop<TState>(opts: {
-  socket: Socket
-  event: string
+  socket: TableSocket
+  event: TargetGroupEmitEvent
   initialState: TState
   buildPayload: (state: TState) => Record<string, unknown>
   applyTargetGroup: (state: TState, choice: TargetGroupChoice, value: TargetGroupValue) => TState
@@ -105,7 +118,7 @@ export function emitWithTargetGroupLoop<TState>(opts: {
 }
 
 export async function tapManaSelections(
-  socket: Socket,
+  socket: TableSocket,
   selections: readonly AutoTapSelection[],
 ): Promise<{ ok: boolean; error?: string; pausedForChoice?: boolean }> {
   for (const selection of selections) {
@@ -127,7 +140,7 @@ export async function tapManaSelections(
 }
 
 export function tryAutoTapForManaCost(opts: {
-  socket: Socket
+  socket: TableSocket
   currentSeat: SeatSnapshot | undefined
   response: ServerResponse
   actionName: string
@@ -408,12 +421,6 @@ export function renderPhyrexianManaControls(
   })
   container.replaceChildren(...elements)
   return elements.length
-}
-
-export function isValidManaCost(cost: KeywordManaCosts): boolean {
-  return Object.keys(cost).length > 0
-    && Object.values(cost).every((amount) =>
-      amount === undefined || Array.isArray(amount) || (Number.isSafeInteger(amount) && amount >= 0 && amount <= 999))
 }
 
 export function parseRoomManaCost(value: string | undefined): {

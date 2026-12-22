@@ -1,98 +1,25 @@
 import { randomUUID } from 'node:crypto'
-import { fetchArchidektDeck, formatArchidektDecklist, getArchidektDeckId } from '../../decks/archidekt-deck.mjs'
-import { isValidCardImageUrl } from '../../decks/card-images.mjs'
-import { getFetchableBasicLands, isValidCardTokens, sanitizeCardTokens } from '../../table/card-movement.mjs'
 import { arePartnerCommanders } from '../../card-rules.mjs'
 import { advanceTurnWithCombat, beginTurn } from '../../combat-rules.mjs'
 import { toDeckCard, toExtraDeckCard, toSideboardEntry, withLocalCatalogData } from '../../decks/deck-cards.mjs'
+import {
+  fetchArchidektDeck,
+  fetchMoxfieldDeck,
+  formatArchidektDecklist,
+  formatMoxfieldDecklist,
+  getArchidektDeckId,
+  getMoxfieldDeckId,
+} from '../../decks/external-deck-importers.mjs'
+import { saveSavedDeck } from '../../decks/saved-decks.mjs'
 import { applySideboardUpdate, setSeatSideboard } from '../../engine/sideboard.mjs'
+import { getFetchableBasicLands, isValidImportedCard, isValidSideboard } from '../../table/card-validation.mjs'
 import { shuffleCards } from '../../table/library-actions.mjs'
-import { fetchMoxfieldDeck, formatMoxfieldDecklist, getMoxfieldDeckId } from '../../decks/moxfield-deck.mjs'
 import { isDefaultSeatName, normalizePlayerName, upsertPlayerProfile } from '../../table/player-profiles.mjs'
 import { validatePriorityPassTarget } from '../../table/priority-automation.mjs'
-import { isValidKeywordValues } from '../../rules-characteristics.mjs'
-import { saveSavedDeck } from '../../decks/saved-decks.mjs'
-import { advanceTurn, disconnectSeat, releaseSeat, resumeSeat } from '../../table/seat-session.mjs'
-
-const VALID_CARD_TYPE_TAGS = new Set([
-  'Land', 'Creature', 'Planeswalker', 'Artifact', 'Enchantment', 'Instant', 'Sorcery', 'Battle',
-])
+import { advanceTurn, releaseSeat, resumeSeat } from '../../table/seat-session.mjs'
 
 export function respond(acknowledge, response) {
   if (typeof acknowledge === 'function') acknowledge(response)
-}
-
-export function hasValidCardTags(tags) {
-  return tags === undefined || (Array.isArray(tags)
-    && tags.length <= 32
-    && tags.every((tag) => typeof tag === 'string' && tag.length <= 40
-      && (VALID_CARD_TYPE_TAGS.has(tag) || tag === 'Basic Land' || /^[\p{L}\p{N}'’\-]+$/u.test(tag)))
-    && new Set(tags).size === tags.length
-    && (!tags.includes('Basic Land') || tags.includes('Land')))
-}
-
-export function hasValidCardKeywords(keywords) {
-  return keywords === undefined || (Array.isArray(keywords)
-    && keywords.length <= 64
-    && keywords.every((keyword) => typeof keyword === 'string' && keyword.length > 0 && keyword.length <= 80))
-}
-
-export function hasValidCardManaValue(cmc) {
-  return cmc == null || (typeof cmc === 'number' && Number.isFinite(cmc) && cmc >= 0)
-}
-
-export function hasValidCardStat(stat) {
-  return stat == null || (typeof stat === 'string' && stat.length <= 24)
-}
-
-export function hasValidManaCost(manaCost) {
-  return manaCost == null || (typeof manaCost === 'string' && manaCost.length <= 120)
-}
-
-export function isValidSideboard(entries) {
-  return Array.isArray(entries)
-    && entries.every((entry) => typeof entry?.name === 'string'
-      && entry.name.trim().length > 0
-      && typeof entry.type_line === 'string'
-      && hasValidCardManaValue(entry.cmc)
-      && hasValidManaCost(entry.mana_cost)
-      && hasValidCardTags(entry.tags)
-      && hasValidCardKeywords(entry.keywords)
-      && isValidKeywordValues(entry.keywordValues)
-      && isValidCardTokens(entry.tokens)
-      && hasValidCardStat(entry.power)
-      && hasValidCardStat(entry.toughness)
-      && hasValidCardStat(entry.loyalty)
-      && isValidCardImageUrl(entry.imageUrl)
-      && (entry.backImageUrl === undefined || isValidCardImageUrl(entry.backImageUrl))
-      && typeof entry.scryfall_uri === 'string'
-      && entry.scryfall_uri.startsWith('https://scryfall.com/card/')
-      && Number.isInteger(entry.quantity)
-      && entry.quantity > 0
-      && entry.quantity <= 250)
-    && entries.reduce((count, entry) => count + entry.quantity, 0) <= 1000
-}
-
-export function isValidImportedCard(card) {
-  return typeof card?.name === 'string'
-    && card.name.trim().length > 0
-    && typeof card.type_line === 'string'
-    && hasValidCardManaValue(card.cmc)
-    && hasValidManaCost(card.mana_cost)
-    && hasValidCardTags(card.tags)
-    && hasValidCardKeywords(card.keywords)
-    && isValidKeywordValues(card.keywordValues)
-    && isValidCardTokens(card.tokens)
-    && hasValidCardStat(card.power)
-    && hasValidCardStat(card.toughness)
-    && hasValidCardStat(card.loyalty)
-    && hasValidCardStat(card.defense)
-    && (card.oracle_text == null
-      || (typeof card.oracle_text === 'string' && card.oracle_text.length <= 10000))
-    && isValidCardImageUrl(card.imageUrl)
-    && (card.backImageUrl == null || isValidCardImageUrl(card.backImageUrl))
-    && typeof card.scryfall_uri === 'string'
-    && card.scryfall_uri.startsWith('https://scryfall.com/card/')
 }
 
 export function registerSessionAndDeckHandlers(socket, ctx) {
@@ -285,7 +212,7 @@ export function registerSessionAndDeckHandlers(socket, ctx) {
     let addedCardIds = []
     let updatedImageCardIds = []
     void cardCatalog.importAll(
-      (cardCount) => ctx.io.emit('card-catalog-progress', { cardCount }),
+      (cardCount) => ctx.io?.emit('card-catalog-progress', { cardCount }),
       {
         replaceExisting,
         onComplete: (summary) => {
@@ -303,7 +230,7 @@ export function registerSessionAndDeckHandlers(socket, ctx) {
           && syncCardIds.length > 0
           && cardImageStore.enabled
           && !cardImageStore.isSyncing()
-        ctx.io.emit('card-catalog-complete', {
+        ctx.io?.emit('card-catalog-complete', {
           cardCount,
           addedCardCount: addedCardIds.length,
           updatedImageCardCount: cachedUpdatedImageCardIds.length,
@@ -314,18 +241,18 @@ export function registerSessionAndDeckHandlers(socket, ctx) {
             cardIds: syncCardIds,
             forceCardIds: cachedUpdatedImageCardIds,
             reason: 'catalog-refresh',
-            onProgress: (status) => ctx.io.emit('card-images-progress', status),
+            onProgress: (status) => ctx.io?.emit('card-images-progress', status),
           })
             .then((status) => {
               if (status.downloaded > 0) ctx.broadcastTable()
-              ctx.io.emit('card-images-complete', status)
+              ctx.io?.emit('card-images-complete', status)
             })
-            .catch((error) => ctx.io.emit('card-images-failed', {
+            .catch((error) => ctx.io?.emit('card-images-failed', {
               error: error instanceof Error ? error.message : 'Unable to sync images for new or updated cards.',
             }))
         }
       })
-      .catch((error) => ctx.io.emit('card-catalog-failed', {
+      .catch((error) => ctx.io?.emit('card-catalog-failed', {
         error: error instanceof Error ? error.message : 'Unable to import the card catalog.',
       }))
   })
@@ -358,13 +285,13 @@ export function registerSessionAndDeckHandlers(socket, ctx) {
     void cardImageStore.syncFromCatalog(cardCatalog, {
       setCodes: rawSetCodes,
       force,
-      onProgress: (status) => ctx.io.emit('card-images-progress', status),
+      onProgress: (status) => ctx.io?.emit('card-images-progress', status),
     })
       .then((status) => {
         if (status.downloaded > 0) ctx.broadcastTable()
-        ctx.io.emit('card-images-complete', status)
+        ctx.io?.emit('card-images-complete', status)
       })
-      .catch((error) => ctx.io.emit('card-images-failed', {
+      .catch((error) => ctx.io?.emit('card-images-failed', {
         error: error instanceof Error ? error.message : 'Unable to sync card images.',
       }))
   })
@@ -517,6 +444,7 @@ export function registerSessionAndDeckHandlers(socket, ctx) {
     ctx.clearCommanderDamageFromSeat(seat.id)
     seat.commanderDamage = {}
     seat.mainDeck = mainDeck.map((card) => toDeckCard(card, randomUUID()))
+    seat.deckCount = seat.mainDeck.length
     seat.startingDeckSize = mainDeck.length + commanderCards.length
     seat.fetchableBasicLands = getFetchableBasicLands(mainDeck)
     shuffleCards(seat.mainDeck)
@@ -618,16 +546,5 @@ export function registerSessionAndDeckHandlers(socket, ctx) {
     ctx.broadcastTable()
     ctx.emitToTable('board-reset')
     respond(acknowledge, { ok: true })
-  })
-
-  socket.on('disconnect', () => {
-    if (ctx.isShuttingDown?.()) return
-    zoneViewers.remove(socket.id)
-    ctx.emitToTable('zone-viewers', zoneViewers.list())
-    const seat = ctx.getSocketSeat(socket.id)
-    if (seat) {
-      const disconnected = disconnectSeat(seat, socket.id)
-      if (disconnected) ctx.broadcastTable()
-    }
   })
 }

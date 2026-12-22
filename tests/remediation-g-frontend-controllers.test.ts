@@ -57,7 +57,8 @@ import {
   formatModifiedStat,
   getStartingLoyaltyCounter,
 } from '../src/ui/battlefield-renderer.ts'
-import { createHandAndZonesRenderer } from '../src/ui/hand-and-zones-renderer.ts'
+import { createHandTrayRenderer } from '../src/ui/hand-tray-renderer.ts'
+import { createTwoPlayerFocusController } from '../src/ui/table-hud.ts'
 import { createTableStore } from '../src/state/table-store.ts'
 
 function createFakeSocket() {
@@ -198,7 +199,7 @@ describe('action-declaration-pipeline', () => {
     })
 
     let callCount = 0
-    socket.emitHandlers.set('cast-spell', (_payload: any, ack: any) => {
+    socket.emitHandlers.set('cast-rule-spell', (_payload: any, ack: any) => {
       callCount += 1
       if (callCount === 1) {
         ack(null, {
@@ -226,7 +227,7 @@ describe('action-declaration-pipeline', () => {
 
     emitWithTargetGroupLoop<string[]>({
       socket,
-      event: 'cast-spell',
+      event: 'cast-rule-spell',
       initialState: [],
       buildPayload: (state) => ({ steps: state }),
       applyTargetGroup: (state, _choice, value) => [...state, JSON.stringify(value)],
@@ -815,34 +816,34 @@ describe('hand-and-zones-renderer', () => {
       refresh: vi.fn(),
     } as any
 
-    const renderer = createHandAndZonesRenderer({
+    const handTrayRenderer = createHandTrayRenderer({
       socket,
       store,
       cardPreview,
-      promptDialog: makePromptDialog(),
-      opponentHandFan: document.querySelector('#opponent-hand-fan')!,
-      playerSwitcher: document.querySelector('#player-switcher')!,
       toggleHandTrayButton: document.querySelector('#toggle-hand-tray')!,
       playerHandTray: document.querySelector('#player-hand-tray')!,
       playerHandCount: document.querySelector('#player-hand-count')!,
       playerHandCards: document.querySelector('#player-hand-cards')!,
-      resetBoardButton: document.querySelector('#reset-board')!,
-      toolsDrawer: document.querySelector('#tools-drawer')!,
-      setToolsDrawerOpen: vi.fn(),
       setCardDragImage: vi.fn(),
       openCardContextMenu: vi.fn(),
       playLand,
       openRulesCastDialog,
-      activateKeywordAbility: vi.fn(),
-      drawSupplementalCard: vi.fn(),
+    })
+    const focusController = createTwoPlayerFocusController({
+      socket,
+      store,
+      opponentHandFan: document.querySelector('#opponent-hand-fan')!,
+      playerSwitcher: document.querySelector('#player-switcher')!,
+      toolsDrawer: document.querySelector('#tools-drawer')!,
+      setToolsDrawerOpen: vi.fn(),
       claimOrLeaveSeat: vi.fn(),
       openAiSeatDialog: vi.fn(async () => {}),
       removeAiSeat: vi.fn(),
       adjustSeatLife: vi.fn(),
-      showTableNotice: vi.fn(),
+      onRenderHand: (seat) => handTrayRenderer.renderHand(seat),
     })
 
-    renderer.renderHand(seat1)
+    handTrayRenderer.renderHand(seat1)
     expect(document.querySelector('#player-hand-count')?.textContent).toBe('2 cards')
     const imgs = document.querySelectorAll<HTMLImageElement>('#player-hand-cards img')
     expect(imgs).toHaveLength(2)
@@ -854,7 +855,7 @@ describe('hand-and-zones-renderer', () => {
     imgs[1].click()
     expect(openRulesCastDialog).toHaveBeenCalledWith(seat1.handCards[1])
 
-    renderer.applyTwoPlayerFocusView()
+    focusController.applyTwoPlayerFocusView()
     expect(document.querySelector<HTMLElement>('.player-panel[data-player-id="1"]')?.dataset.viewRole).toBe('self')
     expect(document.querySelector<HTMLElement>('.player-panel[data-player-id="2"]')?.dataset.viewRole).toBe('opponent')
     expect(document.querySelector<HTMLElement>('.player-panel[data-player-id="3"]')?.dataset.viewRole).toBe('hidden')

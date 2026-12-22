@@ -1,5 +1,8 @@
 import type { SeatSnapshot, TurnState } from '../models.ts'
-import type { SwitcherSeatViewModel } from './table-view-model.ts'
+import type { TableSocket } from '../services/socket.ts'
+import type { TableStore } from '../state/table-store.ts'
+import { players } from '../domain/card-lookup.ts'
+import { resolveVisibleSeats, type SwitcherSeatViewModel } from './table-view-model.ts'
 import { getRingStatus, type RingStatus } from '../../shared/ring-status.ts'
 
 export { getRingStatus, type RingStatus }
@@ -21,11 +24,22 @@ export function renderPlayerSwitcher(
     connected: boolean
     hasOwnedSeat: boolean
     isSpectator: boolean
+    isCompleted?: boolean
+    isReadOnly?: boolean
     gameStarted?: boolean
     callbacks: PlayerSwitcherCallbacks
   },
 ): void {
-  const { connected, hasOwnedSeat, isSpectator, gameStarted = false, callbacks } = options
+  const {
+    connected,
+    hasOwnedSeat,
+    isSpectator,
+    isCompleted = false,
+    isReadOnly = false,
+    gameStarted = false,
+    callbacks,
+  } = options
+  const canSwitchBottom = isSpectator || isCompleted
 
   const tiles = switcherSeats.map((vm) => {
     const tile = document.createElement('div')
@@ -42,7 +56,6 @@ export function renderPlayerSwitcher(
     tile.classList.toggle('has-priority', vm.hasPriority)
     tile.classList.toggle('is-eliminated', vm.isEliminated)
 
-    // Life bar at top of tile (matches reference screenshot!)
     const lifeHeader = document.createElement('div')
     lifeHeader.className = 'switcher-life-bar'
 
@@ -50,11 +63,12 @@ export function renderPlayerSwitcher(
     decBtn.type = 'button'
     decBtn.className = 'switcher-life-step'
     decBtn.textContent = '−'
-    decBtn.disabled = !connected || !vm.isMine || vm.isEliminated
+    decBtn.disabled = !connected || isReadOnly || !vm.isMine || vm.isEliminated
     decBtn.setAttribute('aria-label', `Decrease ${vm.displayName} life`)
     decBtn.dataset.testid = `life-dec-${vm.seatId}`
     decBtn.addEventListener('click', (event) => {
       event.stopPropagation()
+      if (isReadOnly) return
       callbacks.onAdjustLife(vm.seatId, -1)
     })
 
@@ -67,17 +81,17 @@ export function renderPlayerSwitcher(
     incBtn.type = 'button'
     incBtn.className = 'switcher-life-step'
     incBtn.textContent = '+'
-    incBtn.disabled = !connected || !vm.isMine || vm.isEliminated
+    incBtn.disabled = !connected || isReadOnly || !vm.isMine || vm.isEliminated
     incBtn.setAttribute('aria-label', `Increase ${vm.displayName} life`)
     incBtn.dataset.testid = `life-inc-${vm.seatId}`
     incBtn.addEventListener('click', (event) => {
       event.stopPropagation()
+      if (isReadOnly) return
       callbacks.onAdjustLife(vm.seatId, 1)
     })
 
     lifeHeader.append(decBtn, lifeNum, incBtn)
 
-    // Main avatar button: clicking an opponent switches the top play area to them.
     const avatarBtn = document.createElement('button')
     avatarBtn.type = 'button'
     avatarBtn.className = 'switcher-avatar-button'
@@ -85,11 +99,13 @@ export function renderPlayerSwitcher(
     avatarBtn.setAttribute('aria-pressed', String(vm.isSelectedOpponent || vm.isBottomSeat))
     avatarBtn.setAttribute(
       'aria-label',
-      vm.isMine
+      vm.isMine && !isCompleted
         ? `${vm.displayName} (You) — ${vm.lifeTotal} life, ${vm.handCount} in hand, ${vm.deckCount} in library`
-        : vm.isSelectedOpponent
-          ? `Viewing ${vm.displayName} — ${vm.lifeTotal} life, ${vm.handCount} in hand, ${vm.deckCount} in library`
-          : `View ${vm.displayName} — ${vm.lifeTotal} life, ${vm.handCount} in hand, ${vm.deckCount} in library`,
+        : vm.isBottomSeat
+          ? `Inspecting ${vm.displayName} — ${vm.lifeTotal} life, ${vm.handCount} in hand, ${vm.deckCount} in library`
+          : vm.isSelectedOpponent
+            ? `Viewing ${vm.displayName} — ${vm.lifeTotal} life, ${vm.handCount} in hand, ${vm.deckCount} in library`
+            : `View ${vm.displayName} — ${vm.lifeTotal} life, ${vm.handCount} in hand, ${vm.deckCount} in library`,
     )
     avatarBtn.title = vm.avatar.commanderName
       ? `${vm.displayName} · ${vm.avatar.commanderName}`
@@ -109,7 +125,6 @@ export function renderPlayerSwitcher(
       avatarBtn.append(crest)
     }
 
-    // Small seat tag overlay in top-left of avatar (like "AI" / "YOU" / player name)
     const tag = document.createElement('span')
     tag.className = 'switcher-seat-tag'
     if (vm.isAi) tag.classList.add('is-ai')
@@ -137,15 +152,16 @@ export function renderPlayerSwitcher(
 
     avatarBtn.addEventListener('click', () => {
       if (!vm.isBottomSeat) {
-        callbacks.onSelectOpponent(vm.seatId)
-      } else if (isSpectator) {
-        callbacks.onSelectSpectatorBottom(vm.seatId)
+        if (canSwitchBottom) {
+          callbacks.onSelectSpectatorBottom(vm.seatId)
+        } else {
+          callbacks.onSelectOpponent(vm.seatId)
+        }
       } else {
         callbacks.onOpenSeatDetails(vm.seatId, tile)
       }
     })
 
-    // Bottom stats bar: hand count + deck count + secondary counter indicators
     const stats = document.createElement('div')
     stats.className = 'switcher-stats-bar'
 
@@ -190,8 +206,7 @@ export function renderPlayerSwitcher(
 
     tile.append(lifeHeader, avatarBtn, stats)
 
-    // Quick seat claim / Add AI / Remove AI buttons in tile footer
-    if (!vm.occupied) {
+    if (!vm.occupied && !isReadOnly) {
       if (!hasOwnedSeat && !gameStarted) {
         const joinBtn = document.createElement('button')
         joinBtn.type = 'button'
@@ -218,7 +233,7 @@ export function renderPlayerSwitcher(
         })
         tile.append(addAiBtn)
       }
-    } else if (vm.isAi && hasOwnedSeat && callbacks.onRemoveAiSeat) {
+    } else if (vm.occupied && vm.isAi && hasOwnedSeat && !isReadOnly && callbacks.onRemoveAiSeat) {
       const removeAiBtn = document.createElement('button')
       removeAiBtn.type = 'button'
       removeAiBtn.className = 'switcher-seat-join switcher-seat-ai-remove'
@@ -239,8 +254,15 @@ export function renderPlayerSwitcher(
   container.replaceChildren(...tiles)
 }
 
-export function renderOpponentHandFan(container: HTMLElement, opponentSeat: SeatSnapshot | undefined): void {
-  const count = opponentSeat?.handCount ?? 0
+export function renderOpponentHandFan(
+  container: HTMLElement,
+  opponentSeat: SeatSnapshot | undefined,
+  options?: { revealHands?: boolean },
+): void {
+  const revealedCards = options?.revealHands && (opponentSeat?.handCards?.length ?? 0) > 0
+    ? opponentSeat!.handCards
+    : null
+  const count = revealedCards ? revealedCards.length : (opponentSeat?.handCount ?? 0)
   container.dataset.handCount = String(count)
   container.hidden = !opponentSeat || count === 0
 
@@ -249,21 +271,25 @@ export function renderOpponentHandFan(container: HTMLElement, opponentSeat: Seat
     return
   }
 
-  const visibleBacks = Math.min(count, 10)
-  const mid = (visibleBacks - 1) / 2
+  const visibleCount = Math.min(count, 10)
+  const mid = (visibleCount - 1) / 2
   const fragment = document.createDocumentFragment()
 
-  for (let i = 0; i < visibleBacks; i++) {
+  for (let i = 0; i < visibleCount; i++) {
     const offset = i - mid
     const angle = offset * 4.2
     const lift = Math.abs(offset) * Math.abs(offset) * 0.9
     const card = document.createElement('span')
-    card.className = 'opponent-hand-card-back'
+    const revealed = revealedCards?.[i]
+    card.className = revealed ? 'opponent-hand-card-back is-revealed' : 'opponent-hand-card-back'
     card.style.setProperty('--fan-angle', `${angle.toFixed(1)}deg`)
     card.style.setProperty('--fan-lift', `${lift.toFixed(1)}px`)
     const img = document.createElement('img')
-    img.src = '/card-back.webp'
-    img.alt = ''
+    img.src = revealed
+      ? ((revealed.isTransformed && revealed.backImageUrl ? revealed.backImageUrl : revealed.imageUrl) || '/card-back.webp')
+      : '/card-back.webp'
+    img.alt = revealed ? revealed.name : ''
+    if (revealed) img.title = revealed.name
     img.draggable = false
     card.append(img)
     fragment.append(card)
@@ -276,6 +302,128 @@ export function renderOpponentHandFan(container: HTMLElement, opponentSeat: Seat
   fragment.append(badge)
 
   container.replaceChildren(fragment)
+}
+
+export function resolveDisplayedHandSeat(
+  store: TableStore,
+  seats: readonly SeatSnapshot[] = store.getSeats(),
+): SeatSnapshot | undefined {
+  const isCompleted = store.isTableCompleted()
+  const mine = store.ownedSeat()
+  if (!isCompleted && mine) return mine
+  if (!isCompleted && !mine) {
+    const preferredId = store.getSpectatorBottomSeatId()
+    if (preferredId !== null) {
+      const target = seats.find((s) => s.id === preferredId)
+      if (target && target.handCards.length > 0) return target
+    }
+    return undefined
+  }
+  const resolved = resolveVisibleSeats(
+    seats,
+    players,
+    store.getTurnState(),
+    store.getSelectedOpponentSeatId(),
+    store.getSpectatorBottomSeatId(),
+    true,
+  )
+  return seats.find((s) => s.id === resolved.bottomSeatId)
+}
+
+export type TwoPlayerFocusViewDeps = {
+  socket: TableSocket
+  store: TableStore
+  opponentHandFan: HTMLElement
+  playerSwitcher: HTMLElement
+  toolsDrawer: HTMLElement
+  setToolsDrawerOpen: (open: boolean) => void
+  claimOrLeaveSeat: (seatId: number) => void
+  openAiSeatDialog: (seatId?: number) => Promise<void>
+  removeAiSeat: (seatId: number) => void
+  adjustSeatLife: (seatId: number, delta: number) => void
+  onRenderHand?: (seat: SeatSnapshot | undefined) => void
+}
+
+export function createTwoPlayerFocusController(deps: TwoPlayerFocusViewDeps) {
+  const {
+    socket,
+    store,
+    opponentHandFan,
+    playerSwitcher,
+    toolsDrawer,
+    setToolsDrawerOpen,
+    claimOrLeaveSeat,
+    openAiSeatDialog,
+    removeAiSeat,
+    adjustSeatLife,
+    onRenderHand,
+  } = deps
+
+  function applyTwoPlayerFocusView(): void {
+    const tableSeats = store.getSeats()
+    if (tableSeats.length === 0) return
+    const turnState = store.getTurnState()
+    const isCompleted = store.isTableCompleted()
+    const isReadOnly = store.isTableReadOnly()
+    const resolved = resolveVisibleSeats(
+      tableSeats,
+      players,
+      turnState,
+      store.getSelectedOpponentSeatId(),
+      store.getSpectatorBottomSeatId(),
+      isCompleted,
+    )
+    store.setSelectedOpponentSeatId(resolved.topSeatId)
+
+    for (const seat of tableSeats) {
+      const panel = document.querySelector<HTMLElement>(`.player-panel[data-player-id="${seat.id}"]`)
+      if (!panel) continue
+      const role = seat.id === resolved.bottomSeatId
+        ? 'self'
+        : seat.id === resolved.topSeatId
+          ? 'opponent'
+          : 'hidden'
+      panel.dataset.viewRole = role
+      panel.hidden = role === 'hidden'
+      panel.classList.toggle('is-hidden-seat', role === 'hidden')
+      panel.classList.toggle('is-view-self', role === 'self')
+      panel.classList.toggle('is-view-opponent', role === 'opponent')
+    }
+
+    const opponentSeat = tableSeats.find((seat) => seat.id === resolved.topSeatId)
+    renderOpponentHandFan(opponentHandFan, opponentSeat, { revealHands: isCompleted })
+    renderPlayerSwitcher(playerSwitcher, resolved.switcherSeats, {
+      connected: socket.connected,
+      hasOwnedSeat: Boolean(store.ownedSeat()),
+      isSpectator: resolved.isSpectator,
+      isCompleted,
+      isReadOnly,
+      gameStarted: (turnState.gameStarted === true || (turnState.rulesEnabled === true && turnState.turnNumber > 0))
+        && turnState.gameOver !== true,
+      callbacks: {
+        onSelectOpponent: (seatId) => {
+          store.setSelectedOpponentSeatId(seatId)
+          applyTwoPlayerFocusView()
+        },
+        onSelectSpectatorBottom: (seatId) => {
+          const prevBottom = resolved.bottomSeatId
+          if (prevBottom !== seatId) {
+            store.setSelectedOpponentSeatId(prevBottom)
+          }
+          store.setSpectatorBottomSeatId(seatId)
+          applyTwoPlayerFocusView()
+          onRenderHand?.(resolveDisplayedHandSeat(store, tableSeats))
+        },
+        onClaimOrLeaveSeat: claimOrLeaveSeat,
+        onAddAiSeat: isReadOnly ? undefined : (seatId) => { void openAiSeatDialog(seatId) },
+        onRemoveAiSeat: isReadOnly ? undefined : removeAiSeat,
+        onAdjustLife: adjustSeatLife,
+        onOpenSeatDetails: () => setToolsDrawerOpen(Boolean(toolsDrawer.hidden)),
+      },
+    })
+  }
+
+  return { applyTwoPlayerFocusView }
 }
 
 // RG1: Update each seat's Ring emblem badge (`[data-ring-status]`).

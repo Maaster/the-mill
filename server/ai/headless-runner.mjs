@@ -241,6 +241,7 @@ export async function runHeadlessGame({
     let lastFp = ''
     let sameFpCount = 0
     const activationCounts = new Map()
+    const payCostAttempts = new Map()
     const failedActionKeys = new Set()
     const mulligansTaken = Object.fromEntries(clients.map((c) => [c.seatId, 0]))
 
@@ -285,6 +286,7 @@ export async function runHeadlessGame({
         lastTurnNumber = ts.turnNumber ?? 0
         actionsThisTurn = 0
         activationCounts.clear()
+        payCostAttempts.clear()
       }
 
       const fp = buildStateFingerprint(st.seats, ts)
@@ -324,6 +326,7 @@ export async function runHeadlessGame({
           policy,
           failedActionKeys,
           activationCounts,
+          payCostAttempts,
           mulligansTaken: mulligansTaken[client.seatId],
           forcePass,
         })
@@ -343,6 +346,7 @@ export async function runHeadlessGame({
               rng,
               failedActionKeys,
               activationCounts,
+              payCostAttempts,
               mulligansTaken: mulligansTaken[client.seatId],
             })
             if (seatCandidates.length > 0) {
@@ -396,6 +400,13 @@ export async function runHeadlessGame({
         timeoutMs: stepTimeoutMs,
       })
 
+      if (action.payCostDecisionId && (!execRes.ok || !execRes.pendingReplacementOrder)) {
+        payCostAttempts.set(
+          action.payCostDecisionId,
+          (payCostAttempts.get(action.payCostDecisionId) ?? 0) + 1,
+        )
+      }
+
       if (execRes.ok) {
         await waitForStateSync(clients, prevVersions)
       }
@@ -440,6 +451,12 @@ export async function runHeadlessGame({
           && /\b(must attack|attack alone|must block|blocked by)\b/i.test(String(execRes.error ?? ''))
         ) {
           failedActionKeys.add('pass-priority:combat-decl')
+          continue
+        }
+
+        // If a payCost payment attempt failed (e.g. after tapping mana), fall back cleanly to 'decline' on next step
+        if (action.payCostDecisionId && !action.isPayCostDecline) {
+          if (action.actionKey) failedActionKeys.add(action.actionKey)
           continue
         }
 
@@ -546,6 +563,7 @@ export async function runHeadlessBatch({
         maxActionsPerTurn,
         maxTotalActions,
         stepTimeoutMs,
+        planechase,
         artifactsDir,
         verbose,
       })

@@ -1,6 +1,7 @@
 import { getBattlefieldTriggeredAbilities } from '../../card-rules.mjs'
 import { answerKeywordChoice } from '../../combat-rules.mjs'
 import { resumeHaltedProcedure } from '../../engine/index.mjs'
+import { getRedactedFaceDownStackLabel, isFaceDownStackItem } from '../../faces/face-down-identity.mjs'
 import { finalizeProcedureStepResult } from '../../rules-resolution/choice-dispatch.mjs'
 import {
   resolveCascade,
@@ -17,14 +18,52 @@ import {
 } from '../../rules-engine.mjs'
 import { respond } from './session-and-deck-handlers.mjs'
 
+function buildStackResolutionSummary(stackObject, viewerSeatId, queuedTriggerCount, events) {
+  return {
+    label: isFaceDownStackItem(stackObject) && stackObject.controllerSeatId !== viewerSeatId
+      ? getRedactedFaceDownStackLabel(stackObject)
+      : stackObject.label,
+    queuedTriggerCount: queuedTriggerCount ?? 0,
+    events: (events ?? []).map((event) => ({ type: event.type })),
+  }
+}
+
+function resumeAndFinalizeHaltedProcedure(ctx, seat, initialEvents) {
+  const { seats } = ctx
+  const turnState = ctx.getTurnState()
+  const pendingProcedure = turnState.pendingProcedure
+  if (!pendingProcedure?.halted) return null
+  const manaResume = pendingProcedure.kind === 'manaAbility'
+    ? pendingProcedure.manaAbilityResume
+    : undefined
+  const procedureEvents = [...(initialEvents ?? [])]
+  const resumed = resumeHaltedProcedure(seats, turnState, procedureEvents)
+  if (!resumed) return null
+  const finalized = finalizeProcedureStepResult(
+    seats,
+    turnState,
+    {
+      ...resumed,
+      controllerSeatId: pendingProcedure.controllerSeatId,
+      ...(resumed.status === 'done'
+        ? { bindings: structuredClone(pendingProcedure.continuation?.bindings ?? {}) }
+        : {}),
+    },
+    {
+      actorSeatId: seat.id,
+      manaResume,
+      events: procedureEvents,
+      triggerDefinitions: getBattlefieldTriggeredAbilities,
+    },
+  )
+  if (finalized.ok && finalized.turnState) {
+    ctx.setTurnState(finalized.turnState)
+  }
+  return finalized
+}
+
 export function registerPendingChoiceHandlers(socket, ctx) {
   const { seats, cardCatalog, log } = ctx
-  const isFaceDownStackSpell = (item) => Boolean(
-    item?.morphCast
-    || item?.disguiseCast
-    || item?.cardSnapshot?.isMorphedFaceDown
-    || item?.cardSnapshot?.isDisguisedFaceDown,
-  )
 
   socket.on('resolve-keyword-choice', (choice, acknowledge) => {
     const auth = ctx.requireActiveSeatedPlayer(socket.id, 'resolving this keyword choice')
@@ -58,24 +97,21 @@ export function registerPendingChoiceHandlers(socket, ctx) {
         includeEvents: !seat.pendingMadness,
       })
     }
-    if (seat.pendingMadness) {
-      ctx.clearUndoStack?.()
-      ctx.broadcastTable()
-      return respond(acknowledge, { ok: true, waitingForChoice: true })
-    }
     ctx.clearUndoStack?.()
     ctx.broadcastTable()
+    if (seat.pendingMadness) {
+      return respond(acknowledge, { ok: true, waitingForChoice: true })
+    }
     respond(acknowledge, {
       ok: true,
       ...(response.waitingForChoice || response.pendingKeywordChoice ? { waitingForChoice: true } : {}),
       ...(response.stackObject ? {
-        stackResolution: {
-          label: isFaceDownStackSpell(response.stackObject) && response.stackObject.controllerSeatId !== seat.id
-            ? 'Face-down creature spell'
-            : response.stackObject.label,
-          queuedTriggerCount: response.queuedTriggerCount ?? 0,
-          events: (response.events ?? []).map((event) => ({ type: event.type })),
-        },
+        stackResolution: buildStackResolutionSummary(
+          response.stackObject,
+          seat.id,
+          response.queuedTriggerCount,
+          response.events,
+        ),
       } : {}),
     })
   })
@@ -129,32 +165,9 @@ export function registerPendingChoiceHandlers(socket, ctx) {
         Object.assign(response, continuation)
       }
     } else if (!response.moreChoices && !seat.pendingLandcycling && turnState.pendingProcedure?.halted) {
-      const pendingProcedure = turnState.pendingProcedure
-      const manaResume = pendingProcedure.kind === 'manaAbility'
-        ? pendingProcedure.manaAbilityResume
-        : undefined
-      const procedureEvents = [...(response.events ?? [])]
-      const resumed = resumeHaltedProcedure(seats, turnState, procedureEvents)
-      if (resumed) {
-        haltedProcedureResult = finalizeProcedureStepResult(
-          seats,
-          turnState,
-          {
-            ...resumed,
-            controllerSeatId: pendingProcedure.controllerSeatId,
-            ...(resumed.status === 'done'
-              ? { bindings: structuredClone(pendingProcedure.continuation?.bindings ?? {}) }
-              : {}),
-          },
-          {
-            actorSeatId: seat.id,
-            manaResume,
-            events: procedureEvents,
-            triggerDefinitions: getBattlefieldTriggeredAbilities,
-          },
-        )
+      haltedProcedureResult = resumeAndFinalizeHaltedProcedure(ctx, seat, response.events)
+      if (haltedProcedureResult) {
         if (!haltedProcedureResult.ok) return respond(acknowledge, haltedProcedureResult)
-        if (haltedProcedureResult.turnState) ctx.setTurnState(haltedProcedureResult.turnState)
         if (haltedProcedureResult.queuedTriggerCount > 0) {
           response.queuedTriggerCount = haltedProcedureResult.queuedTriggerCount
         }
@@ -170,15 +183,16 @@ export function registerPendingChoiceHandlers(socket, ctx) {
         getBattlefieldTriggeredAbilities(seats, response.events, turnState),
       )
     }
+    const latestTurnState = ctx.getTurnState()
     if (!haltedProcedureResult
-      && !turnState.pendingKeywordChoice
-      && !turnState.pendingProcedure?.halted
-      && !turnState.pendingInspectionSeatId
-      && !turnState.gameOver) {
-      const activeSeat = seats.find((item) => item.id === turnState.activeSeatId && item.resumeToken && !item.isEliminated)
+      && !latestTurnState.pendingKeywordChoice
+      && !latestTurnState.pendingProcedure?.halted
+      && !latestTurnState.pendingInspectionSeatId
+      && !latestTurnState.gameOver) {
+      const activeSeat = seats.find((item) => item.id === latestTurnState.activeSeatId && item.resumeToken && !item.isEliminated)
         ?? seats.find((item) => item.resumeToken && !item.isEliminated)
-      turnState.prioritySeatId = activeSeat?.id ?? null
-      turnState.passedPrioritySeatIds = []
+      latestTurnState.prioritySeatId = activeSeat?.id ?? null
+      latestTurnState.passedPrioritySeatIds = []
     }
     if (response.moreChoices) {
       if (response.found) {
@@ -195,8 +209,8 @@ export function registerPendingChoiceHandlers(socket, ctx) {
           'card',
         )
       }
-      turnState.prioritySeatId = null
-      turnState.passedPrioritySeatIds = []
+      latestTurnState.prioritySeatId = null
+      latestTurnState.passedPrioritySeatIds = []
     } else if (response.beholded) {
       log.appendGameLogEntry(
         `${log.getGameLogPlayerName(seat)} revealed ${response.revealedCardName} to behold an Elf and untapped the searched land.`,
@@ -218,7 +232,7 @@ export function registerPendingChoiceHandlers(socket, ctx) {
           : response.destination === 'battlefield'
             ? `${log.getGameLogPlayerName(seat)} searched for a ${response.landType} card and put ${response.cardName} onto the battlefield.`
             : `${log.getGameLogPlayerName(seat)} searched for a ${response.landType} card, revealed ${response.cardName}, and put it into their hand.`,
-        'card',
+          'card',
       )
     } else if (response.declined) {
       log.appendGameLogEntry(
@@ -332,32 +346,9 @@ export function registerPendingChoiceHandlers(socket, ctx) {
       turnState.passedPrioritySeatIds = []
       delete turnState.pendingInspectionStackObjectId
       if (!pendingResolution && turnState.pendingProcedure?.halted) {
-        const pendingProcedure = turnState.pendingProcedure
-        const manaResume = pendingProcedure.kind === 'manaAbility'
-          ? pendingProcedure.manaAbilityResume
-          : undefined
-        const procedureEvents = [...(response.ruleEvents ?? [])]
-        const resumed = resumeHaltedProcedure(seats, turnState, procedureEvents)
-        if (resumed) {
-          const finalized = finalizeProcedureStepResult(
-            seats,
-            turnState,
-            {
-              ...resumed,
-              controllerSeatId: pendingProcedure.controllerSeatId,
-              ...(resumed.status === 'done'
-                ? { bindings: structuredClone(pendingProcedure.continuation?.bindings ?? {}) }
-                : {}),
-            },
-            {
-              actorSeatId: seat.id,
-              manaResume,
-              events: procedureEvents,
-              triggerDefinitions: getBattlefieldTriggeredAbilities,
-            },
-          )
+        const finalized = resumeAndFinalizeHaltedProcedure(ctx, seat, response.ruleEvents)
+        if (finalized) {
           if (!finalized.ok) return respond(acknowledge, finalized)
-          if (finalized.turnState) ctx.setTurnState(finalized.turnState)
           if (finalized.waitingForChoice) response.waitingForChoice = true
           if (finalized.queuedTriggerCount > 0) response.queuedTriggerCount = finalized.queuedTriggerCount
         }
@@ -376,14 +367,12 @@ export function registerPendingChoiceHandlers(socket, ctx) {
     respond(acknowledge, {
       ...response,
       ...(resumedStackResolution?.stackObject ? {
-        stackResolution: {
-          label: isFaceDownStackSpell(resumedStackResolution.stackObject)
-            && resumedStackResolution.stackObject.controllerSeatId !== seat.id
-            ? 'Face-down creature spell'
-            : resumedStackResolution.stackObject.label,
-          queuedTriggerCount: resumedStackResolution.queuedTriggerCount ?? 0,
-          events: (resumedStackResolution.events ?? []).map((event) => ({ type: event.type })),
-        },
+        stackResolution: buildStackResolutionSummary(
+          resumedStackResolution.stackObject,
+          seat.id,
+          resumedStackResolution.queuedTriggerCount,
+          resumedStackResolution.events,
+        ),
       } : {}),
     })
   })

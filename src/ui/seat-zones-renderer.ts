@@ -1,41 +1,30 @@
 import {
   manaColors,
+  type CardContextMenuOptions,
   type HandCard,
   type SeatSnapshot,
   type ServerResponse,
 } from '../models.ts'
-import { players } from '../app-shell.ts'
-import type { socket as SocketInstance } from '../services/socket.ts'
-import type { TableStore } from '../state/table-store.ts'
-import { getSeatDisplayName } from '../state/table-store.ts'
-import { buildCardInspectData } from './card-inspect.ts'
+import { players } from '../domain/card-lookup.ts'
+import type { TableSocket } from '../services/socket.ts'
+import { getSeatDisplayName, type TableStore } from '../state/table-store.ts'
+import { buildCardInspectData } from '../domain/card-inspect-model.ts'
 import type { createCardPreview } from './card-preview.ts'
 import type { PromptDialog } from './prompt-dialog.ts'
-import { renderOpponentHandFan, renderPlayerSwitcher } from './table-hud.ts'
 import {
   renderPlanechaseAndSubgameHud,
   renderSeatSupplementalHud,
 } from './supplemental-zones-renderer.ts'
-import { resolveVisibleSeats } from './table-view-model.ts'
 import { manaCostText } from '../../shared/mana-cost.ts'
-import type { CardContextMenuOptions } from '../features/card-context-menu.ts'
 
 type CardPreview = ReturnType<typeof createCardPreview>
 
-export type HandAndZonesRendererDeps = {
-  socket: typeof SocketInstance
+export type SeatZonesRendererDeps = {
+  socket: TableSocket
   store: TableStore
   cardPreview: CardPreview
   promptDialog: PromptDialog
-  opponentHandFan: HTMLElement
-  playerSwitcher: HTMLElement
-  toggleHandTrayButton: HTMLButtonElement
-  playerHandTray: HTMLElement
-  playerHandCount: HTMLElement
-  playerHandCards: HTMLDivElement
   resetBoardButton: HTMLButtonElement
-  toolsDrawer: HTMLElement
-  setToolsDrawerOpen: (open: boolean) => void
   setCardDragImage: (event: DragEvent, element: HTMLElement) => void
   openCardContextMenu: (
     event: MouseEvent,
@@ -47,9 +36,6 @@ export type HandAndZonesRendererDeps = {
   openRulesCastDialog: (card: HandCard, sourceZone?: 'hand' | 'commander' | 'libraryTop' | 'sideboard') => void
   activateKeywordAbility: (cardId: string, keyword: 'plot') => void
   drawSupplementalCard: (pile: 'attraction' | 'contraption') => void
-  claimOrLeaveSeat: (seatId: number) => void
-  openAiSeatDialog: (seatId?: number) => Promise<void>
-  removeAiSeat: (seatId: number) => void
   adjustSeatLife: (seatId: number, delta: number) => void
   showTableNotice: (message: string, state?: 'error' | 'success') => void
 }
@@ -75,213 +61,28 @@ function bindSteppedCounter(
   })
 }
 
-export function createHandAndZonesRenderer(deps: HandAndZonesRendererDeps) {
+export function createSeatZonesRenderer(deps: SeatZonesRendererDeps) {
   const {
     socket,
     store,
     cardPreview,
     promptDialog,
-    opponentHandFan,
-    playerSwitcher,
-    toggleHandTrayButton,
-    playerHandTray,
-    playerHandCount,
-    playerHandCards,
     resetBoardButton,
-    toolsDrawer,
-    setToolsDrawerOpen,
     setCardDragImage,
     openCardContextMenu,
     playLand,
     openRulesCastDialog,
     activateKeywordAbility,
     drawSupplementalCard,
-    claimOrLeaveSeat,
-    openAiSeatDialog,
-    removeAiSeat,
     adjustSeatLife,
     showTableNotice,
   } = deps
 
-  function applyTwoPlayerFocusView(): void {
-    const tableSeats = store.getSeats()
-    if (tableSeats.length === 0) return
-    const turnState = store.getTurnState()
-    const resolved = resolveVisibleSeats(
-      tableSeats,
-      players,
-      turnState,
-      store.getSelectedOpponentSeatId(),
-      store.getSpectatorBottomSeatId(),
-    )
-    store.setSelectedOpponentSeatId(resolved.topSeatId)
-
-    for (const seat of tableSeats) {
-      const panel = document.querySelector<HTMLElement>(`.player-panel[data-player-id="${seat.id}"]`)
-      if (!panel) continue
-      const role = seat.id === resolved.bottomSeatId
-        ? 'self'
-        : seat.id === resolved.topSeatId
-          ? 'opponent'
-          : 'hidden'
-      panel.dataset.viewRole = role
-      panel.hidden = role === 'hidden'
-      panel.classList.toggle('is-hidden-seat', role === 'hidden')
-      panel.classList.toggle('is-view-self', role === 'self')
-      panel.classList.toggle('is-view-opponent', role === 'opponent')
-    }
-
-    const opponentSeat = tableSeats.find((seat) => seat.id === resolved.topSeatId)
-    renderOpponentHandFan(opponentHandFan, opponentSeat)
-    const isReadOnly = store.isTableReadOnly()
-    renderPlayerSwitcher(playerSwitcher, resolved.switcherSeats, {
-      connected: socket.connected,
-      hasOwnedSeat: Boolean(store.ownedSeat()),
-      isSpectator: resolved.isSpectator,
-      gameStarted: (turnState.gameStarted === true || (turnState.rulesEnabled === true && turnState.turnNumber > 0))
-        && turnState.gameOver !== true,
-      callbacks: {
-        onSelectOpponent: (seatId) => {
-          store.setSelectedOpponentSeatId(seatId)
-          applyTwoPlayerFocusView()
-        },
-        onSelectSpectatorBottom: (seatId) => {
-          store.setSpectatorBottomSeatId(seatId)
-          applyTwoPlayerFocusView()
-        },
-        onClaimOrLeaveSeat: claimOrLeaveSeat,
-        onAddAiSeat: isReadOnly ? undefined : (seatId) => { void openAiSeatDialog(seatId) },
-        onRemoveAiSeat: isReadOnly ? undefined : removeAiSeat,
-        onAdjustLife: adjustSeatLife,
-        onOpenSeatDetails: () => setToolsDrawerOpen(Boolean(toolsDrawer.hidden)),
-      },
-    })
-  }
-
-  function renderHand(seat: SeatSnapshot | undefined): void {
-    const turnState = store.getTurnState()
-    playerHandTray.hidden = !seat
-    playerHandTray.classList.toggle('is-collapsed', store.isHandTrayCollapsed())
-    toggleHandTrayButton.hidden = !seat
-    const hand = seat?.handCards ?? []
-    playerHandCount.textContent = `${hand.length} ${hand.length === 1 ? 'card' : 'cards'}`
-    cardPreview.clearWithin(playerHandCards)
-    const handMid = (hand.length - 1) / 2
-    playerHandCards.replaceChildren(...hand.map((card, index) => {
-      const image = document.createElement('img')
-      const offset = index - handMid
-      const angle = Math.max(-14, Math.min(14, offset * (hand.length > 7 ? 2.2 : 3.4)))
-      const lift = Math.min(26, Math.abs(offset) * Math.abs(offset) * (hand.length > 7 ? 0.55 : 1.15))
-      image.style.setProperty('--fan-angle', `${angle.toFixed(1)}deg`)
-      image.style.setProperty('--fan-lift', `${lift.toFixed(1)}px`)
-      const imageUrl = card.isTransformed && card.backImageUrl ? card.backImageUrl : card.imageUrl
-      const imageName = card.isTransformed ? `${card.name} (transformed)` : card.name
-      const hasIntensity = card.keywords?.some((keyword) =>
-        keyword.toLocaleLowerCase('en') === 'intensity')
-        || Number.isSafeInteger(card.intensity)
-        || Number.isSafeInteger(card.startingIntensity)
-      const accessibleImageName = hasIntensity
-        ? `${imageName} (Intensity ${card.intensity ?? card.startingIntensity ?? 0})`
-        : imageName
-      image.src = imageUrl
-      image.alt = accessibleImageName
-      image.title = accessibleImageName
-      image.loading = 'lazy'
-      image.draggable = Boolean(seat?.isMine) && socket.connected
-      image.dataset.handCardId = card.id
-      const hasPriority = seat?.isMine === true
-        && turnState.rulesEnabled === true
-        && turnState.prioritySeatId === seat.id
-      const sorceryWindow = seat?.isMine === true
-        && turnState.activeSeatId === seat.id
-        && ['precombatMain', 'postcombatMain'].includes(turnState.step ?? '')
-        && (turnState.stack ?? []).length === 0
-      const landPlayLimit = seat?.unlimitedLandPlays === true
-        ? Number.POSITIVE_INFINITY
-        : 1 + (turnState.additionalLandPlaysThisTurn ?? 0) + (seat?.additionalLandPlays ?? 0)
-      const landPlaysUsed = turnState.landPlaysThisTurn
-        ?? (turnState.landPlayUsedThisTurn === true ? 1 : 0)
-      const canPlayLand = Boolean(card.landRulesSupported || card.landManaOptions?.length)
-        && hasPriority
-        && sorceryWindow
-        && landPlaysUsed < landPlayLimit
-      const canBeginWithGemstone = card.landEntryChoice?.kind === 'gemstoneCavernsOpeningHand'
-        && seat?.isMine === true
-        && turnState.turnNumber === 1
-        && turnState.activeSeatId !== seat.id
-        && turnState.gemstoneCavernsOpeningWindowOpen === true
-        && (seat.handCards ?? []).some((handCard) => handCard.id !== card.id)
-      const requiresSorceryWindow = card.rulesSpell?.speed === 'sorcery'
-        && card.rulesSpell.flash !== true
-        // KC5: castable at instant speed for {N} more.
-        && card.rulesSpell.flashCost === undefined
-      const canCast = Boolean(card.rulesSpell)
-        && hasPriority
-        && (!requiresSorceryWindow || sorceryWindow)
-      if (card.landRulesSupported && turnState.rulesEnabled) {
-        image.title = canBeginWithGemstone
-          ? `Begin the game with ${card.name}`
-          : canPlayLand
-            ? `Play ${card.name}`
-            : landPlaysUsed >= landPlayLimit
-              ? `${imageName} — your land plays for this turn are used.`
-              : `${imageName} — play during your main phase with priority and an empty stack.`
-      }
-      if (card.rulesSpell && !canCast) {
-        image.title = requiresSorceryWindow
-          ? `${imageName} — cast only during your main phase with priority and an empty stack.`
-          : `${imageName} — cast when you have priority.`
-      }
-      if (canPlayLand || canBeginWithGemstone) {
-        image.classList.add('is-rules-castable')
-        image.tabIndex = 0
-        image.setAttribute('role', 'button')
-        image.setAttribute('aria-label', canBeginWithGemstone
-          ? `Begin with ${card.name}`
-          : `Play ${card.name}`)
-        image.addEventListener('click', () => playLand(card.id))
-        image.addEventListener('keydown', (event) => {
-          if (event.key !== 'Enter' && event.key !== ' ') return
-          event.preventDefault()
-          playLand(card.id)
-        })
-      } else if (canCast) {
-        image.classList.add('is-rules-castable')
-        image.tabIndex = 0
-        image.setAttribute('role', 'button')
-        image.setAttribute('aria-label', `Cast ${card.name}`)
-        image.title = `Cast ${card.name}`
-        image.addEventListener('click', () => openRulesCastDialog(card))
-        image.addEventListener('keydown', (event) => {
-          if (event.key !== 'Enter' && event.key !== ' ') return
-          event.preventDefault()
-          openRulesCastDialog(card)
-        })
-      }
-      image.addEventListener('dragstart', (event) => {
-        setCardDragImage(event, image)
-        event.dataTransfer?.setData('application/x-the-mill-card', JSON.stringify({ source: 'hand', id: card.id }))
-        if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'
-      })
-      image.addEventListener('contextmenu', (event) => openCardContextMenu(event, image, card.id, {
-        isTransformed: Boolean(card.isTransformed),
-        showTransform: Boolean(card.backImageUrl),
-        showSort: true,
-      }))
-      image.addEventListener('dragend', () => image.classList.remove('is-reorder-target'))
-      cardPreview.attach(
-        image,
-        imageUrl,
-        imageName,
-        () => buildCardInspectData(card, store.getSeats(), store.getTurnState(), getSeatDisplayName, seat ? `Hand · ${getSeatDisplayName(seat)}` : 'Hand'),
-      )
-      return image
-    }))
-    cardPreview.refresh()
-  }
+  const isReadOnly = (): boolean => typeof store.isTableReadOnly === 'function' && store.isTableReadOnly()
 
   function renderCommandZones(seat: SeatSnapshot): void {
     const turnState = store.getTurnState()
+    const locked = isReadOnly()
     const panel = document.querySelector<HTMLElement>(`.player-panel[data-player-id="${seat.id}"]`)!
     const hasBothPartnerAndCompanion = Boolean(seat.partnerCommanderCard && seat.companionCard)
     const zones: {
@@ -343,7 +144,7 @@ export function createHandAndZonesRenderer(deps: HandAndZonesRendererDeps) {
       if (zone.counter && zone.count !== undefined) {
         const counter = panel.querySelector<HTMLButtonElement>(`[data-command-counter="${zone.counter}-${seat.id}"]`)!
         counter.textContent = String(zone.count)
-        counter.disabled = !socket.connected || !seat.isMine
+        counter.disabled = !socket.connected || locked || !seat.isMine
         counter.setAttribute('aria-label', `${players[seat.id - 1].seat} ${zone.label} count: ${zone.count}`)
       }
       cardPreview.clearWithin(slot)
@@ -351,7 +152,7 @@ export function createHandAndZonesRenderer(deps: HandAndZonesRendererDeps) {
       if (!zone.card) {
         const empty = document.createElement('span')
         empty.className = 'command-zone-empty'
-        empty.textContent = seat.isMine ? 'Drop card' : 'Empty'
+        empty.textContent = seat.isMine && !locked ? 'Drop card' : 'Empty'
         slot.append(empty)
         continue
       }
@@ -359,13 +160,17 @@ export function createHandAndZonesRenderer(deps: HandAndZonesRendererDeps) {
       const cardButton = document.createElement('button')
       cardButton.type = 'button'
       cardButton.className = 'command-zone-card'
-      cardButton.draggable = socket.connected && seat.isMine && !turnState.rulesEnabled
-      cardButton.title = turnState.rulesEnabled
+      cardButton.draggable = !locked && socket.connected && seat.isMine && !turnState.rulesEnabled
+      cardButton.title = turnState.rulesEnabled || locked
         ? `${zone.card.name} (${zone.label} zone)`
         : `Drag ${zone.card.name} out of the ${zone.label} zone`
       cardButton.setAttribute('aria-label', `${zone.card.name}, ${zone.label} zone`)
       cardButton.dataset.commandCardId = zone.card.id
       cardButton.addEventListener('dragstart', (event) => {
+        if (isReadOnly()) {
+          event.preventDefault()
+          return
+        }
         setCardDragImage(event, cardButton.querySelector('img') ?? cardButton)
         event.dataTransfer?.setData('application/x-the-mill-card', JSON.stringify({
           source: zone.name === 'companion-extra' ? 'companion' : zone.name,
@@ -378,9 +183,11 @@ export function createHandAndZonesRenderer(deps: HandAndZonesRendererDeps) {
         showTransform: Boolean(zone.card!.backImageUrl),
       }))
       const isCommanderCard = zone.card === seat.commanderCard || zone.card === seat.partnerCommanderCard
-      if (isCommanderCard && seat.isMine && turnState.rulesEnabled && zone.card.rulesSpell) {
+      if (!locked && isCommanderCard && seat.isMine && turnState.rulesEnabled && zone.card.rulesSpell) {
         cardButton.title = `Click to cast ${zone.card.name} from the command zone`
-        cardButton.addEventListener('click', () => openRulesCastDialog(zone.card!, 'commander'))
+        cardButton.addEventListener('click', () => {
+          if (!isReadOnly()) openRulesCastDialog(zone.card!, 'commander')
+        })
       }
 
       const image = document.createElement('img')
@@ -400,6 +207,7 @@ export function createHandAndZonesRenderer(deps: HandAndZonesRendererDeps) {
   }
 
   function renderSupplementalLibrary(seat: SeatSnapshot): void {
+    const locked = isReadOnly()
     const panel = document.querySelector<HTMLElement>(`.player-panel[data-player-id="${seat.id}"]`)!
     const zone = panel.querySelector<HTMLElement>(`[data-special-library-zone="${seat.id}"]`)!
     const stacks = panel.querySelector<HTMLDivElement>(`[data-supplemental-stacks="${seat.id}"]`)!
@@ -422,9 +230,9 @@ export function createHandAndZonesRenderer(deps: HandAndZonesRendererDeps) {
       button.type = 'button'
       button.className = 'supplemental-library-pile'
       button.dataset.pileType = pile.key
-      button.draggable = socket.connected && seat.isMine
-      button.disabled = !socket.connected
-      button.title = seat.isMine
+      button.draggable = !locked && socket.connected && seat.isMine
+      button.disabled = !socket.connected || locked
+      button.title = seat.isMine && !locked
         ? `${pile.label} deck: ${pile.count} cards. Drag to your hand to draw or to a battlefield to play. Right-click to search.`
         : `${pile.label} deck: ${pile.count} cards. Right-click to search.`
       button.setAttribute('aria-label', button.title)
@@ -434,23 +242,30 @@ export function createHandAndZonesRenderer(deps: HandAndZonesRendererDeps) {
       stack.append(document.createElement('span'), document.createElement('span'), document.createElement('span'))
       button.append(stack)
       button.addEventListener('dragstart', (event) => {
+        if (isReadOnly()) {
+          event.preventDefault()
+          return
+        }
         setCardDragImage(event, stack)
         event.dataTransfer?.setData('application/x-the-mill-card', JSON.stringify({ source: 'supplemental-pile', pile: pile.key }))
         if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move'
       })
-      button.addEventListener('click', () => { if (seat.isMine) drawSupplementalCard(pile.key) })
+      button.addEventListener('click', () => {
+        if (seat.isMine && !isReadOnly()) drawSupplementalCard(pile.key)
+      })
       return button
     }))
   }
 
   function renderManaCounters(seat: SeatSnapshot): void {
     const turnState = store.getTurnState()
+    const locked = isReadOnly()
     const panel = document.querySelector<HTMLElement>(`.player-panel[data-player-id="${seat.id}"]`)!
     for (const color of [...manaColors, { id: 'colorless', label: 'Colorless' }] as const) {
       const value = seat.manaCounters[color.id]
       const button = panel.querySelector<HTMLButtonElement>(`[data-mana-counter="${color.id}-${seat.id}"]`)!
       button.querySelector<HTMLElement>(`[data-mana-value="${color.id}-${seat.id}"]`)!.textContent = String(value)
-      button.disabled = !socket.connected || !seat.isMine
+      button.disabled = !socket.connected || locked || !seat.isMine
       button.setAttribute('aria-label', `${players[seat.id - 1].seat} ${color.label} mana: ${value}`)
       button.title = turnState.rulesEnabled
         ? `${color.label} mana pool: basic lands add mana automatically; left-click/Up to add manually, right-click/Down to subtract.`
@@ -459,6 +274,7 @@ export function createHandAndZonesRenderer(deps: HandAndZonesRendererDeps) {
   }
 
   function renderCommanderDamage(seat: SeatSnapshot): void {
+    const locked = isReadOnly()
     const panel = document.querySelector<HTMLElement>(`.player-panel[data-player-id="${seat.id}"]`)!
     panel.querySelectorAll<HTMLButtonElement>('[data-damage-target]').forEach((button) => {
       const sourceSeatId = Number(button.dataset.damageSource)
@@ -467,7 +283,7 @@ export function createHandAndZonesRenderer(deps: HandAndZonesRendererDeps) {
       if (!source) return
       const damage = seat.commanderDamage?.[sourceSeatId]?.[kind] ?? 0
       panel.querySelector<HTMLElement>(`[data-damage-value="${seat.id}-${sourceSeatId}-${kind}"]`)!.textContent = String(damage)
-      button.disabled = !socket.connected || !seat.isMine
+      button.disabled = !socket.connected || locked || !seat.isMine
       button.dataset.lethal = String(damage >= 21)
       button.setAttribute('aria-label', `${source.seat} ${kind} damage to ${getSeatDisplayName(seat)}: ${damage}. Left-click or press Up to add 1; right-click or press Down to subtract 1.`)
     })
@@ -479,6 +295,7 @@ export function createHandAndZonesRenderer(deps: HandAndZonesRendererDeps) {
     mine: SeatSnapshot | undefined,
   ): void {
     const turnState = store.getTurnState()
+    const locked = isReadOnly()
     const panel = document.querySelector<HTMLElement>(`.player-panel[data-player-id="${seat.id}"]`)!
     const youTag = panel.querySelector<HTMLElement>(`[data-you-tag="${seat.id}"]`)!
     const eliminatedTag = panel.querySelector<HTMLElement>(`[data-eliminated-tag="${seat.id}"]`)!
@@ -486,20 +303,19 @@ export function createHandAndZonesRenderer(deps: HandAndZonesRendererDeps) {
     const isConnected = socket.connected
     const libraryStack = panel.querySelector<HTMLElement>('[data-library-stack]')!
     const libraryTopButton = panel.querySelector<HTMLButtonElement>('[data-library-top-card]')!
-    libraryStack.draggable = isConnected && seat.isMine && seat.deckCount > 0 && !turnState.rulesEnabled
+    libraryStack.draggable = !locked && isConnected && seat.isMine && seat.deckCount > 0 && !turnState.rulesEnabled
     libraryStack.classList.toggle('is-empty', seat.deckCount === 0)
     const libraryTopCard = seat.libraryTopCard
     const canCastOrPlayFromTop = seat.canPlayTopCard === true
-    // RV44: "You may plot nonland cards from the top of your library."
     const plotFromTop = libraryTopCard?.rulesKeywordAbilities?.plot
     libraryTopButton.hidden = !libraryTopCard
     libraryTopButton.textContent = libraryTopCard ? `Top: ${libraryTopCard.name}` : ''
     libraryTopButton.title = libraryTopCard
       ? `${libraryTopCard.name} is on top of your library. Click to play or cast it if permitted.`
       : ''
-    libraryTopButton.disabled = !isConnected || !seat.isMine || !(canCastOrPlayFromTop || plotFromTop)
+    libraryTopButton.disabled = !isConnected || locked || !seat.isMine || !(canCastOrPlayFromTop || plotFromTop)
     libraryTopButton.onclick = () => {
-      if (!libraryTopCard || !seat.isMine) return
+      if (!libraryTopCard || !seat.isMine || isReadOnly()) return
       void (async () => {
         if (plotFromTop && await promptDialog.confirm(
           libraryTopCard.name,
@@ -522,13 +338,13 @@ export function createHandAndZonesRenderer(deps: HandAndZonesRendererDeps) {
     const gameOngoing = (turnState.gameStarted === true || (turnState.rulesEnabled === true && turnState.turnNumber > 0))
       && turnState.gameOver !== true
     const anySeatOccupied = seats.some((item) => item.occupied)
-    resetBoardButton.disabled = !isConnected || ((anySeatOccupied || gameOngoing) && !mine)
+    resetBoardButton.disabled = !isConnected || locked || ((anySeatOccupied || gameOngoing) && !mine)
 
     youTag.hidden = !seat.isMine
     const renameButton = panel.querySelector<HTMLButtonElement>(`[data-rename-seat="${seat.id}"]`)
     if (renameButton) {
       renameButton.hidden = !seat.isMine
-      renameButton.disabled = !isConnected
+      renameButton.disabled = !isConnected || locked
     }
     eliminatedTag.hidden = !seat.isEliminated
     const seatPill = panel.querySelector<HTMLElement>(`[data-seat-pill="${seat.id}"]`)
@@ -539,7 +355,7 @@ export function createHandAndZonesRenderer(deps: HandAndZonesRendererDeps) {
     panel.setAttribute('aria-label', `${seat.playerName ?? 'Open seat'}, ${players[seat.id - 1].seat}${seat.isEliminated ? ', eliminated' : ''}`)
     seatButton.dataset.state = seat.isMine ? 'mine' : seat.occupied ? 'occupied' : 'open'
     seatButton.textContent = seat.isMine ? 'Leave seat' : seat.occupied ? 'Taken' : gameOngoing ? 'In progress' : 'Take seat'
-    seatButton.disabled = !isConnected || (!seat.isMine && (seat.occupied || Boolean(mine) || gameOngoing))
+    seatButton.disabled = !isConnected || locked || (!seat.isMine && (seat.occupied || Boolean(mine) || gameOngoing))
     document.querySelector(`[data-life-total="${seat.id}"]`)!.textContent = String(seat.lifeTotal)
     const speedValue = seat.speed ?? 0
     const speedDisplay = document.querySelector<HTMLElement>(`[data-speed="${seat.id}"]`)!
@@ -559,7 +375,7 @@ export function createHandAndZonesRenderer(deps: HandAndZonesRendererDeps) {
     document.querySelector<HTMLElement>(`[data-city-blessing="${seat.id}"]`)!.hidden = seat.hasCityBlessing !== true
     document.querySelector<HTMLElement>(`[data-enduring-story="${seat.id}"]`)!.hidden = seat.hasEnduringStory !== true
     document.querySelectorAll<HTMLButtonElement>(`[data-life-seat="${seat.id}"]`).forEach((button) => {
-      button.disabled = !isConnected || !seat.isMine || seat.isEliminated
+      button.disabled = !isConnected || locked || !seat.isMine || seat.isEliminated
     })
 
     document.querySelector(`[data-deck-count="${seat.id}"]`)!.textContent = String(seat.deckCount)
@@ -581,22 +397,16 @@ export function createHandAndZonesRenderer(deps: HandAndZonesRendererDeps) {
       String(seat.phasedOutCards?.length ?? 0)
   }
 
-  toggleHandTrayButton.addEventListener('click', () => {
-    const collapsed = !store.isHandTrayCollapsed()
-    store.setHandTrayCollapsed(collapsed)
-    playerHandTray.classList.toggle('is-collapsed', collapsed)
-    toggleHandTrayButton.setAttribute('aria-expanded', String(!collapsed))
-    toggleHandTrayButton.textContent = collapsed ? 'Hand ▴' : 'Hand ▾'
-  })
-
   document.querySelectorAll<HTMLButtonElement>('[data-life-adjust]').forEach((button) => {
     button.addEventListener('click', () => {
+      if (isReadOnly()) return
       adjustSeatLife(Number(button.dataset.lifeSeat), Number(button.dataset.lifeAdjust))
     })
   })
 
   document.querySelectorAll<HTMLButtonElement>('[data-command-counter]').forEach((button) => {
     bindSteppedCounter(button, 2, (delta) => {
+      if (isReadOnly()) return
       const [zone, seatIdValue] = (button.dataset.commandCounter ?? '').split('-')
       const seat = store.getSeats().find((item) => item.id === Number(seatIdValue))
       if (!socket.connected || !seat?.isMine || (zone !== 'commander' && zone !== 'partner')) return
@@ -609,6 +419,7 @@ export function createHandAndZonesRenderer(deps: HandAndZonesRendererDeps) {
 
   document.querySelectorAll<HTMLButtonElement>('[data-mana-counter]').forEach((button) => {
     bindSteppedCounter(button, 1, (delta) => {
+      if (isReadOnly()) return
       const [colorId, seatIdValue] = (button.dataset.manaCounter ?? '').split('-')
       const color = colorId === 'colorless' ? 'colorless' : manaColors.find((entry) => entry.id === colorId)?.id
       const seat = store.getSeats().find((item) => item.id === Number(seatIdValue))
@@ -622,6 +433,7 @@ export function createHandAndZonesRenderer(deps: HandAndZonesRendererDeps) {
 
   document.querySelectorAll<HTMLButtonElement>('[data-damage-target]').forEach((button) => {
     bindSteppedCounter(button, 1, (delta) => {
+      if (isReadOnly()) return
       const targetSeat = store.getSeats().find((seat) => seat.id === Number(button.dataset.damageTarget))
       if (!socket.connected || !targetSeat?.isMine) return
       const sourceSeatId = Number(button.dataset.damageSource)
@@ -638,13 +450,12 @@ export function createHandAndZonesRenderer(deps: HandAndZonesRendererDeps) {
       turnState: store.getTurnState(),
       mine: store.ownedSeat(),
       isConnected: socket.connected,
+      isReadOnly: isReadOnly(),
       socket,
     })
   }
 
   return {
-    applyTwoPlayerFocusView,
-    renderHand,
     renderCommandZones,
     renderSupplementalLibrary,
     renderManaCounters,

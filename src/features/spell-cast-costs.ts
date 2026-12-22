@@ -2,12 +2,12 @@
 // Delegates dynamic keyword control creation to spell-cast-cost-controls.ts.
 
 import type { CastCostPart, RulesSpellSummary, SeatSnapshot, TurnState } from '../models.ts'
-import { manaCostText } from '../../shared/mana-cost.ts'
-import { costPartZoneCards } from './activation-cost-parts.ts'
+import { isValidManaCost, manaCostText } from '../../shared/mana-cost.ts'
 import {
   applicableStaticCastOffers,
   castCostCandidates,
   costPartNeedsChoice,
+  costPartZoneCards,
   costPayments,
   isFreeStaticCastOffer,
   permissionCastCosts,
@@ -17,7 +17,6 @@ import {
 import {
   buildCheckboxOption,
   buildSelectOption,
-  isValidManaCost,
 } from './action-declaration-pipeline.ts'
 import {
   ALT_COST_CLIENT_ZONES,

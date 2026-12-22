@@ -159,7 +159,7 @@ export function hasRequiredCardColumns(database) {
   return REQUIRED_CARD_COLUMNS.every((column) => columnNames.has(column))
 }
 
-export function toWebpImageUrl(imageUrl) {
+function toWebpImageUrl(imageUrl) {
   if (typeof imageUrl !== 'string') return imageUrl
   return imageUrl.replace(
     /^(https:\/\/cards\.scryfall\.io)\/normal\/(.+)\.jpg([?#].*)?$/i,

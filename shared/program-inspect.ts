@@ -12,7 +12,7 @@ function valueHasStep(value: unknown, predicate: (step: StepRecord) => boolean):
 }
 
 // Whether a compiled instruction's program contains a step matching `predicate`.
-export function programHasStep(instruction: unknown, predicate: (step: StepRecord) => boolean): boolean {
+function programHasStep(instruction: unknown, predicate: (step: StepRecord) => boolean): boolean {
   const inst = instruction as StepRecord | null | undefined
   return inst?.type === 'effectProgram' && valueHasStep(inst.program, predicate)
 }

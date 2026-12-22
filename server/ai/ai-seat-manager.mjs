@@ -5,7 +5,7 @@
 
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
-import { loadDeckPool, parseFlexibleDecklist, resolveDeckFromCatalog } from './deck-loader.mjs'
+import { getBuiltinFallbackDecks, loadDeckPool } from './deck-loader.mjs'
 import { createRng } from './bot-core.mjs'
 import {
   buildStateFingerprint,
@@ -15,120 +15,7 @@ import {
   selectBotAction,
 } from './socket-bot-driver.mjs'
 
-const BUILTIN_FALLBACK_CARDS = {
-  'omnath, locus of mana': {
-    name: 'Omnath, Locus of Mana',
-    type_line: 'Legendary Creature — Elemental',
-    mana_cost: '{2}{G}',
-    cmc: 3,
-    power: '1',
-    toughness: '1',
-    oracle_text: "You don't lose unspent green mana as steps and phases end.\nOmnath, Locus of Mana gets +1/+1 for each unspent green mana you have.",
-  },
-  forest: {
-    name: 'Forest',
-    type_line: 'Basic Land — Forest',
-    cmc: 0,
-    oracle_text: '({T}: Add {G}.)',
-  },
-  'llanowar elves': {
-    name: 'Llanowar Elves',
-    type_line: 'Creature — Elf Druid',
-    mana_cost: '{G}',
-    cmc: 1,
-    power: '1',
-    toughness: '1',
-    oracle_text: '{T}: Add {G}.',
-  },
-  'grizzly bears': {
-    name: 'Grizzly Bears',
-    type_line: 'Creature — Bear',
-    mana_cost: '{1}{G}',
-    cmc: 2,
-    power: '2',
-    toughness: '2',
-    oracle_text: '',
-  },
-  'leatherback baloth': {
-    name: 'Leatherback Baloth',
-    type_line: 'Creature — Beast',
-    mana_cost: '{G}{G}{G}',
-    cmc: 3,
-    power: '4',
-    toughness: '5',
-    oracle_text: '',
-  },
-  'krenko, mob boss': {
-    name: 'Krenko, Mob Boss',
-    type_line: 'Legendary Creature — Goblin Warrior',
-    mana_cost: '{2}{R}{R}',
-    cmc: 4,
-    power: '3',
-    toughness: '3',
-    oracle_text: '{T}: Create X 1/1 red Goblin creature tokens, where X is the number of Goblins you control.',
-  },
-  mountain: {
-    name: 'Mountain',
-    type_line: 'Basic Land — Mountain',
-    cmc: 0,
-    oracle_text: '({T}: Add {R}.)',
-  },
-  'goblin piker': {
-    name: 'Goblin Piker',
-    type_line: 'Creature — Goblin Warrior',
-    mana_cost: '{1}{R}',
-    cmc: 2,
-    power: '2',
-    toughness: '1',
-    oracle_text: '',
-  },
-  'lightning bolt': {
-    name: 'Lightning Bolt',
-    type_line: 'Instant',
-    mana_cost: '{R}',
-    cmc: 1,
-    oracle_text: 'Lightning Bolt deals 3 damage to any target.',
-  },
-  'shivan dragon': {
-    name: 'Shivan Dragon',
-    type_line: 'Creature — Dragon',
-    mana_cost: '{4}{R}{R}',
-    cmc: 6,
-    power: '5',
-    toughness: '5',
-    keywords: ['Flying'],
-    oracle_text: 'Flying\n{R}: Shivan Dragon gets +1/+0 until end of turn.',
-  },
-}
-
-const BUILTIN_FALLBACK_DECK_SPECS = [
-  {
-    deckName: 'Mono-Green Baseline',
-    decklist: `
-Commander
-1 Omnath, Locus of Mana
-
-Deck
-40 Forest
-15 Llanowar Elves
-24 Grizzly Bears
-20 Leatherback Baloth
-`,
-  },
-  {
-    deckName: 'Mono-Red Baseline',
-    decklist: `
-Commander
-1 Krenko, Mob Boss
-
-Deck
-40 Mountain
-24 Goblin Piker
-15 Lightning Bolt
-20 Shivan Dragon
-`,
-  },
-]
+const MAX_SAME_FP_ATTEMPTS = 25
 
 function isCommanderReadyDeck(deck) {
   const cmdCount = deck?.commanderCards?.length ?? 0
@@ -150,6 +37,7 @@ export function createAiSeatManager({
   const activeBots = new Map()
   const pendingSeatAdditions = new Set()
   let cachedPoolDecks = null
+  let lifecycleEpoch = 0
 
   function getPoolDecks(forceReload = false) {
     if (!forceReload && cachedPoolDecks !== null) return cachedPoolDecks
@@ -164,22 +52,6 @@ export function createAiSeatManager({
     })
     cachedPoolDecks = decks
     return cachedPoolDecks
-  }
-
-  function getBuiltinFallbackDecks() {
-    const fallbackCatalog = {
-      findPlayableCardByName(name) {
-        const fromCatalog = typeof cardCatalog?.findPlayableCardByName === 'function'
-          ? cardCatalog.findPlayableCardByName(name)
-          : null
-        if (fromCatalog) return fromCatalog
-        return BUILTIN_FALLBACK_CARDS[String(name ?? '').trim().toLowerCase()] ?? null
-      },
-    }
-    return BUILTIN_FALLBACK_DECK_SPECS.map((spec) =>
-      resolveDeckFromCatalog(parseFlexibleDecklist(spec.decklist), fallbackCatalog, {
-        deckName: spec.deckName,
-      }))
   }
 
   function listAvailableDecks() {
@@ -209,7 +81,7 @@ export function createAiSeatManager({
       })
     }
     if (!items.some((item) => item.commanderReady)) {
-      for (const d of getBuiltinFallbackDecks()) {
+      for (const d of getBuiltinFallbackDecks(cardCatalog)) {
         const cmdCount = d.commanderCards?.length ?? 0
         items.push({
           id: `pool:${d.deckName}`,
@@ -243,12 +115,11 @@ export function createAiSeatManager({
     if (deckSource === 'pool' && deckId) {
       const cleanName = String(deckId).replace(/^pool:/, '')
       const found = getPoolDecks(true).find((d) => d.deckName === cleanName)
-        ?? getBuiltinFallbackDecks().find((d) => d.deckName === cleanName)
+        ?? getBuiltinFallbackDecks(cardCatalog).find((d) => d.deckName === cleanName)
       if (!found) return { ok: false, error: 'Selected AI deck was not found.' }
       return { ok: true, deck: found }
     }
 
-    // Random: prefer Commander-ready decks from pool first, then savedDecks, then built-in fallback baselines
     const poolReady = getPoolDecks(true).filter(isCommanderReadyDeck)
     const savedReady = (savedDecks ?? [])
       .filter(isCommanderReadyDeck)
@@ -263,12 +134,239 @@ export function createAiSeatManager({
       ? poolReady
       : savedReady.length > 0
         ? savedReady
-        : getBuiltinFallbackDecks().filter(isCommanderReadyDeck)
+        : getBuiltinFallbackDecks(cardCatalog).filter(isCommanderReadyDeck)
     if (candidates.length === 0) {
       return { ok: false, error: 'No Commander-ready deck available in data/ai-decks/ or Saved Decks.' }
     }
     const picked = candidates[Math.floor(Math.random() * candidates.length)]
     return { ok: true, deck: picked }
+  }
+
+  async function connectAndCreateBotSession({
+    seatId,
+    serverUrl,
+    policy = 'v1',
+    stepDelayMs = defaultStepDelayMs,
+    seed = null,
+    startEpoch,
+    connectErrorPrefix = 'Unable to connect AI seat',
+  }) {
+    let bot = null
+    let scheduleTick = () => {}
+
+    let conn
+    try {
+      conn = await connectBotSocket(serverUrl, {
+        timeoutMs: 5000,
+        tableId,
+        onStateChange: (nextState) => {
+          if (!bot || !bot.ready || bot.stopped || startEpoch !== lifecycleEpoch) return
+          if (bot.halted) {
+            const nextFp = buildStateFingerprint(nextState.seats, nextState.turnState, seatId)
+            const fpChanged = Boolean(nextFp) && nextFp !== bot.haltedFp
+            const seqAdvanced = typeof nextState.stateSeq === 'number'
+              && nextState.stateSeq > bot.haltedStateSeq
+              && bot.sameFpCount < MAX_SAME_FP_ATTEMPTS
+            if (!fpChanged && !seqAdvanced) return
+            bot.halted = false
+            if (!fpChanged && seqAdvanced) {
+              bot.failedActionKeys.clear()
+              bot.consecutiveRejections = 0
+            }
+          }
+          scheduleTick()
+        },
+        onDisconnect: () => {
+          if (!bot) return
+          bot.stopped = true
+          if (bot.timer) {
+            clearTimeout(bot.timer)
+            bot.timer = null
+          }
+          if (activeBots.get(seatId) === bot) {
+            activeBots.delete(seatId)
+          }
+        },
+      })
+    } catch (err) {
+      return {
+        ok: false,
+        error: `${connectErrorPrefix}: ${err instanceof Error ? err.message : String(err)}`,
+      }
+    }
+
+    if (startEpoch !== lifecycleEpoch) {
+      conn.socket.disconnect()
+      return { ok: false, cancelled: true, error: 'AI seat lifecycle cancelled during connection.' }
+    }
+
+    const { socket, state } = conn
+    const resolvedDelay = Math.max(10, Number(stepDelayMs ?? defaultStepDelayMs) || 450)
+
+    bot = {
+      seatId,
+      socket,
+      state,
+      policy,
+      stepDelayMs: resolvedDelay,
+      rng: createRng(seed ?? Date.now() + seatId * 997),
+      ready: false,
+      timer: null,
+      busy: false,
+      stopped: false,
+      lastTurnNumber: -1,
+      actionsThisTurn: 0,
+      lastFp: '',
+      sameFpCount: 0,
+      consecutiveRejections: 0,
+      halted: false,
+      haltedFp: '',
+      haltedStateSeq: 0,
+      failedActionKeys: new Set(),
+      activationCounts: new Map(),
+      payCostAttempts: new Map(),
+      mulligansTaken: 0,
+    }
+
+    const getVersionTag = () => `${state.stateSeq ?? 0}:${state.seatsVersion ?? 0}:${state.turnVersion ?? 0}`
+    const haltUntilNewState = (fp) => {
+      bot.halted = true
+      bot.haltedFp = fp
+      bot.haltedStateSeq = state.stateSeq ?? 0
+    }
+
+    const runStep = async () => {
+      if (bot.stopped || bot.halted || bot.busy || !bot.ready || startEpoch !== lifecycleEpoch) return
+      const sView = state.seats
+      const tView = state.turnState
+      if (!sView || !tView || tView.gameOver) return
+      if (!tView.gameStarted && !tView.rulesEnabled) return
+
+      const turnNum = tView.turnNumber ?? 0
+      if (turnNum !== bot.lastTurnNumber) {
+        bot.lastTurnNumber = turnNum
+        bot.actionsThisTurn = 0
+        bot.activationCounts.clear()
+        bot.payCostAttempts.clear()
+      }
+
+      const fp = buildStateFingerprint(sView, tView, seatId)
+      if (fp !== bot.lastFp) {
+        bot.lastFp = fp
+        bot.sameFpCount = 0
+        bot.consecutiveRejections = 0
+        bot.failedActionKeys.clear()
+      }
+
+      if (bot.sameFpCount >= MAX_SAME_FP_ATTEMPTS) {
+        haltUntilNewState(fp)
+        return
+      }
+
+      const action = selectBotAction({
+        seats: sView,
+        turnState: tView,
+        seatId,
+        rng: bot.rng,
+        policy: bot.policy,
+        failedActionKeys: bot.failedActionKeys,
+        activationCounts: bot.activationCounts,
+        payCostAttempts: bot.payCostAttempts,
+        mulligansTaken: bot.mulligansTaken,
+        forcePass: bot.actionsThisTurn >= 60,
+      })
+      if (!action) {
+        if (bot.consecutiveRejections > 0 || bot.failedActionKeys.size > 0) {
+          haltUntilNewState(fp)
+        }
+        return
+      }
+
+      bot.busy = true
+      const preVersionTag = getVersionTag()
+      try {
+        bot.sameFpCount += 1
+        bot.actionsThisTurn += 1
+        if (action.kind === 'mulligan') bot.mulligansTaken += 1
+        if (action.capKey) {
+          bot.activationCounts.set(action.capKey, (bot.activationCounts.get(action.capKey) ?? 0) + 1)
+        }
+
+        const execRes = await executeActionWithRetries({
+          socket,
+          clientState: state,
+          seatId,
+          action,
+          rng: bot.rng,
+          isStopped: () => bot.stopped || startEpoch !== lifecycleEpoch,
+        })
+
+        if (action.payCostDecisionId && (!execRes.ok || !execRes.pendingReplacementOrder)) {
+          bot.payCostAttempts.set(
+            action.payCostDecisionId,
+            (bot.payCostAttempts.get(action.payCostDecisionId) ?? 0) + 1,
+          )
+        }
+
+        if (execRes.ok) {
+          bot.consecutiveRejections = 0
+        } else {
+          bot.consecutiveRejections += 1
+          if (
+            action.kind === 'pass-priority'
+            && (tView.step === 'declareAttackers' || tView.step === 'declareBlockers')
+            && /\b(must attack|attack alone|must block|blocked by)\b/i.test(String(execRes.error ?? ''))
+          ) {
+            bot.failedActionKeys.add('pass-priority:combat-decl')
+          }
+          if (action.actionKey) {
+            bot.failedActionKeys.add(action.actionKey)
+          }
+          if (!bot.stopped && startEpoch === lifecycleEpoch && getVersionTag() === preVersionTag) {
+            const remainingAction = selectBotAction({
+              seats: state.seats,
+              turnState: state.turnState,
+              seatId,
+              rng: bot.rng,
+              policy: bot.policy,
+              failedActionKeys: bot.failedActionKeys,
+              activationCounts: bot.activationCounts,
+              payCostAttempts: bot.payCostAttempts,
+              mulligansTaken: bot.mulligansTaken,
+              forcePass: bot.actionsThisTurn >= 60,
+            })
+            if (!remainingAction || (!action.actionKey && bot.consecutiveRejections >= 3)) {
+              haltUntilNewState(fp)
+            }
+          }
+        }
+      } finally {
+        bot.busy = false
+        if (!bot.stopped && !bot.halted && bot.ready && startEpoch === lifecycleEpoch) {
+          scheduleTick()
+        }
+      }
+    }
+
+    scheduleTick = () => {
+      if (!bot || !bot.ready || bot.stopped || bot.halted || bot.busy || bot.timer || startEpoch !== lifecycleEpoch) {
+        return
+      }
+      bot.timer = setTimeout(() => {
+        bot.timer = null
+        void runStep()
+      }, bot.stepDelayMs)
+    }
+
+    const activate = () => {
+      bot.ready = true
+      activeBots.set(seatId, bot)
+      if (state.seats && state.turnState) {
+        scheduleTick()
+      }
+    }
+
+    return { ok: true, bot, socket, state, activate }
   }
 
   async function addAiSeat({
@@ -303,155 +401,81 @@ export function createAiSeatManager({
       return { ok: false, error: 'Server is not listening yet.' }
     }
 
+    const startEpoch = lifecycleEpoch
+    const previousPlayerName = seat.playerName
     pendingSeatAdditions.add(id)
     try {
-    let bot = null
-    let scheduleTick = () => {}
-
-    let conn
-    try {
-      conn = await connectBotSocket(serverUrl, {
-        timeoutMs: 5000,
-        tableId,
-        onStateChange: () => scheduleTick(),
-        onDisconnect: () => {
-          if (!bot) return
-          bot.stopped = true
-          if (bot.timer) {
-            clearTimeout(bot.timer)
-            bot.timer = null
-          }
-          activeBots.delete(id)
-        },
-      })
-    } catch (err) {
-      return { ok: false, error: `Unable to connect AI seat: ${err instanceof Error ? err.message : String(err)}` }
-    }
-
-    const { socket, state } = conn
-
-    bot = {
-      seatId: id,
-      socket,
-      policy,
-      stepDelayMs: Math.max(10, Number(stepDelayMs ?? defaultStepDelayMs) || 450),
-      rng: createRng(seed ?? Date.now() + id * 997),
-      timer: null,
-      busy: false,
-      stopped: false,
-      lastTurnNumber: -1,
-      actionsThisTurn: 0,
-      lastFp: '',
-      failedActionKeys: new Set(),
-      activationCounts: new Map(),
-      mulligansTaken: 0,
-    }
-
-    const runStep = async () => {
-      if (bot.stopped || bot.busy) return
-      const sView = state.seats
-      const tView = state.turnState
-      if (!sView || !tView || tView.gameOver) return
-      if (!tView.gameStarted && !tView.rulesEnabled) return
-
-      const turnNum = tView.turnNumber ?? 0
-      if (turnNum !== bot.lastTurnNumber) {
-        bot.lastTurnNumber = turnNum
-        bot.actionsThisTurn = 0
-        bot.activationCounts.clear()
-      }
-
-      const fp = buildStateFingerprint(sView, tView, id)
-      if (fp !== bot.lastFp) {
-        bot.lastFp = fp
-        bot.failedActionKeys.clear()
-      }
-
-      const action = selectBotAction({
-        seats: sView,
-        turnState: tView,
+      const sessionRes = await connectAndCreateBotSession({
         seatId: id,
-        rng: bot.rng,
-        policy: bot.policy,
-        failedActionKeys: bot.failedActionKeys,
-        activationCounts: bot.activationCounts,
-        mulligansTaken: bot.mulligansTaken,
-        forcePass: bot.actionsThisTurn >= 60,
+        serverUrl,
+        policy,
+        stepDelayMs,
+        seed,
+        startEpoch,
+        connectErrorPrefix: 'Unable to connect AI seat',
       })
-      if (!action) return
+      if (!sessionRes.ok) return sessionRes
 
-      bot.busy = true
-      try {
-        bot.actionsThisTurn += 1
-        if (action.kind === 'mulligan') bot.mulligansTaken += 1
-        if (action.capKey) {
-          bot.activationCounts.set(action.capKey, (bot.activationCounts.get(action.capKey) ?? 0) + 1)
-        }
+      const { socket, activate } = sessionRes
 
-        const execRes = await executeActionWithRetries({
-          socket,
-          clientState: state,
-          seatId: id,
-          action,
-          rng: bot.rng,
-          isStopped: () => bot.stopped,
-        })
-        if (!execRes.ok && action.actionKey) {
-          bot.failedActionKeys.add(action.actionKey)
-        }
-      } finally {
-        bot.busy = false
-        if (!bot.stopped) scheduleTick()
+      const claimRes = await emitAck(socket, 'claim-seat', id)
+      if (startEpoch !== lifecycleEpoch) {
+        socket.disconnect()
+        return { ok: false, cancelled: true, error: 'AI seat setup cancelled.' }
       }
-    }
+      if (!claimRes?.ok) {
+        socket.disconnect()
+        return { ok: false, error: claimRes?.error ?? 'AI could not claim seat.' }
+      }
 
-    scheduleTick = () => {
-      if (bot.stopped || bot.busy || bot.timer) return
-      bot.timer = setTimeout(() => {
-        bot.timer = null
-        void runStep()
-      }, bot.stepDelayMs)
-    }
+      // Mark seat as AI BEFORE import-deck so server skips saving duplicate saved-decks entries
+      const appliedAiConfig = {
+        policy,
+        stepDelayMs: Math.max(10, Number(stepDelayMs ?? defaultStepDelayMs) || 450),
+        deckName: deck.deckName,
+      }
+      seat.isAi = true
+      seat.aiConfig = appliedAiConfig
+      const cleanName = typeof aiName === 'string' && aiName.trim()
+        ? aiName.trim().slice(0, 32)
+        : `AI (${deck.deckName})`.slice(0, 32)
+      seat.playerName = cleanName
 
-    // Mark seat as AI BEFORE import-deck so server skips saving duplicate saved-decks entries
-    const claimRes = await emitAck(socket, 'claim-seat', id)
-    if (!claimRes?.ok) {
-      socket.disconnect()
-      return { ok: false, error: claimRes?.error ?? 'AI could not claim seat.' }
-    }
-    seat.isAi = true
-    seat.aiConfig = {
-      policy,
-      stepDelayMs: Math.max(10, Number(stepDelayMs ?? defaultStepDelayMs) || 450),
-      deckName: deck.deckName,
-    }
-    const cleanName = typeof aiName === 'string' && aiName.trim()
-      ? aiName.trim().slice(0, 32)
-      : `AI (${deck.deckName})`.slice(0, 32)
-    seat.playerName = cleanName
+      const restoreDirtySeat = () => {
+        if (seat.aiConfig === appliedAiConfig || seat.isAi === true) {
+          seat.isAi = false
+          seat.aiConfig = null
+          seat.playerName = previousPlayerName
+        }
+      }
 
-    const importRes = await emitAck(socket, 'import-deck', {
-      deckName: deck.deckName,
-      mainDeck: deck.mainDeck,
-      commanderCards: deck.commanderCards ?? [],
-      sideboard: deck.sideboard ?? [],
-    })
-    if (!importRes?.ok) {
-      await emitAck(socket, 'leave-seat')
-      seat.isAi = false
-      socket.disconnect()
-      return { ok: false, error: `AI failed to load deck "${deck.deckName}": ${importRes?.error}` }
-    }
+      const importRes = await emitAck(socket, 'import-deck', {
+        deckName: deck.deckName,
+        mainDeck: deck.mainDeck,
+        commanderCards: deck.commanderCards ?? [],
+        sideboard: deck.sideboard ?? [],
+      })
+      if (startEpoch !== lifecycleEpoch) {
+        restoreDirtySeat()
+        socket.disconnect()
+        return { ok: false, cancelled: true, error: 'AI seat setup cancelled.' }
+      }
+      if (!importRes?.ok) {
+        await emitAck(socket, 'leave-seat')
+        restoreDirtySeat()
+        socket.disconnect()
+        return { ok: false, error: `AI failed to load deck "${deck.deckName}": ${importRes?.error}` }
+      }
 
-    activeBots.set(id, bot)
-    if (onSeatMutated) onSeatMutated()
+      activate()
+      if (onSeatMutated) onSeatMutated()
 
-    return {
-      ok: true,
-      seatId: id,
-      playerName: seat.playerName,
-      deckName: deck.deckName,
-    }
+      return {
+        ok: true,
+        seatId: id,
+        playerName: seat.playerName,
+        deckName: deck.deckName,
+      }
     } finally {
       pendingSeatAdditions.delete(id)
     }
@@ -487,6 +511,7 @@ export function createAiSeatManager({
   }
 
   function detachAllAiSeats() {
+    lifecycleEpoch += 1
     for (const [id, bot] of [...activeBots.entries()]) {
       bot.stopped = true
       if (bot.timer) {
@@ -519,125 +544,35 @@ export function createAiSeatManager({
       return { ok: false, error: 'Server is not listening yet.' }
     }
 
+    const startEpoch = lifecycleEpoch
     pendingSeatAdditions.add(id)
     try {
-      let bot = null
-      let scheduleTick = () => {}
-
-      let conn
-      try {
-        conn = await connectBotSocket(serverUrl, {
-          timeoutMs: 5000,
-          tableId,
-          onStateChange: () => scheduleTick(),
-          onDisconnect: () => {
-            if (!bot) return
-            bot.stopped = true
-            if (bot.timer) {
-              clearTimeout(bot.timer)
-              bot.timer = null
-            }
-            activeBots.delete(id)
-          },
-        })
-      } catch (err) {
-        return { ok: false, error: `Unable to reconnect AI seat: ${err instanceof Error ? err.message : String(err)}` }
-      }
-
-      const { socket, state } = conn
       const policy = typeof seat.aiConfig?.policy === 'string' ? seat.aiConfig.policy : 'v1'
       const stepDelayMs = Math.max(10, Number(seat.aiConfig?.stepDelayMs ?? defaultStepDelayMs) || 450)
 
-      bot = {
+      const sessionRes = await connectAndCreateBotSession({
         seatId: id,
-        socket,
+        serverUrl,
         policy,
         stepDelayMs,
-        rng: createRng(Date.now() + id * 997),
-        timer: null,
-        busy: false,
-        stopped: false,
-        lastTurnNumber: -1,
-        actionsThisTurn: 0,
-        lastFp: '',
-        failedActionKeys: new Set(),
-        activationCounts: new Map(),
-        mulligansTaken: 0,
-      }
+        startEpoch,
+        connectErrorPrefix: 'Unable to reconnect AI seat',
+      })
+      if (!sessionRes.ok) return sessionRes
 
-      const runStep = async () => {
-        if (bot.stopped || bot.busy) return
-        const sView = state.seats
-        const tView = state.turnState
-        if (!sView || !tView || tView.gameOver) return
-        if (!tView.gameStarted && !tView.rulesEnabled) return
-
-        const turnNum = tView.turnNumber ?? 0
-        if (turnNum !== bot.lastTurnNumber) {
-          bot.lastTurnNumber = turnNum
-          bot.actionsThisTurn = 0
-          bot.activationCounts.clear()
-        }
-
-        const fp = buildStateFingerprint(sView, tView, id)
-        if (fp !== bot.lastFp) {
-          bot.lastFp = fp
-          bot.failedActionKeys.clear()
-        }
-
-        const action = selectBotAction({
-          seats: sView,
-          turnState: tView,
-          seatId: id,
-          rng: bot.rng,
-          policy: bot.policy,
-          failedActionKeys: bot.failedActionKeys,
-          activationCounts: bot.activationCounts,
-          mulligansTaken: bot.mulligansTaken,
-          forcePass: bot.actionsThisTurn >= 60,
-        })
-        if (!action) return
-
-        bot.busy = true
-        try {
-          bot.actionsThisTurn += 1
-          if (action.kind === 'mulligan') bot.mulligansTaken += 1
-          if (action.capKey) {
-            bot.activationCounts.set(action.capKey, (bot.activationCounts.get(action.capKey) ?? 0) + 1)
-          }
-          const execRes = await executeActionWithRetries({
-            socket,
-            clientState: state,
-            seatId: id,
-            action,
-            rng: bot.rng,
-            isStopped: () => bot.stopped,
-          })
-          if (!execRes.ok && action.actionKey) {
-            bot.failedActionKeys.add(action.actionKey)
-          }
-        } finally {
-          bot.busy = false
-          if (!bot.stopped) scheduleTick()
-        }
-      }
-
-      scheduleTick = () => {
-        if (bot.stopped || bot.busy || bot.timer) return
-        bot.timer = setTimeout(() => {
-          bot.timer = null
-          void runStep()
-        }, bot.stepDelayMs)
-      }
-
+      const { socket, activate } = sessionRes
       const resumeRes = await emitAck(socket, 'resume-seat', seat.resumeToken)
+      if (startEpoch !== lifecycleEpoch) {
+        socket.disconnect()
+        return { ok: false, cancelled: true, error: 'AI seat reattach cancelled.' }
+      }
       if (!resumeRes?.ok) {
         socket.disconnect()
         return { ok: false, error: resumeRes?.error ?? 'AI could not resume seat.' }
       }
+
       seat.isAi = true
-      activeBots.set(id, bot)
-      scheduleTick()
+      activate()
       return { ok: true, seatId: id, playerName: seat.playerName }
     } finally {
       pendingSeatAdditions.delete(id)

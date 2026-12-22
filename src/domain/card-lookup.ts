@@ -1,4 +1,38 @@
-import type { BattlefieldCard, HandCard, SeatSnapshot } from '../models.ts'
+import type { BattlefieldCard, HandCard, Player, RulesStackObject, SeatSnapshot } from '../models.ts'
+
+export const players: Player[] = [
+  { id: 1, seat: 'Northwest seat', color: 'coral' },
+  { id: 2, seat: 'Northeast seat', color: 'cerulean' },
+  { id: 3, seat: 'Southwest seat', color: 'mint' },
+  { id: 4, seat: 'Southeast seat', color: 'gold' },
+]
+
+export function formatSeatDisplayName(
+  seat: Pick<SeatSnapshot, 'id' | 'playerName'>,
+  seatPlayers: readonly Pick<Player, 'color'>[] = players,
+  fallbackStyle: 'player' | 'seat' = 'player',
+): string {
+  if (seat.playerName && seat.playerName !== `Player ${seat.id}`) return seat.playerName
+  const seatColor = seatPlayers[seat.id - 1]?.color
+  if (seatColor) return `${seatColor[0].toUpperCase()}${seatColor.slice(1)}`
+  if (fallbackStyle === 'seat') return `Seat ${seat.id}`
+  return typeof seat.id === 'number' && Number.isFinite(seat.id) ? `Player ${seat.id}` : 'opponent'
+}
+
+export function isStackObjectFaceDown(
+  item: Pick<RulesStackObject, 'morphCast' | 'disguiseCast' | 'cardSnapshot'>,
+): boolean {
+  const snapshot = item.cardSnapshot
+  return item.morphCast === true
+    || item.disguiseCast === true
+    || snapshot?.isMorphedFaceDown === true
+    || snapshot?.isDisguisedFaceDown === true
+    || snapshot?.isManifestedFaceDown === true
+    || snapshot?.isCloakedFaceDown === true
+    || snapshot?.isIllusionaryMaskFaceDown === true
+    || snapshot?.faceDown === true
+    || snapshot?.imageUrl === '/card-back.webp'
+}
 
 export type SeatCardEntry =
   | { card: BattlefieldCard; seat: SeatSnapshot; zone: 'battlefield' }

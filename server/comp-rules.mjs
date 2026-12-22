@@ -116,7 +116,7 @@ export function loadCompRules(crPath = DEFAULT_CR_PATH) {
   return cachedIndex
 }
 
-export function normalizeRuleId(query) {
+function normalizeRuleId(query) {
   return String(query ?? '')
     .trim()
     .replace(/^CR\s+/i, '')

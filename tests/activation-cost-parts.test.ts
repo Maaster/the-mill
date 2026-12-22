@@ -2,7 +2,7 @@ import { beforeAll, describe, expect, it } from 'vitest'
 import { activateLandAbility } from '../server/rules-stack.mjs'
 import { createRulesRuntimeState } from '../server/rules-engine.mjs'
 import { resolveTopOfStack } from '../server/rules-resolution.mjs'
-import { activationCostCandidates, costPartStep } from '../src/features/activation-cost-parts'
+import { activationCostCandidates, costPartStep } from '../src/features/spell-cast-choices.ts'
 import { loadCommanderCardMap } from './support/game-fixtures'
 
 // Imported activated abilities paying shared cost parts (D3e,

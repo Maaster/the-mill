@@ -3,7 +3,6 @@
 export const COLORED_MANA = ['white', 'blue', 'black', 'red', 'green'] as const
 export const ALL_MANA_COLORS = ['white', 'blue', 'black', 'red', 'green', 'colorless'] as const
 export const MANA_COLORS = ALL_MANA_COLORS
-export const MANA_COLOR_KEYS = ALL_MANA_COLORS
 
 export type ColoredMana = (typeof COLORED_MANA)[number]
 export type ManaColor = (typeof ALL_MANA_COLORS)[number]
@@ -50,17 +49,15 @@ export const MANA_SYMBOL_WITH_SNOW_BY_SYMBOL: Readonly<Record<string, ManaColor 
   S: 'snow',
 })
 
-export const EMPTY_MANA_COUNTERS: Readonly<Record<ManaColor, number>> = Object.freeze({
-  white: 0,
-  blue: 0,
-  black: 0,
-  red: 0,
-  green: 0,
-  colorless: 0,
-})
-
 export function createEmptyManaCounters(): Record<ManaColor, number> {
-  return { ...EMPTY_MANA_COUNTERS }
+  return {
+    white: 0,
+    blue: 0,
+    black: 0,
+    red: 0,
+    green: 0,
+    colorless: 0,
+  }
 }
 
 export const MANA_SYMBOL_LABELS: Readonly<Record<string, string>> = Object.freeze({
@@ -76,8 +73,17 @@ export type ManaCostLike = Partial<Record<'generic' | ManaColor | 'snow' | 'life
   hybrid?: readonly (readonly string[])[]
 }
 
-export function manaSymbolOf(color: string): string {
+function manaSymbolOf(color: string): string {
   return MANA_SYMBOL[color as ManaColor] ?? color
+}
+
+export function isValidManaCost(cost: ManaCostLike | Record<string, unknown> | null | undefined): boolean {
+  if (!cost || typeof cost !== 'object' || Array.isArray(cost)) return false
+  return Object.keys(cost).length > 0
+    && Object.values(cost).every((amount) =>
+      amount === undefined
+      || Array.isArray(amount)
+      || (typeof amount === 'number' && Number.isSafeInteger(amount) && amount >= 0 && amount <= 999))
 }
 
 export function formatManaBundleSymbols(colors: readonly ManaColor[]): string {

@@ -1,5 +1,5 @@
 import type { PlayerProfileSummary, ServerResponse } from '../models.ts'
-import type { socket as SocketInstance } from '../services/socket.ts'
+import type { TableSocket } from '../services/socket.ts'
 import {
   AUTO_PASS_STORAGE_KEY,
   clearSeatResumeToken,
@@ -9,7 +9,7 @@ import {
 } from '../state/table-store.ts'
 
 export type SeatAndAiDialogsDeps = {
-  socket: typeof SocketInstance
+  socket: TableSocket
   store: TableStore
   tableNotice: HTMLOutputElement
   showTableNotice: (message: string, state?: 'error' | 'success') => void
@@ -90,7 +90,7 @@ export function createSeatAndAiDialogs(deps: SeatAndAiDialogsDeps) {
   }
 
   function openSeatNameDialog(seatId: number, mode: 'claim' | 'rename'): void {
-    if (!socket.connected) return
+    if (!socket.connected || store.isTableReadOnly()) return
     pendingSeatNameAction = { seatId, mode }
     const seat = store.getSeats().find((item) => item.id === seatId)
     seatNameEyebrow.textContent = mode === 'rename' ? 'RENAME PLAYER' : 'PLAYER NAME'
@@ -167,7 +167,7 @@ export function createSeatAndAiDialogs(deps: SeatAndAiDialogsDeps) {
 
   function claimOrLeaveSeat(seatId: number): void {
     const seat = store.getSeats().find((item) => item.id === seatId)
-    if (!seat || !socket.connected) return
+    if (!seat || !socket.connected || store.isTableReadOnly()) return
     if (seat.isMine) {
       socket.emit('leave-seat', (response: ServerResponse) => {
         if (!response.ok) showTableNotice(response.error ?? 'That seat action failed.')
@@ -203,7 +203,7 @@ export function createSeatAndAiDialogs(deps: SeatAndAiDialogsDeps) {
   aiSeatCancel?.addEventListener('click', closeAiSeatDialog)
 
   async function openAiSeatDialog(preferredSeatId?: number): Promise<void> {
-    if (!aiSeatDialog || !aiSeatSelect || !aiDeckSelect || !aiSeatStatus || !aiSeatSubmit) return
+    if (!aiSeatDialog || !aiSeatSelect || !aiDeckSelect || !aiSeatStatus || !aiSeatSubmit || store.isTableReadOnly()) return
     const turnState = store.getTurnState()
     if (turnState.gameStarted || (turnState.rulesEnabled && turnState.turnNumber > 0)) {
       showTableNotice('Add AI opponents before starting the game.')
@@ -263,7 +263,7 @@ export function createSeatAndAiDialogs(deps: SeatAndAiDialogsDeps) {
   }
 
   function removeAiSeat(seatId: number): void {
-    if (!socket.connected) return
+    if (!socket.connected || store.isTableReadOnly()) return
     socket.timeout(5000).emit('remove-ai-seat', { seatId }, (error: Error | null, response: ServerResponse) => {
       if (error) showTableNotice('The table server did not respond.')
       else if (!response.ok) showTableNotice(response.error ?? 'Could not remove AI opponent.')

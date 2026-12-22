@@ -1,10 +1,15 @@
-import type { BattlefieldCard, LandManaAbilityOption, ServerResponse } from '../models.ts'
-import type { socket as SocketInstance } from '../services/socket.ts'
+import type {
+  BattlefieldCard,
+  CardContextMenuOptions,
+  ContextSearchZone,
+  LandManaAbilityOption,
+  ServerResponse,
+} from '../models.ts'
+import type { TableSocket } from '../services/socket.ts'
 import type { CardMutationEventName } from '../services/table-socket-sync.ts'
 import type { TableStore } from '../state/table-store.ts'
 import type { createCardPreview } from '../ui/card-preview.ts'
 import { getBattlefieldPosition, getDragAnchor } from '../domain/card-placement.ts'
-import type { CardContextMenuOptions, ContextSearchZone } from './card-context-menu.ts'
 
 type CardPreview = ReturnType<typeof createCardPreview>
 type DragPayload = { source?: string; name?: string; id?: string; pile?: string }
@@ -43,7 +48,7 @@ function bindDropZone(
 }
 
 export type TableDndAndSelectionDeps = {
-  socket: typeof SocketInstance
+  socket: TableSocket
   store: TableStore
   cardPreview: CardPreview
   playerHandTray: HTMLElement
@@ -110,6 +115,7 @@ export function initializeTableDndAndSelection(deps: TableDndAndSelectionDeps) {
 
     const tableSeats = store.getSeats()
     const turnState = store.getTurnState()
+    const isReadOnly = typeof store.isTableReadOnly === 'function' && store.isTableReadOnly()
     const selectedBattlefieldCardIds = store.getSelectedCardIds()
     const selectedBattlefieldCardId = store.getSelectedCardId()
 
@@ -121,6 +127,8 @@ export function initializeTableDndAndSelection(deps: TableDndAndSelectionDeps) {
       event.preventDefault()
       return
     }
+
+    if (isReadOnly) return
 
     if ((event.ctrlKey || event.metaKey) && key === 'v') {
       const copiedCard = store.getCopiedCard()
@@ -276,7 +284,7 @@ export function initializeTableDndAndSelection(deps: TableDndAndSelectionDeps) {
     })
 
     surface.addEventListener('dragover', (event) => {
-      if (!socket.connected) return
+      if (!socket.connected || store.isTableReadOnly()) return
       event.preventDefault()
       surface.classList.add('is-drop-target')
       if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
@@ -287,7 +295,7 @@ export function initializeTableDndAndSelection(deps: TableDndAndSelectionDeps) {
     })
     surface.addEventListener('drop', (event) => {
       surface.classList.remove('is-drop-target')
-      if (!socket.connected || !store.ownedSeat()) return
+      if (!socket.connected || !store.ownedSeat() || store.isTableReadOnly()) return
       event.preventDefault()
       const payload = parseDragPayload(event)
       if (!payload) return
@@ -333,7 +341,7 @@ export function initializeTableDndAndSelection(deps: TableDndAndSelectionDeps) {
 
   document.querySelectorAll<HTMLElement>('[data-library-stack]').forEach((stack) => {
     stack.addEventListener('dragstart', (event) => {
-      if (store.getTurnState().rulesEnabled) {
+      if (store.getTurnState().rulesEnabled || store.isTableReadOnly()) {
         event.preventDefault()
         return
       }
@@ -348,7 +356,7 @@ export function initializeTableDndAndSelection(deps: TableDndAndSelectionDeps) {
     zone.addEventListener('contextmenu', (event) => openLibraryContextMenu(event, zone, seatId))
     bindDropZone(
       zone,
-      () => socket.connected && store.ownedSeat()?.id === seatId && !store.getTurnState().rulesEnabled,
+      () => socket.connected && !store.isTableReadOnly() && store.ownedSeat()?.id === seatId && !store.getTurnState().rulesEnabled,
       (_event, payload) => {
         if (!payload.id || !['battlefield', 'hand', 'graveyard', 'exile', 'commander', 'companion'].includes(payload.source ?? '')) return
         void moveCardToLibrary(payload.id, seatId)
@@ -373,7 +381,7 @@ export function initializeTableDndAndSelection(deps: TableDndAndSelectionDeps) {
     if (commandZone !== 'commander' && commandZone !== 'companion') return
     const seatMatches = () => {
       const seat = store.getSeats().find((item) => item.id === seatId)
-      return socket.connected && Boolean(seat?.isMine) && !store.getTurnState().rulesEnabled ? seat : null
+      return socket.connected && !store.isTableReadOnly() && Boolean(seat?.isMine) && !store.getTurnState().rulesEnabled ? seat : null
     }
     zone.addEventListener('dragover', (event) => {
       const seat = seatMatches()
@@ -399,7 +407,7 @@ export function initializeTableDndAndSelection(deps: TableDndAndSelectionDeps) {
   document.querySelectorAll<HTMLButtonElement>('[data-public-zone="graveyard"]').forEach((zoneButton) => {
     bindDropZone(
       zoneButton,
-      () => socket.connected && Boolean(store.ownedSeat()) && !store.getTurnState().rulesEnabled,
+      () => socket.connected && !store.isTableReadOnly() && Boolean(store.ownedSeat()) && !store.getTurnState().rulesEnabled,
       (_event, payload) => {
         if (!payload.id || !['battlefield', 'hand', 'graveyard', 'exile', 'commander', 'companion'].includes(payload.source ?? '')) return
         void moveCardToGraveyard(payload.id, Number(zoneButton.dataset.publicZoneOpen))
@@ -408,19 +416,20 @@ export function initializeTableDndAndSelection(deps: TableDndAndSelectionDeps) {
   })
 
   playerHandTray.addEventListener('dragover', (event) => {
-    if (!socket.connected || !store.ownedSeat()) return
+    if (!socket.connected || !store.ownedSeat() || store.isTableReadOnly()) return
     event.preventDefault()
     playerHandTray.classList.add('is-drop-target')
     if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
   })
   playerHandTray.addEventListener('contextmenu', (event) => {
-    openCardContextMenu(event, playerHandTray, undefined, { showSort: true })
+    openCardContextMenu(event, playerHandTray, undefined, { showSort: !store.isTableReadOnly() })
   })
   playerHandTray.addEventListener('dragleave', (event) => {
     if (event.relatedTarget instanceof Node && playerHandTray.contains(event.relatedTarget)) return
     playerHandTray.classList.remove('is-drop-target')
   })
   playerHandCards.addEventListener('dragover', (event) => {
+    if (store.isTableReadOnly()) return
     const targetImage = event.target instanceof Element
       ? event.target.closest<HTMLImageElement>('img[data-hand-card-id]')
       : null
@@ -435,6 +444,7 @@ export function initializeTableDndAndSelection(deps: TableDndAndSelectionDeps) {
   })
   playerHandCards.addEventListener('drop', (event) => {
     playerHandCards.querySelectorAll('.is-reorder-target').forEach((image) => image.classList.remove('is-reorder-target'))
+    if (store.isTableReadOnly()) return
     const payload = parseDragPayload(event)
     if (!payload || payload.source !== 'hand' || !payload.id) return
 
@@ -471,7 +481,7 @@ export function initializeTableDndAndSelection(deps: TableDndAndSelectionDeps) {
   })
   playerHandTray.addEventListener('drop', (event) => {
     playerHandTray.classList.remove('is-drop-target')
-    if (!socket.connected || !store.ownedSeat() || store.getTurnState().rulesEnabled) return
+    if (!socket.connected || !store.ownedSeat() || store.getTurnState().rulesEnabled || store.isTableReadOnly()) return
     event.preventDefault()
     const payload = parseDragPayload(event)
     if (!payload) return

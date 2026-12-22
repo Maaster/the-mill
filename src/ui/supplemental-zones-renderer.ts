@@ -1,17 +1,19 @@
 import type { SeatSnapshot, ServerResponse, TurnState } from '../models.ts'
-import type { socket as SocketInstance } from '../services/socket.ts'
+import type { TableSocket } from '../services/socket.ts'
 
 export type PlanechaseAndSubgameHudParams = {
   turnState: TurnState
   mine: SeatSnapshot | undefined
   isConnected: boolean
-  socket: typeof SocketInstance
+  isReadOnly?: boolean
+  socket: TableSocket
 }
 
 export function renderPlanechaseAndSubgameHud({
   turnState,
   mine,
   isConnected,
+  isReadOnly = false,
   socket,
 }: PlanechaseAndSubgameHudParams): void {
   const subgameBanner = document.querySelector<HTMLElement>('#subgame-banner')
@@ -27,12 +29,12 @@ export function renderPlanechaseAndSubgameHud({
     togglePlanechaseBtn.textContent = planechaseEnabled ? 'Planechase: On' : 'Planechase: Off'
     togglePlanechaseBtn.setAttribute('aria-pressed', planechaseEnabled ? 'true' : 'false')
     togglePlanechaseBtn.classList.toggle('is-active', planechaseEnabled)
-    togglePlanechaseBtn.disabled = !mine || turnState.gameStarted === true
+    togglePlanechaseBtn.disabled = isReadOnly || !mine || turnState.gameStarted === true
   }
   if (togglePlanechaseDeckBtn) {
     togglePlanechaseDeckBtn.hidden = !planechaseEnabled
     togglePlanechaseDeckBtn.textContent = planechaseShared ? 'Planar Deck: Shared' : 'Planar Deck: Per-Player'
-    togglePlanechaseDeckBtn.disabled = !mine || turnState.gameStarted === true
+    togglePlanechaseDeckBtn.disabled = isReadOnly || !mine || turnState.gameStarted === true
   }
 
   const planechaseBanner = document.querySelector<HTMLElement>('#planechase-banner')
@@ -73,7 +75,7 @@ export function renderPlanechaseAndSubgameHud({
           && (turnState.stack?.length ?? 0) === 0
           && !turnState.gameOver,
         )
-        rollBtn.disabled = !isMyMain
+        rollBtn.disabled = isReadOnly || !isMyMain
       }
       const inspectBtn = planechaseBanner.querySelector<HTMLButtonElement>('#planechase-inspect-btn')
       if (inspectBtn) {
@@ -176,9 +178,9 @@ export function renderPlanechaseAndSubgameHud({
       }
       const concedeBtn = subgameBanner.querySelector<HTMLButtonElement>('#subgame-concede-btn')
       if (concedeBtn) {
-        concedeBtn.disabled = !isConnected || !mine || mine.isEliminated
+        concedeBtn.disabled = isReadOnly || !isConnected || !mine || mine.isEliminated
         concedeBtn.onclick = () => {
-          if (!socket.connected || !mine || mine.isEliminated) return
+          if (isReadOnly || !socket.connected || !mine || mine.isEliminated) return
           socket.emit('concede-subgame', (res?: ServerResponse) => {
             if (res && !res.ok && res.error) {
               console.warn('Concede subgame failed:', res.error)

@@ -1,5 +1,5 @@
 import type { Player, SeatSnapshot, TurnState } from '../models.ts'
-import { formatSeatDisplayName } from '../domain/seat-display.ts'
+import { formatSeatDisplayName } from '../domain/card-lookup.ts'
 
 type CommanderAvatarInfo = {
   imageUrl: string | null
@@ -68,6 +68,7 @@ export function resolveVisibleSeats(
   turnState: TurnState,
   preferredOpponentId: number | null,
   preferredBottomSeatId: number | null = null,
+  allowBottomSwitch = false,
 ): VisibleSeatsResolution {
   const ownedSeats = seats.filter((seat) => seat.isMine)
   const mine = ownedSeats.find((seat) => seat.id === turnState.prioritySeatId)
@@ -75,11 +76,18 @@ export function resolveVisibleSeats(
     ?? ownedSeats[0]
 
   const isSpectator = !mine
-  const fallbackBottom = seats.find((seat) => seat.occupied)?.id ?? players[0]?.id ?? 1
-  const bottomSeatId = mine?.id
-    ?? (preferredBottomSeatId && seats.some((seat) => seat.id === preferredBottomSeatId)
-      ? preferredBottomSeatId
-      : fallbackBottom)
+  const canSwitchBottom = isSpectator || allowBottomSwitch
+  const fallbackBottom = (allowBottomSwitch
+    ? seats.find((seat) => seat.occupied && seat.handCards.length > 0)?.id
+    : undefined)
+    ?? seats.find((seat) => seat.occupied)?.id
+    ?? players[0]?.id
+    ?? 1
+  const hasPreferredBottom = preferredBottomSeatId !== null
+    && seats.some((seat) => seat.id === preferredBottomSeatId)
+  const bottomSeatId = canSwitchBottom && hasPreferredBottom
+    ? preferredBottomSeatId!
+    : (mine?.id ?? fallbackBottom)
 
   const candidateOpponents = seats.filter((seat) => seat.id !== bottomSeatId)
   const occupiedOpponents = candidateOpponents.filter((seat) => seat.occupied)

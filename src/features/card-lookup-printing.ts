@@ -364,8 +364,23 @@ export function createCardLookupPrintingController({
 
   importSelectedCardButton.addEventListener('click', () => { void importSelectedLocalCard() })
 
+  function destroy(): void {
+    if (cardLookupTimer !== null) {
+      window.clearTimeout(cardLookupTimer)
+      cardLookupTimer = null
+    }
+    cardLookupController?.abort()
+    cardLookupController = null
+    if (cardLookupDialog.open && typeof cardLookupDialog.close === 'function') {
+      cardLookupDialog.close()
+    }
+  }
+
   return {
     openChangePrinting,
     updateAvailability: updateSelectedCardImportAvailability,
+    destroy,
   }
 }
+
+export { createCardLookupPrintingController as setupCardLookupAndPrinting }

@@ -53,6 +53,7 @@ export type PromptDialog = {
     eyebrow?: string
   }): Promise<string | null>
   close(): void
+  destroy(): void
   readonly isOpen: boolean
 }
 
@@ -406,6 +407,11 @@ export function createPromptDialog(doc: Document): PromptDialog {
     }
   }
 
+  function destroy(): void {
+    close()
+    dialog.remove()
+  }
+
   return {
     confirm,
     chooseOne,
@@ -414,6 +420,7 @@ export function createPromptDialog(doc: Document): PromptDialog {
     promptNumber,
     promptText,
     close,
+    destroy,
     get isOpen() {
       return dialog.open || dialog.hasAttribute('open')
     },

@@ -16,7 +16,7 @@ import { expireEndOfTurnEffects, performStateBasedActions } from '../server/rule
 import { getPendingRulesChoiceForSeat } from '../server/table-view.mjs'
 import { resolveLandcycling } from '../server/table/library-actions.mjs'
 import { describedEffect, removesXCounters } from '../src/features/ability-labels'
-import { countedTargetOf } from '../src/features/declared-ability-targets'
+import { countedTargetOf } from '../src/features/ability-targets.ts'
 import { manaCostText } from '../shared/mana-cost'
 import { divideAmountText, dividedX, entwineIsOptionalCost } from '../src/features/spell-cast-choices'
 import { addTargetGroup } from '../src/features/target-group-prompt'

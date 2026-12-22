@@ -20,7 +20,7 @@ const CONTENT_TYPES = {
   '.woff2': 'font/woff2',
 }
 
-export function parseAllowedOrigins(rawValue) {
+function parseAllowedOrigins(rawValue) {
   if (typeof rawValue !== 'string' || !rawValue.trim()) return []
   const origins = []
   for (const entry of rawValue.split(',')) {
@@ -178,7 +178,23 @@ export function createHttpRequestHandler(ctx, testRouteHandler = null) {
     return tableManager.getTable(id)
   }
 
-  return async function handleHttpRequest(request, response) {
+  const safeCatalogStatus = () => {
+    try {
+      return cardCatalog?.getStatus?.() ?? { ready: false, cardCount: 0, importedAt: null }
+    } catch {
+      return { ready: false, cardCount: 0, importedAt: null }
+    }
+  }
+
+  const safeCatalogCall = (fn, fallback) => {
+    try {
+      return fn()
+    } catch {
+      return fallback
+    }
+  }
+
+  async function routeHttpRequest(request, response) {
     let requestPath
     let requestUrl
     try {
@@ -281,8 +297,10 @@ export function createHttpRequestHandler(ctx, testRouteHandler = null) {
       return respondJson(response, 200, { ok: true, frame })
     }
     if (tableMatch && request.method === 'DELETE') {
-      const res = tableManager.deleteTable(tableMatch[1])
-      return respondJson(response, res.ok ? 200 : 404, res)
+      const targetId = tableMatch[1]
+      const existed = tableManager.hasTable(targetId) || targetId === 'default'
+      const res = tableManager.deleteTable(targetId)
+      return respondJson(response, res.ok ? 200 : (existed ? 400 : 404), res)
     }
 
     if (requestPath === '/api/boardstate/export' && request.method === 'GET') {
@@ -335,13 +353,15 @@ export function createHttpRequestHandler(ctx, testRouteHandler = null) {
     }
 
     if (requestPath === '/api/card-catalog/status' && request.method === 'GET') {
-      return respondJson(response, 200, { ...cardCatalog.getStatus(), importing: cardCatalog.isImporting() })
+      const status = safeCatalogStatus()
+      const importing = safeCatalogCall(() => Boolean(cardCatalog?.isImporting?.()), false)
+      return respondJson(response, 200, { ...status, importing })
     }
 
     if (requestPath === '/api/card-images/status' && request.method === 'GET') {
-      const catalogStatus = cardCatalog.getStatus()
-      const imageCount = catalogStatus.ready && typeof cardCatalog.getImageCount === 'function'
-        ? cardCatalog.getImageCount()
+      const catalogStatus = safeCatalogStatus()
+      const imageCount = catalogStatus.ready && typeof cardCatalog?.getImageCount === 'function'
+        ? safeCatalogCall(() => cardCatalog.getImageCount(), 0)
         : 0
       return respondJson(response, 200, {
         catalogReady: catalogStatus.ready,
@@ -350,7 +370,7 @@ export function createHttpRequestHandler(ctx, testRouteHandler = null) {
     }
 
     if (requestPath.startsWith('/api/card-images/')
-      && cardImageStore.handleHttpRequest(request, response, requestPath, requestUrl)) {
+      && cardImageStore.handleHttpRequest(request, response, requestPath, requestUrl, buildCorsHeaders(request))) {
       return
     }
 
@@ -377,6 +397,7 @@ export function createHttpRequestHandler(ctx, testRouteHandler = null) {
             'User-Agent': SCRYFALL_USER_AGENT,
           },
           body: JSON.stringify({ identifiers }),
+          signal: AbortSignal.timeout(10000),
         })
         const result = await upstream.json()
         return respondJson(response, upstream.status, result)
@@ -397,6 +418,7 @@ export function createHttpRequestHandler(ctx, testRouteHandler = null) {
         upstreamUrl.searchParams.set('exact', exactName)
         const upstream = await fetch(upstreamUrl, {
           headers: { Accept: 'application/json', 'User-Agent': SCRYFALL_USER_AGENT },
+          signal: AbortSignal.timeout(10000),
         })
         const result = await upstream.json()
         return respondJson(response, upstream.status, result)
@@ -467,8 +489,10 @@ export function createHttpRequestHandler(ctx, testRouteHandler = null) {
     }
 
     if (requestPath === '/api/cards/named' && request.method === 'GET') {
-      const status = cardCatalog.getStatus()
-      const card = status.ready ? cardCatalog.findPlayableCardByName(requestUrl.searchParams.get('exact') ?? '') : undefined
+      const status = safeCatalogStatus()
+      const card = status.ready
+        ? safeCatalogCall(() => cardCatalog.findPlayableCardByName(requestUrl.searchParams.get('exact') ?? ''), undefined)
+        : undefined
       return respondJson(response, 200, { ready: status.ready, card: withLocalImages(card ?? null) })
     }
 
@@ -476,11 +500,13 @@ export function createHttpRequestHandler(ctx, testRouteHandler = null) {
       const query = requestUrl.searchParams.get('query')?.trim() ?? ''
       const exact = requestUrl.searchParams.get('exact') === '1' || requestUrl.searchParams.get('exact') === 'true'
       if (query.length > 120) return respondJson(response, 400, { error: 'The card search query is too long.' })
-      const status = cardCatalog.getStatus()
+      const status = safeCatalogStatus()
       const rawCards = status.ready && query.length >= (exact ? 1 : 2)
-        ? (exact && typeof cardCatalog.findCardsByExactName === 'function'
-          ? cardCatalog.findCardsByExactName(query)
-          : cardCatalog.findCardsByNameFragment(query))
+        ? safeCatalogCall(() => (
+          exact && typeof cardCatalog.findCardsByExactName === 'function'
+            ? cardCatalog.findCardsByExactName(query)
+            : cardCatalog.findCardsByNameFragment(query)
+        ), [])
         : []
       const cards = withLocalImages(rawCards.map((card) => ({
         id: card.id,
@@ -507,10 +533,13 @@ export function createHttpRequestHandler(ctx, testRouteHandler = null) {
     }
 
     if (requestPath === '/api/cards/supplemental' && request.method === 'GET') {
-      const status = cardCatalog.getStatus()
+      const status = safeCatalogStatus()
+      const cards = status.ready
+        ? safeCatalogCall(() => cardCatalog.findSupplementalCards(), [])
+        : []
       return respondJson(response, 200, {
         ready: status.ready,
-        cards: status.ready ? withLocalImages(cardCatalog.findSupplementalCards()) : [],
+        cards: status.ready ? withLocalImages(cards) : [],
       })
     }
 
@@ -534,13 +563,13 @@ export function createHttpRequestHandler(ctx, testRouteHandler = null) {
         } else {
           return respondJson(response, 400, { error: 'Card names are invalid.' })
         }
-        const status = cardCatalog.getStatus()
+        const status = safeCatalogStatus()
         if (!status.ready) return respondJson(response, 200, { ready: false, data: [], not_found: [], results: [] })
         const data = []
         const not_found = []
         const results = []
         for (const identifier of identifiers) {
-          const card = resolveCatalogCollectionEntry(cardCatalog, identifier)
+          const card = safeCatalogCall(() => resolveCatalogCollectionEntry(cardCatalog, identifier), undefined)
           if (card) {
             data.push(card)
             results.push(card)
@@ -608,5 +637,18 @@ export function createHttpRequestHandler(ctx, testRouteHandler = null) {
       }
     })
     stream.pipe(response)
+  }
+
+  return async function handleHttpRequest(request, response) {
+    try {
+      await routeHttpRequest(request, response)
+    } catch (error) {
+      console.error('Unhandled error in HTTP request handler:', error)
+      if (!response.headersSent) {
+        respondJson(response, 500, { ok: false, error: 'Internal server error.' }, request)
+      } else if (!response.writableEnded) {
+        response.end()
+      }
+    }
   }
 }

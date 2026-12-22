@@ -1,7 +1,6 @@
 // Land play, land entry choices, and land mana activation controller.
 // Extracted from table-controller.ts with all native window.prompt/confirm calls replaced by PromptDialog.
 
-import type { Socket } from 'socket.io-client'
 import {
   manaColors,
   type BattlefieldCard,
@@ -12,6 +11,7 @@ import {
   type ServerResponse,
   type TurnState,
 } from '../models.ts'
+import type { TableSocket } from '../services/socket.ts'
 import type { PromptDialog } from '../ui/prompt-dialog.ts'
 import {
   ALL_MANA_COLORS,
@@ -174,7 +174,7 @@ export function getLandManaAbilityLabel(optionData: LandManaAbilityOption): stri
 
 type LandControllerDeps = {
   doc: Document
-  socket: Socket
+  socket: TableSocket
   promptDialog: PromptDialog
   getSeats: () => SeatSnapshot[]
   getTurnState: () => TurnState

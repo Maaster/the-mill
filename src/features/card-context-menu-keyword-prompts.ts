@@ -1,12 +1,90 @@
-// Inline keyword prompt flows (Exhaust, Morph, Cycling) extracted from card-context-menu-actions.ts.
+// Shared card-context-menu types, search-keyword lookup, and inline keyword prompt flows (Exhaust, Morph, Cycling).
 
-import type { BattlefieldCard, HandCard, SeatSnapshot, ServerResponse } from '../models.ts'
+import type {
+  BattlefieldCard,
+  ClientToServerEvents,
+  ContextSearchZone,
+  HandCard,
+  LandManaAbilityOption,
+  RulesKeywordAbilityDefinition,
+  RulesKeywordAbilitySummary,
+  SeatSnapshot,
+  ServerResponse,
+  TurnState,
+} from '../models.ts'
+import type { TableSocket } from '../services/socket.ts'
 import type { ActivationDialog, PromptDialog } from '../ui/prompt-dialog.ts'
-import type { CardContextMenuDeps } from './card-context-menu.ts'
-import {
-  findSearchKeywordAbility,
-  type ExhaustAbilityDefinition,
-} from './card-context-menu-visibility.ts'
+import { isValidManaCost } from '../../shared/mana-cost.ts'
+import type { createAbilityActivationController } from './ability-activation-controller.ts'
+import type { LandSourceZone, PlayLandChoices } from './land-controller.ts'
+import type { initializeLibraryActions } from './library-actions.ts'
+import type { SpellSourceZone } from './spell-cast-types.ts'
+
+export type ExhaustAbilityDefinition = NonNullable<RulesKeywordAbilitySummary['exhaust']>[number]
+
+export type NoticeSocketEvent =
+  | 'set-conspiracy-agenda'
+  | 'reveal-conspiracy-agenda'
+  | 'cast-companion'
+  | 'discard-card'
+  | 'unassign-blocker'
+  | 'take-special-action'
+  | 'cycle-card'
+
+export type CardContextMenuDeps = {
+  socket: TableSocket
+  activationDialog: ActivationDialog
+  promptDialog: PromptDialog
+  libraryActions: ReturnType<typeof initializeLibraryActions>
+  getSeats: () => SeatSnapshot[]
+  getTurnState: () => TurnState
+  ownedSeat: () => SeatSnapshot | undefined
+  isTableReadOnly?: () => boolean
+  getSelectedBattlefieldCardIds: () => Set<string>
+  getSeatDisplayName: (seat: Pick<SeatSnapshot, 'id' | 'playerName'>) => string
+  showTableNotice: (message: string, state?: 'error' | 'success') => void
+  getCardActionIds: (cardId: string | undefined) => string[]
+  getActionBattlefieldCards: (cardId: string | undefined) => BattlefieldCard[]
+  emitCardAction: (
+    cardIds: string[],
+    fallbackError: string,
+    emitOne: (cardId: string, acknowledge: (error: Error | null, response: ServerResponse) => void) => void,
+    successMessage?: string,
+  ) => void
+  openRulesCastDialog: (card: SeatSnapshot['handCards'][number], sourceZone?: SpellSourceZone) => void
+  playLand: (cardId: string, choices?: PlayLandChoices, sourceZone?: LandSourceZone) => void
+  requestLandManaChoice: (cardId: string, options: LandManaAbilityOption[]) => void
+  getLandManaAbilityChoices: (card: BattlefieldCard | undefined) => LandManaAbilityOption[]
+  getLandManaAbilityLabel: (option: LandManaAbilityOption) => string
+  openRegenerateCostDialog: ReturnType<typeof createAbilityActivationController>['openRegenerateCostDialog']
+  openEquipCostDialog: ReturnType<typeof createAbilityActivationController>['openEquipCostDialog']
+  activateKeywordAbility: ReturnType<typeof createAbilityActivationController>['activateKeywordAbility']
+  openKeywordAbilityTargetDialog: ReturnType<typeof createAbilityActivationController>['openKeywordAbilityTargetDialog']
+  openSpecializeAbilityDialog: ReturnType<typeof createAbilityActivationController>['openSpecializeAbilityDialog']
+  openCrewAbilityDialog: ReturnType<typeof createAbilityActivationController>['openCrewAbilityDialog']
+  openCraftAbilityDialog: ReturnType<typeof createAbilityActivationController>['openCraftAbilityDialog']
+  runLandActivation: ReturnType<typeof createAbilityActivationController>['runLandActivation']
+  getLandActivatedAbilityLabel: ReturnType<typeof createAbilityActivationController>['getLandActivatedAbilityLabel']
+  getKeywordAbilityManaCost: ReturnType<typeof createAbilityActivationController>['getKeywordAbilityManaCost']
+  openCombatChoice: (kind: 'attacker' | 'blocker', cardId: string) => void
+  openLibrarySearch: (seatId: number, zone?: ContextSearchZone) => void
+  moveCardToLibrary: (id: string, targetSeatId: number, position?: 'top' | 'bottom') => Promise<void>
+  sortOwnedHandByManaValue: (seatId: number) => Promise<void>
+  openCardInspect?: (cardId: string) => void
+  openAskJudge?: (cardId: string) => void
+  openChangePrinting?: (cardId: string) => void
+  paySearchLockExemption?: (cardId: string, cardName?: string) => void
+  discardCirclingVultures?: (cardId: string) => void
+}
+
+export function findSearchKeywordAbility(
+  abilities: RulesKeywordAbilitySummary | undefined,
+): [string, RulesKeywordAbilityDefinition] | undefined {
+  for (const [name, ability] of Object.entries(abilities ?? {})) {
+    if (Array.isArray(ability)) continue
+    if (ability?.searchKind !== undefined) return [name, ability]
+  }
+}
 
 export type KeywordPromptContext = {
   activationDialog: ActivationDialog
@@ -16,9 +94,9 @@ export type KeywordPromptContext = {
   getSeatDisplayName: CardContextMenuDeps['getSeatDisplayName']
   showTableNotice: (message: string, state?: 'error' | 'success') => void
   activateKeywordAbility: CardContextMenuDeps['activateKeywordAbility']
-  emitWithNotice: (
-    eventName: string,
-    payload: unknown,
+  emitWithNotice: <Ev extends NoticeSocketEvent>(
+    eventName: Ev,
+    payload: Parameters<ClientToServerEvents[Ev]>[0],
     fallbackError: string,
     successText: (response: ServerResponse) => string,
   ) => void
@@ -142,9 +220,7 @@ export async function promptAndRunCycling(
   const cyclingAmount = card?.keywordValues?.Cycling
   const cyclingCost = card?.keywordCosts?.Cycling
     ?? (typeof cyclingAmount === 'number' && Number.isSafeInteger(cyclingAmount) ? { generic: cyclingAmount } : {})
-  const hasCyclingCost = Object.keys(cyclingCost).length > 0
-    && Object.values(cyclingCost).every((amount) =>
-      typeof amount === 'number' && Number.isSafeInteger(amount) && amount >= 0 && amount <= 999)
+  const hasCyclingCost = isValidManaCost(cyclingCost)
   const cyclingSearchAbilityName = findSearchKeywordAbility(card?.rulesKeywordAbilities)?.[0]
   const cyclingOffer = card?.rulesCycling
   let abilityName = cyclingOffer?.label ? cyclingOffer.ability : hasCycling && hasCyclingCost ? 'cycling' : cyclingSearchAbilityName
@@ -152,7 +228,6 @@ export async function promptAndRunCycling(
     activateKeywordAbility(cardId, 'transmute')
     return
   }
-  // Its own cycling or the one a permanent grants it.
   if (cyclingOffer?.granted) {
     const pick = await activationDialog.ask({ kind: 'one', question: 'Which cycling ability?',
       options: [ownCyclingLabel, cyclingOffer.granted.label] })

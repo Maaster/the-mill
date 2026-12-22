@@ -125,6 +125,95 @@ export function getDamageEventsThisTurn(turnState) {
   return record && record.turnNumber === turnState?.turnNumber ? record.events : []
 }
 
+function sanitizePerSeatDamageMap(rawMap, validSeatIds = null) {
+  const out = {}
+  if (!rawMap || typeof rawMap !== 'object' || Array.isArray(rawMap)) return out
+  for (const [seatKey, amount] of Object.entries(rawMap)) {
+    const id = Number(seatKey)
+    if (!Number.isSafeInteger(id) || (validSeatIds && !validSeatIds.has(id))) continue
+    if (Number.isFinite(amount) && amount > 0) {
+      out[id] = Math.min(100_000_000, Math.floor(amount))
+    }
+  }
+  return out
+}
+
+export function serializeGameDamageHistory(turnState) {
+  if (!turnState || typeof turnState !== 'object') return null
+  const dealtBySeat = sanitizePerSeatDamageMap(turnState[DAMAGE_DEALT_BY_SEAT_THIS_GAME])
+  const combatDealtBySeat = sanitizePerSeatDamageMap(turnState[COMBAT_DAMAGE_DEALT_BY_SEAT_THIS_GAME])
+  const receivedBySeat = sanitizePerSeatDamageMap(turnState[DAMAGE_RECEIVED_BY_SEAT_THIS_GAME])
+
+  const combatByNameRaw = turnState[COMBAT_DAMAGE_BY_NAME_THIS_GAME]
+  const combatByName = {}
+  if (combatByNameRaw && typeof combatByNameRaw === 'object' && !Array.isArray(combatByNameRaw)) {
+    for (const [sourceName, seatSet] of Object.entries(combatByNameRaw)) {
+      if (typeof sourceName !== 'string' || !sourceName || sourceName.length > 200) continue
+      const list = seatSet instanceof Set
+        ? [...seatSet].filter(Number.isSafeInteger)
+        : Array.isArray(seatSet) ? seatSet.filter(Number.isSafeInteger) : []
+      if (list.length > 0) combatByName[sourceName] = [...new Set(list)]
+    }
+  }
+
+  const hasAny = Object.keys(dealtBySeat).length > 0
+    || Object.keys(combatDealtBySeat).length > 0
+    || Object.keys(receivedBySeat).length > 0
+    || Object.keys(combatByName).length > 0
+  if (!hasAny) return null
+  return {
+    ...(Object.keys(dealtBySeat).length > 0 ? { dealtBySeat } : {}),
+    ...(Object.keys(combatDealtBySeat).length > 0 ? { combatDealtBySeat } : {}),
+    ...(Object.keys(receivedBySeat).length > 0 ? { receivedBySeat } : {}),
+    ...(Object.keys(combatByName).length > 0 ? { combatByName } : {}),
+  }
+}
+
+export function hydrateGameDamageHistory(turnState, savedHistory, seats = null) {
+  if (!turnState || !Object.isExtensible(turnState) || !savedHistory || typeof savedHistory !== 'object') return
+  const validSeatIds = Array.isArray(seats) && seats.length > 0
+    ? new Set(seats.map((s) => s?.id).filter(Number.isSafeInteger))
+    : null
+
+  const dealt = sanitizePerSeatDamageMap(
+    savedHistory.dealtBySeat ?? savedHistory[DAMAGE_DEALT_BY_SEAT_THIS_GAME],
+    validSeatIds,
+  )
+  if (Object.keys(dealt).length > 0) {
+    turnState[DAMAGE_DEALT_BY_SEAT_THIS_GAME] = dealt
+  }
+
+  const combatDealt = sanitizePerSeatDamageMap(
+    savedHistory.combatDealtBySeat ?? savedHistory[COMBAT_DAMAGE_DEALT_BY_SEAT_THIS_GAME],
+    validSeatIds,
+  )
+  if (Object.keys(combatDealt).length > 0) {
+    turnState[COMBAT_DAMAGE_DEALT_BY_SEAT_THIS_GAME] = combatDealt
+  }
+
+  const received = sanitizePerSeatDamageMap(
+    savedHistory.receivedBySeat ?? savedHistory[DAMAGE_RECEIVED_BY_SEAT_THIS_GAME],
+    validSeatIds,
+  )
+  if (Object.keys(received).length > 0) {
+    turnState[DAMAGE_RECEIVED_BY_SEAT_THIS_GAME] = received
+  }
+
+  const rawByName = savedHistory.combatByName ?? savedHistory[COMBAT_DAMAGE_BY_NAME_THIS_GAME]
+  if (rawByName && typeof rawByName === 'object' && !Array.isArray(rawByName)) {
+    const byName = {}
+    for (const [sourceName, list] of Object.entries(rawByName).slice(0, 500)) {
+      if (typeof sourceName !== 'string' || !sourceName || sourceName.length > 200) continue
+      const items = list instanceof Set ? [...list] : (Array.isArray(list) ? list : [])
+      const cleanIds = items.filter((id) => Number.isSafeInteger(id) && (!validSeatIds || validSeatIds.has(id)))
+      if (cleanIds.length > 0) byName[sourceName] = new Set(cleanIds)
+    }
+    if (Object.keys(byName).length > 0) {
+      turnState[COMBAT_DAMAGE_BY_NAME_THIS_GAME] = byName
+    }
+  }
+}
+
 // Matches a single recorded damage event against a compact source spec:
 // { sourceCardId?, excludeCardId?, sourceName?, sourceControllerSeatId?,
 //   sourceIsCreature?, sourceIsSpell?, sourceTypes?, sourceSubtypes?,

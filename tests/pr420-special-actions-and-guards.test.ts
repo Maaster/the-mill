@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderAppShell } from '../src/app-shell.ts'
 import { createSpecialActionsController } from '../src/features/special-actions-controller.ts'
 import { createAutoTapDialogController } from '../src/ui/auto-tap-dialog.ts'
-import { createHandAndZonesRenderer } from '../src/ui/hand-and-zones-renderer.ts'
+import { createSeatZonesRenderer } from '../src/ui/seat-zones-renderer.ts'
 import type {
   HandCard,
   SeatSnapshot,
@@ -28,7 +28,7 @@ import {
   resolveTopOfStack,
 } from '../server/rules-engine.mjs'
 import { findKeywordAbilityCard } from '../server/rules-casting/client-cast.mjs'
-import { registerManualSandboxHandlers } from '../server/app/sockets/manual-sandbox-handlers.mjs'
+import { registerManualSandboxHandlers } from '../server/app/sockets/index.mjs'
 import { createContinuation, runContinuation } from '../server/engine/interpreter.mjs'
 import { loadCommanderCardMap } from './support/game-fixtures.ts'
 
@@ -504,7 +504,7 @@ describe('PR #420 Item 3.4: set-dungeon-room guard, Partner Commander commanderN
     const companion = makeHandCard({ id: 'comp-1', name: 'Lurrus of the Dream-Den' })
 
     let seat = makeUiSeat(1, true, { commanderCard: commander, partnerCommanderCard: partner, companionCard: null })
-    const renderer = createHandAndZonesRenderer({
+    const renderer = createSeatZonesRenderer({
       store: {
         getSeats: () => [seat],
         getTurnState: () => makeUiTurnState({ rulesEnabled: true }),
@@ -514,24 +514,13 @@ describe('PR #420 Item 3.4: set-dungeon-room guard, Partner Commander commanderN
       socket: { connected: true, timeout: vi.fn(() => ({ emit: vi.fn() })) } as never,
       cardPreview: { attach: vi.fn(), clearWithin: vi.fn(), refresh: vi.fn() } as never,
       promptDialog: { prompt: vi.fn(), confirm: vi.fn() } as never,
-      opponentHandFan: document.createElement('div'),
-      playerSwitcher: document.createElement('div'),
-      toggleHandTrayButton: document.createElement('button'),
-      playerHandTray: document.createElement('div'),
-      playerHandCount: document.createElement('span'),
-      playerHandCards: document.createElement('div'),
       resetBoardButton: document.createElement('button'),
-      toolsDrawer: document.createElement('div'),
-      setToolsDrawerOpen: vi.fn(),
       setCardDragImage: vi.fn(),
       openCardContextMenu: vi.fn(),
       openRulesCastDialog: vi.fn(),
       playLand: vi.fn(),
       activateKeywordAbility: vi.fn(),
       drawSupplementalCard: vi.fn(),
-      claimOrLeaveSeat: vi.fn(),
-      openAiSeatDialog: vi.fn().mockResolvedValue(undefined),
-      removeAiSeat: vi.fn(),
       adjustSeatLife: vi.fn(),
       showTableNotice: vi.fn(),
     })

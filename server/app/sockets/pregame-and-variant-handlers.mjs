@@ -35,6 +35,7 @@ export function registerPregameAndVariantHandlers(socket, ctx) {
     const { seat } = auth
     const response = revealConspiracyAgenda(seat, payload?.cardId)
     if (!response.ok) return respond(acknowledge, response)
+    ctx.clearUndoStack?.()
     ctx.broadcastTable()
     respond(acknowledge, response)
   })
@@ -51,6 +52,7 @@ export function registerPregameAndVariantHandlers(socket, ctx) {
       planarCards: ctx.cardCatalog?.findPlanarCards?.() ?? [],
     })
     if (!response.ok) return respond(acknowledge, response)
+    ctx.clearUndoStack?.()
     ctx.setTurnState(response.turnState)
     ctx.judgeService.resetAll()
     ctx.emitToTable('judge-public-cleared')
@@ -102,6 +104,7 @@ export function registerPregameAndVariantHandlers(socket, ctx) {
     const events = []
     const result = performRollPlanarDie(seats, turnState, seat.id, { isSpecialAction: true }, events)
     if (!result.ok) return respond(acknowledge, result)
+    ctx.clearUndoStack?.()
     refreshBattlefieldRuleEffects(seats, turnState)
     const triggered = getBattlefieldTriggeredAbilities(seats, events, turnState)
     if (triggered.length > 0) {
@@ -125,6 +128,7 @@ export function registerPregameAndVariantHandlers(socket, ctx) {
     const events = []
     const result = concedeSubgame(seats, turnState, seat.id, events)
     if (!result.ok) return respond(acknowledge, result)
+    ctx.clearUndoStack?.()
     if (result.finished && events.length > 0 && turnState.rulesEnabled) {
       queueTriggeredAbilities(seats, turnState, events, getBattlefieldTriggeredAbilities(seats, events, turnState))
     }
@@ -147,6 +151,7 @@ export function registerPregameAndVariantHandlers(socket, ctx) {
 
     const response = mulligan(seat, ctx.getTurnState())
     if (!response.ok) return respond(acknowledge, response)
+    ctx.clearUndoStack?.()
     log.appendGameLogEntry(`${log.getGameLogPlayerName(seat)} mulliganed and drew 7 cards.`, 'card')
     ctx.broadcastTable()
     respond(acknowledge, response)
@@ -160,6 +165,7 @@ export function registerPregameAndVariantHandlers(socket, ctx) {
       triggerDefinitions: getBattlefieldTriggeredAbilities,
     })
     if (!response.ok) return respond(acknowledge, response)
+    ctx.clearUndoStack?.()
     ctx.setTurnState(response.turnState)
     const nextTurnState = ctx.getTurnState()
     log.appendGameLogEntry(`${log.getGameLogPlayerName(seat)} locked in their opening hand.`, 'card')
@@ -189,6 +195,7 @@ export function registerPregameAndVariantHandlers(socket, ctx) {
     const response = serumPowderMulligan(seat, (count, sourceCardId) =>
       performDrawEvent(seats, turnState, seat.id, count, sourceCardId), turnState)
     if (!response.ok) return respond(acknowledge, response)
+    ctx.clearUndoStack?.()
     if (response.pendingDredgeChoice) {
       startDrawReplacement(seats, turnState, response.pendingDredgeChoice, 'Dredge')
     } else {

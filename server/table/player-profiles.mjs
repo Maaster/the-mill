@@ -3,7 +3,7 @@ import { existsSync, readFileSync } from 'node:fs'
 import { PLAYER_STAT_DEFINITIONS } from '../../shared/player-stat-definitions.ts'
 import { writeFileAtomicSync } from '../util/atomic-file.mjs'
 
-export const MAX_PLAYER_NAME_LENGTH = 40
+const MAX_PLAYER_NAME_LENGTH = 40
 
 export function normalizePlayerName(value) {
   if (typeof value !== 'string') return null
@@ -38,7 +38,7 @@ function sanitizePlacements(rawPlacements) {
   return out
 }
 
-export function createEmptyPlayerStats() {
+function createEmptyPlayerStats() {
   const stats = {
     gamesPlayed: 0,
     gamesWon: 0,
@@ -51,7 +51,7 @@ export function createEmptyPlayerStats() {
   return stats
 }
 
-export function sanitizeStats(rawStats) {
+function sanitizeStats(rawStats) {
   const gamesPlayed = nonNegativeInt(rawStats?.gamesPlayed)
   const gamesWonRaw = nonNegativeInt(rawStats?.gamesWon)
   const gamesWon = Math.min(gamesWonRaw, Math.max(gamesPlayed, gamesWonRaw))
@@ -112,7 +112,7 @@ export function loadPlayerProfiles(filePath) {
   }
 }
 
-export function savePlayerProfiles(filePath, profiles) {
+function savePlayerProfiles(filePath, profiles) {
   if (!filePath) return
   writeFileAtomicSync(filePath, JSON.stringify({ players: profiles }, null, 2))
 }

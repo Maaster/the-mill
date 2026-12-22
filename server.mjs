@@ -1,5 +1,5 @@
 import { createServer } from 'node:http'
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Server } from 'socket.io'
@@ -15,14 +15,13 @@ import {
 } from './server/app/http-routes.mjs'
 import { createTableManager, DEFAULT_TABLE_ID } from './server/app/table-manager.mjs'
 import { createTestRouteHandler } from './server/app/test-routes.mjs'
-import { registerManualSandboxHandlers } from './server/app/sockets/manual-sandbox-handlers.mjs'
-import { registerRulesGameplayHandlers } from './server/app/sockets/rules-gameplay-handlers.mjs'
-import { registerSessionAndDeckHandlers, respond } from './server/app/sockets/session-and-deck-handlers.mjs'
+import { registerTableSocketHandlers, respond } from './server/app/sockets/index.mjs'
+import { APP_VERSION as BACKEND_VERSION } from './server/version.mjs'
+
+export { BACKEND_VERSION }
 
 const serverDir = dirname(fileURLToPath(import.meta.url))
 const staticFilesPath = join(serverDir, 'dist')
-const packageMetadata = JSON.parse(readFileSync(join(serverDir, 'package.json'), 'utf8'))
-export const BACKEND_VERSION = typeof packageMetadata?.version === 'string' ? packageMetadata.version : '0.1.0'
 
 const PAUSED_ALLOWED_EVENTS = new Set(['zone-view', 'ask-judge', 'resume-seat', 'disconnect'])
 const COMPLETED_ALLOWED_EVENTS = new Set(['zone-view', 'ask-judge', 'disconnect'])
@@ -146,7 +145,12 @@ export async function createTableServer(options = {}) {
       return (...args) => {
         const maybeAck = typeof args[args.length - 1] === 'function' ? args[args.length - 1] : undefined
         if (guardCtx && eventName !== 'disconnect') {
-          const status = guardCtx.getTableMeta?.()?.status
+          const meta = guardCtx.getTableMeta?.()
+          if (guardCtx.tableId !== DEFAULT_TABLE_ID && !meta) {
+            respond(maybeAck, { ok: false, error: 'Table no longer exists.' })
+            return
+          }
+          const status = meta?.status
           if (status === 'paused' && !PAUSED_ALLOWED_EVENTS.has(eventName)) {
             respond(maybeAck, { ok: false, error: 'This table is paused. Resume it to continue playing.' })
             return
@@ -169,6 +173,26 @@ export async function createTableServer(options = {}) {
           respond(maybeAck, { ok: false, error: 'An unexpected server error occurred.' })
         }
       }
+    }
+
+    function checkActiveTableSocketPermission(tableId, actionLabel) {
+      if (typeof tableId !== 'string' || !tableId) return null
+      const targetMeta = tableManager.getTableMeta(tableId)
+      if (!targetMeta || targetMeta.status !== 'active') return null
+      const targetCtx = tableManager.isLoaded(tableId) ? tableManager.getTable(tableId) : null
+      if (!targetCtx) return null
+      const getSeatSocketId = (seat) => seat?.ownerSocketId ?? seat?.socketId ?? null
+      const hasConnectedHuman = targetCtx.seats.some((seat) =>
+        seat.isAi !== true && Boolean(getSeatSocketId(seat)))
+      if (!hasConnectedHuman) return null
+      const isSeatedCaller = targetCtx.seats.some((seat) => getSeatSocketId(seat) === socket.id)
+      if (!isSeatedCaller) {
+        return {
+          ok: false,
+          error: `Only a seated player can ${actionLabel} an active table with connected players.`,
+        }
+      }
+      return null
     }
 
     function detachFromCurrentTable({ isDisconnecting = false } = {}) {
@@ -229,9 +253,7 @@ export async function createTableServer(options = {}) {
         },
       })
 
-      registerSessionAndDeckHandlers(scopedSocket, targetCtx)
-      registerRulesGameplayHandlers(scopedSocket, targetCtx)
-      registerManualSandboxHandlers(scopedSocket, targetCtx)
+      registerTableSocketHandlers(scopedSocket, targetCtx)
 
       targetCtx.emitTableSyncToSocket(socket)
       const meta = targetCtx.getTableMeta?.()
@@ -262,13 +284,25 @@ export async function createTableServer(options = {}) {
     }))
 
     rawSocketOn('rename-table', wrapSafeHandler('rename-table', (payload, acknowledge) => {
+      if (typeof payload === 'function') {
+        acknowledge = payload
+        payload = {}
+      }
       const tableId = typeof payload?.tableId === 'string' ? payload.tableId : currentCtx?.tableId
+      const denied = checkActiveTableSocketPermission(tableId, 'rename')
+      if (denied) return respond(acknowledge, denied)
       const res = tableManager.renameTable(tableId, payload?.name)
       respond(acknowledge, res)
     }))
 
     rawSocketOn('delete-table', wrapSafeHandler('delete-table', (payload, acknowledge) => {
+      if (typeof payload === 'function') {
+        acknowledge = payload
+        payload = {}
+      }
       const tableId = typeof payload === 'string' ? payload : payload?.tableId
+      const denied = checkActiveTableSocketPermission(tableId, 'delete')
+      if (denied) return respond(acknowledge, denied)
       const res = tableManager.deleteTable(tableId)
       respond(acknowledge, res)
     }))
@@ -281,6 +315,8 @@ export async function createTableServer(options = {}) {
       const tableId = typeof payload === 'string'
         ? payload
         : (typeof payload?.tableId === 'string' ? payload.tableId : currentCtx?.tableId ?? DEFAULT_TABLE_ID)
+      const denied = checkActiveTableSocketPermission(tableId, 'pause')
+      if (denied) return respond(acknowledge, denied)
       const res = tableManager.pauseTable(tableId)
       respond(acknowledge, res)
     }))
@@ -305,6 +341,8 @@ export async function createTableServer(options = {}) {
       const tableId = typeof payload === 'string'
         ? payload
         : (typeof payload?.tableId === 'string' ? payload.tableId : currentCtx?.tableId ?? DEFAULT_TABLE_ID)
+      const denied = checkActiveTableSocketPermission(tableId, 'complete')
+      if (denied) return respond(acknowledge, denied)
       const res = tableManager.completeTable(tableId)
       respond(acknowledge, res)
     }))

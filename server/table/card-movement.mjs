@@ -62,7 +62,7 @@ export {
 export function moveCardToCommandZone(seats, payload) {
   if (typeof payload?.id !== 'string' || !payload.id
     || !Number.isInteger(payload.targetSeatId)
-    || (payload.zone !== 'commander' && payload.zone !== 'companion')) {
+    || (payload.zone !== 'commander' && payload.zone !== 'partner' && payload.zone !== 'companion')) {
     return { ok: false, error: 'The command-zone move is invalid.' }
   }
 
@@ -71,12 +71,27 @@ export function moveCardToCommandZone(seats, payload) {
   if (targetSeat.pendingInspection || targetSeat.pendingDiscover || targetSeat.pendingCascade || targetSeat.pendingLandcycling) {
     return { ok: false, error: 'Resolve your current library choice first.' }
   }
-  const slot = payload.zone === 'commander' ? 'commanderCard' : 'companionCard'
-  if (targetSeat[slot]) return { ok: false, error: `The ${payload.zone} slot is occupied.` }
 
+  if (payload.zone === 'commander') {
+    if (targetSeat.commanderCard) return { ok: false, error: 'The commander slot is occupied.' }
+    const card = removeCardFromSeat(seats, targetSeat, payload.id)
+    if (!card) return { ok: false, error: 'That card is not in your zones.' }
+    targetSeat.commanderCard = card
+    return { ok: true }
+  }
+
+  if (targetSeat.partnerCommanderCard || targetSeat.companionCard) {
+    return { ok: false, error: `The ${payload.zone} slot is occupied.` }
+  }
   const card = removeCardFromSeat(seats, targetSeat, payload.id)
   if (!card) return { ok: false, error: 'That card is not in your zones.' }
-  targetSeat[slot] = card
+  const isPartnerCommander = payload.zone === 'partner'
+    || (Array.isArray(targetSeat.commanderIds) && targetSeat.commanderIds.includes(card.id))
+  if (isPartnerCommander) {
+    targetSeat.partnerCommanderCard = card
+  } else {
+    targetSeat.companionCard = card
+  }
   return { ok: true }
 }
 
@@ -105,9 +120,16 @@ export function moveCardToBattlefield(seats, payload) {
     targetSeat.battlefieldCount = targetSeat.battlefieldCards.length
     return { ok: true }
   }
-  const commandZoneOwner = seats.find((seat) => seat.commanderCard?.id === payload.id || seat.companionCard?.id === payload.id)
+  const commandZoneOwner = seats.find((seat) =>
+    seat.commanderCard?.id === payload.id
+    || seat.partnerCommanderCard?.id === payload.id
+    || seat.companionCard?.id === payload.id)
   if (commandZoneOwner) {
-    const slot = commandZoneOwner.commanderCard?.id === payload.id ? 'commanderCard' : 'companionCard'
+    const slot = commandZoneOwner.commanderCard?.id === payload.id
+      ? 'commanderCard'
+      : commandZoneOwner.partnerCommanderCard?.id === payload.id
+        ? 'partnerCommanderCard'
+        : 'companionCard'
     const card = commandZoneOwner[slot]
     commandZoneOwner[slot] = null
     targetSeat.battlefieldCards.push({ ...card, isFlipped: false, isMonstrous: false, rotation: 0, x, y })
@@ -140,6 +162,7 @@ export function moveCardToBattlefield(seats, payload) {
   if (libraryOwner) {
     const cardIndex = libraryOwner.mainDeck.findIndex((card) => card.id === payload.id)
     const [card] = libraryOwner.mainDeck.splice(cardIndex, 1)
+    libraryOwner.deckCount = libraryOwner.mainDeck.length
     targetSeat.battlefieldCards.push({ ...card, isFlipped: true, isMonstrous: false, x, y })
     return { ok: true }
   }
@@ -342,6 +365,7 @@ export function moveCardToLibrary(seats, payload) {
     if (libraryOwner) {
       const cardIndex = libraryOwner.mainDeck.findIndex((item) => item.id === payload.id)
       ;[card] = libraryOwner.mainDeck.splice(cardIndex, 1)
+      libraryOwner.deckCount = libraryOwner.mainDeck.length
     } else {
       const supplementalOwner = seats.find((seat) => seat.attractionPile?.some((item) => item.id === payload.id)
         || seat.contraptionPile?.some((item) => item.id === payload.id))
@@ -352,7 +376,10 @@ export function moveCardToLibrary(seats, payload) {
         const cardIndex = pile.findIndex((item) => item.id === payload.id)
         ;[card] = pile.splice(cardIndex, 1)
       } else {
-        const commandZoneOwner = seats.find((seat) => seat.commanderCard?.id === payload.id || seat.companionCard?.id === payload.id)
+        const commandZoneOwner = seats.find((seat) =>
+          seat.commanderCard?.id === payload.id
+          || seat.partnerCommanderCard?.id === payload.id
+          || seat.companionCard?.id === payload.id)
         if (commandZoneOwner) {
           card = removeCardFromSeat(seats, commandZoneOwner, payload.id)
         } else {
@@ -455,6 +482,7 @@ export function moveTopCardToBattlefield(seats, payload) {
   }
 
   const card = deck.pop()
+  if (!pileField) sourceSeat.deckCount = deck.length
   targetSeat.battlefieldCards.push({
     ...card,
     isMonstrous: false,
@@ -508,7 +536,10 @@ export function moveCardToGraveyard(seats, payload, rules = undefined) {
       ;[card] = libraryOwner.mainDeck.splice(cardIndex, 1)
       libraryOwner.deckCount = libraryOwner.mainDeck.length
     } else {
-      const commandZoneOwner = seats.find((seat) => seat.commanderCard?.id === payload.id || seat.companionCard?.id === payload.id)
+      const commandZoneOwner = seats.find((seat) =>
+        seat.commanderCard?.id === payload.id
+        || seat.partnerCommanderCard?.id === payload.id
+        || seat.companionCard?.id === payload.id)
       if (commandZoneOwner) {
         origin = 'command'
         card = removeCardFromSeat(seats, commandZoneOwner, payload.id)
@@ -608,6 +639,21 @@ export function moveCardToExile(seats, payload) {
   targetSeat.exileCards.push(card)
   targetSeat.exileCount = targetSeat.exileCards.length
   return { ok: true }
+}
+
+export function millCardFromLibrary(seat) {
+  if (!Array.isArray(seat?.mainDeck) || seat.mainDeck.length === 0) {
+    return { ok: false, error: 'Your library is empty.' }
+  }
+  const card = seat.mainDeck.pop()
+  seat.deckCount = seat.mainDeck.length
+  const milledCard = typeof card?.id === 'string' && card.id
+    ? { ...card }
+    : { ...card, id: crypto.randomUUID() }
+  seat.graveyardCards ??= []
+  seat.graveyardCards.push(milledCard)
+  seat.graveyardCount = seat.graveyardCards.length
+  return { ok: true, card: milledCard }
 }
 
 export function exileAllGraveyard(seats, seatId) {

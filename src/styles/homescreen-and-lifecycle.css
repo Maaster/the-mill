@@ -530,6 +530,30 @@
   color: #fef3c7;
 }
 
+.table-lifecycle-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.replay-controls:not([hidden]) {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+  padding: 0.15rem 0.45rem;
+  border-radius: 8px;
+  background: rgba(9, 13, 24, 0.45);
+  border: 1px solid rgba(106, 169, 240, 0.3);
+}
+
+.replay-frame-label {
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  color: #dbeafe;
+  white-space: nowrap;
+  padding: 0 0.25rem;
+}
+
 /* Read-only mode visual affordances */
 .table-viewport.is-table-completed .seat-button,
 .table-viewport.is-table-completed .seat-rename-button,

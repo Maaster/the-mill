@@ -5,6 +5,7 @@ type CardInspectDetailsSource = CardInspectData | (() => CardInspectData | null)
 export function createCardPreview() {
   let ctrlKeyHeld = false
   let dragging = false
+  let destroyed = false
   let hoveredCard: HTMLElement | null = null
   let hoveredDetailsSource: CardInspectDetailsSource = null
 
@@ -46,6 +47,7 @@ export function createCardPreview() {
   }
 
   function refresh(): void {
+    if (destroyed) return
     const visible = ctrlKeyHeld && !dragging && Boolean(hoveredCard?.isConnected)
     if (visible) {
       syncInfoPanel()
@@ -79,7 +81,6 @@ export function createCardPreview() {
       dragTarget.removeEventListener('dragend', endDrag)
       dragTarget = null
     }
-    if (!dragListenersAttached) return
     dragListenersAttached = false
     window.removeEventListener('dragend', endDrag)
     window.removeEventListener('drop', endDrag)
@@ -135,6 +136,7 @@ export function createCardPreview() {
     refresh()
   }
   const onDragStart = (event: DragEvent): void => {
+    if (destroyed) return
     dragging = true
     attachDragListeners(event.target)
     refresh()
@@ -197,6 +199,9 @@ export function createCardPreview() {
       }
     },
     destroy(): void {
+      destroyed = true
+      ctrlKeyHeld = false
+      dragging = false
       detachDragListeners()
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
@@ -204,6 +209,7 @@ export function createCardPreview() {
       window.removeEventListener('dragstart', onDragStart)
       hoveredCard = null
       hoveredDetailsSource = null
+      if (usePopover && preview.matches(':popover-open')) preview.hidePopover()
       preview.remove()
     },
     refresh,

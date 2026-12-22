@@ -124,6 +124,7 @@ export type ActivationDialog = {
   // Asks the step; resolves with the answer, or null when cancelled.
   ask<S extends ActivationStep>(step: S): Promise<StepAnswer<S> | null>
   close(): void
+  destroy(): void
   readonly isOpen: boolean
 }
 
@@ -307,5 +308,10 @@ export function createActivationDialog(doc: Document): ActivationDialog {
     })
   }
 
-  return { open, ask, close, get isOpen() { return dialog.open } }
+  function destroy() {
+    close()
+    dialog.remove()
+  }
+
+  return { open, ask, close, destroy, get isOpen() { return dialog.open } }
 }

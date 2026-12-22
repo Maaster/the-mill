@@ -9,7 +9,7 @@ import { createRulesRuntimeState } from '../server/rules-engine.mjs'
 import { resolvePendingKeywordChoice, resolveTopOfStack } from '../server/rules-resolution.mjs'
 import { activateLandAbility } from '../server/rules-stack.mjs'
 import { isLegalTarget } from '../server/rules-targeting.mjs'
-import { allowsStackKind, withDeclaredTargetPicker } from '../src/features/declared-ability-targets.ts'
+import { allowsStackKind, withDeclaredTargetPicker } from '../src/features/ability-targets.ts'
 
 // Countering activated and triggered abilities (rule 701.6b) and
 // "counter target spell or ability" forms (Stifle, Disallow,

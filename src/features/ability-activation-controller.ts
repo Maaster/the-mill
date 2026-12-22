@@ -2,20 +2,24 @@
 // Delegates to keyword-activation-controller.ts, activated-ability-controller.ts,
 // ability-targets.ts, and ability-labels.ts while preserving the exact public API.
 
-import type { Socket } from 'socket.io-client'
+import type { TableSocket } from '../services/socket.ts'
 import type { LandManaAbilityOption, SeatSnapshot, TurnState } from '../models.ts'
 import type { ActivationDialog, PromptDialog } from '../ui/prompt-dialog.ts'
 import type { createAutoTapDialogController } from '../ui/auto-tap-dialog.ts'
 import type { collectAutoTapSources } from '../../shared/auto-tap.ts'
-import { countedTargetOf, declaredTargetOf, withDeclaredTargetPicker } from './declared-ability-targets.ts'
 import { getCardCounterAmount, getCardCounterTypes } from './action-declaration-pipeline.ts'
 import { getKeywordAbilityManaCost, getLandActivatedAbilityLabel } from './ability-labels.ts'
 import { createKeywordActivationController } from './keyword-activation-controller.ts'
 import { createActivatedAbilityController } from './activated-ability-controller.ts'
-import { createAbilityTargetChooser } from './ability-targets.ts'
+import {
+  countedTargetOf,
+  createAbilityTargetChooser,
+  declaredTargetOf,
+  withDeclaredTargetPicker,
+} from './ability-targets.ts'
 
 type AbilityActivationControllerDeps = {
-  socket: Socket
+  socket: TableSocket
   activationDialog: ActivationDialog
   promptDialog: PromptDialog
   autoTapDialog?: ReturnType<typeof createAutoTapDialogController>

@@ -40,7 +40,6 @@ const PUBLIC_FACADE_ALLOWLIST = new Set([
   'server/rules-casting/stack.mjs',
   'server/rules-casting/cost-modifiers.mjs',
   'server/rules-stack/index.mjs',
-  'server/app/sockets/rules-gameplay-handlers.mjs',
   'server/table/table-store.mjs',
 ])
 
