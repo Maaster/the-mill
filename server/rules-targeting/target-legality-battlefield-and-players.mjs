@@ -243,6 +243,12 @@ export function isLegalTarget(seats, turnState, target, controllerSeatId, source
       isCreature(found.card, characteristics),
     ) || hasNowhereToRunEffect(seats, turnState, found.seat.id, isCreature(found.card, characteristics), cardHasRule, hasLostAllAbilities)
     const generallyLegal = targetTypeLegal
+      && (target.requireManaValue === undefined
+        || currentManaValue(found.card) === target.requireManaValue)
+      && (target.requireManaValueAtLeast === undefined
+        || currentManaValue(found.card) >= target.requireManaValueAtLeast)
+      && (target.requireManaValueAtMost === undefined
+        || currentManaValue(found.card) <= target.requireManaValueAtMost)
       && target.cardId !== target.excludeCardId
       // "Another target ...": not the source (as for graveyard targets above).
       && (target.excludeSourceCard !== true || found.card.id !== sourceCard?.id)

@@ -11,6 +11,9 @@ import {
 import {
   createRulesRuntimeState,
   deriveCardCharacteristics,
+  queueTriggeredAbilities,
+  resolvePendingKeywordChoice,
+  resolveTopOfStack,
 } from '../server/rules-engine.mjs'
 import { serializeSeatsUncached } from '../server/table-view.mjs'
 import { hydrateSavedSeats, serializeSeatsForSave } from '../server/table/seat-persistence.mjs'
@@ -39,6 +42,7 @@ const CARD_NAMES = [
   'Island',
   'Mountain',
   'Glorious Anthem',
+  "Captain America's Motorcycle",
 ]
 
 let cards: Map<string, any>
@@ -389,6 +393,44 @@ describe('Pre-v1.0 Colab Mass-Test Failure Reproductions (#2 / PR #12)', () => {
       expect(declareBlocker).toBeTypeOf('function')
       const hydratedBlk: any = hydrateSavedTurnState(JSON.parse(JSON.stringify(blkState)), seats)
       expect(hydratedBlk.blockersFinalized).toBe(true)
+    })
+  })
+
+  describe("D2 Failure (seed=13812): triggered-ability target template parity (Captain America's Motorcycle)", () => {
+    it("allows targeting an uncrewed Vehicle (including itself or an opponent Vehicle) and rejects non-Vehicle non-creatures", () => {
+      const motorcycle = instantiateCard("Captain America's Motorcycle", 'cam-1', 1)
+      const solRing = instantiateCard('Sol Ring', 'sol-1', 1)
+      const island = instantiateCard('Island', 'isl-1', 1)
+      const oppBear = instantiateCard('Grizzly Bears', 'bear-2', 2)
+      const seats = createTwoPlayerSeats([motorcycle, solRing, island], [oppBear])
+      const turnState: any = {
+        ...createRulesRuntimeState(),
+        rulesEnabled: true,
+        gameStarted: true,
+        mulliganWindowOpen: false,
+        turnNumber: 3,
+        activeSeatId: 1,
+        prioritySeatId: 1,
+        step: 'precombatMain',
+        stack: [],
+      }
+
+      const events = [{ type: 'permanent-entered', cardId: motorcycle.id, seatId: 1 }]
+      expect(queueTriggeredAbilities(seats, turnState, events, getBattlefieldTriggeredAbilities)).toBe(1)
+      expect(turnState.pendingKeywordChoice?.decision?.type).toBe('chooseOption')
+
+      const optionValues = (turnState.pendingKeywordChoice.decision.options ?? []).map((o: any) => o.value)
+      // Offers uncrewed Vehicle (cam-1) and creature (bear-2), but NOT Sol Ring or Island
+      expect(optionValues).toContain('cam-1')
+      expect(optionValues).toContain('bear-2')
+      expect(optionValues).not.toContain('sol-1')
+      expect(optionValues).not.toContain('isl-1')
+
+      // Choosing the uncrewed Vehicle succeeds (previously rejected by cardTargetTemplate lacking requirePermanent)
+      const chosen: any = resolvePendingKeywordChoice(seats, turnState, 1, { value: 'cam-1' })
+      expect(chosen.ok).toBe(true)
+      expect(resolveTopOfStack(seats, turnState, getBattlefieldTriggeredAbilities).ok).toBe(true)
+      expect(deriveCardCharacteristics(motorcycle, turnState.continuousEffects, seats, turnState).power).toBe(5)
     })
   })
 })

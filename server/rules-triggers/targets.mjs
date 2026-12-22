@@ -24,8 +24,10 @@ function hasTargetPlaceholder(instruction) {
 }
 
 // The target template of the instruction's card target, with the rules the
-// trigger's target kind and the instruction add.
-function cardTargetTemplate(seats, stackObject, instruction, request) {
+// trigger's target kind and the instruction add. Shared between candidate
+// enumeration (`choices.mjs`) and target-choice application (`applyTriggerTargetChoice`)
+// so every offered candidate is validated against the identical template.
+export function buildTriggerCardTargetTemplate(seats, stackObject, instruction, { targetNoncreature = false } = {}) {
   const targetTemplate = inferTargetsFromInstructions([instruction])
     .find((target) => PLACEHOLDER_CARDS.includes(target.cardId))
   if (!targetTemplate) return null
@@ -33,20 +35,70 @@ function cardTargetTemplate(seats, stackObject, instruction, request) {
     ? getCounterAmount(findBattlefieldCard(seats, stackObject.sourceCardId)?.card,
       instruction.targetManaValueEqualsSourceCounters)
     : null
+  // A declared "target permanent or player" (requirePermanent and no other requirement; Maulfist
+  // Revolutionary) keeps every permanent; otherwise "any target" (a creature, planeswalker or battle).
+  const declaresPermanentOrPlayer = targetTemplate.seatId === 'targetSeat'
+    && targetTemplate.requirePermanent === true
+    && !Object.keys(targetTemplate).some((key) => key.startsWith('require') && key !== 'requirePermanent')
   return {
     ...targetTemplate,
     ...(stackObject.targetKind === 'graveyardCard' || stackObject.targetKind === 'graveyardCreature'
       ? { zone: 'graveyard' } : {}),
-    ...(request.targetNoncreature === true ? { requireNoncreature: true } : {}),
-    ...(instruction.targetController === 'opponent' ? { requireOpponentControlled: true } : {}),
+    ...(stackObject.targetKind === 'permanent' ? { requirePermanent: true } : {}),
+    ...(stackObject.targetKind === 'nonlandPermanent'
+      ? { requirePermanent: true, requireNonlandPermanent: true } : {}),
+    ...(stackObject.targetKind === 'artifactOrCreature'
+      ? { requirePermanent: true, requireArtifactOrCreature: true } : {}),
+    ...(stackObject.targetKind === 'creatureOrPlaneswalker'
+      ? { requirePermanent: true, requireCreatureOrPlaneswalker: true } : {}),
+    ...(stackObject.targetKind === 'anyDamageTarget'
+      ? { requirePermanent: true, ...(declaresPermanentOrPlayer ? {} : { requireAnyDamageTarget: true }) } : {}),
+    ...(stackObject.targetKind === 'playerOrPlaneswalker'
+      ? { requirePlaneswalker: true } : {}),
+    ...(instruction.targetFilter === 'artifact'
+      || instruction.targetFilter === 'artifactCreature'
+      || instruction.targetFilter === 'noncreatureArtifact'
+      ? { requirePermanent: true, requireArtifact: true } : {}),
+    ...(instruction.targetFilter === 'artifactCreature' ? { requireCreature: true } : {}),
+    ...(instruction.targetFilter === 'noncreatureArtifact' ? { requireNoncreature: true } : {}),
+    ...(instruction.targetFilter === 'artifactOrCreature'
+      ? { requirePermanent: true, requireArtifactOrCreature: true } : {}),
+    ...(instruction.targetFilter === 'artifactOrLand'
+      ? { requirePermanent: true, requireArtifactOrLand: true } : {}),
+    ...(instruction.targetFilter === 'creatureOrVehicle'
+      ? { requirePermanent: true, requireCreatureOrVehicle: true } : {}),
+    ...(instruction.targetFilter === 'vehicle'
+      ? { requirePermanent: true, requireVehicle: true } : {}),
+    ...(instruction.targetFilter === 'mountOrVehicle'
+      ? { requirePermanent: true, requireMountOrVehicle: true } : {}),
+    ...(instruction.targetFilter === 'nonlandPermanent'
+      ? { requirePermanent: true, requireNonlandPermanent: true } : {}),
+    ...(instruction.targetFilter === 'nonlandManaValueAtMostTwo'
+      ? { requirePermanent: true, requireNonlandPermanent: true, requireManaValueAtMost: 2 } : {}),
+    ...(instruction.targetFilter === 'nonSpacecraftCreature'
+      ? { requireCreature: true, requireNotSubtype: 'Spacecraft' } : {}),
+    ...(instruction.excludeSourceCard === true
+      ? { excludeCardId: stackObject.sourceCardId } : {}),
+    ...(targetNoncreature === true ? { requireNoncreature: true } : {}),
+    ...(instruction.targetController === 'opponent' && stackObject.targetKind !== 'playerOrPlaneswalker'
+      ? { requireOpponentControlled: true } : {}),
+    ...(instruction.targetController === 'controller' ? { requireController: true } : {}),
     ...(Number.isSafeInteger(instruction.targetManaValueAtMost)
       ? { requireManaValueAtMost: instruction.targetManaValueAtMost } : {}),
+    ...(Number.isSafeInteger(instruction.targetManaValueAtLeast)
+      ? { requireManaValueAtLeast: instruction.targetManaValueAtLeast } : {}),
     ...(instruction.targetFilter === 'instantOrSorcery' ? { requireInstantOrSorcery: true } : {}),
     ...(Number.isSafeInteger(counterAmount)
       ? { requireManaValue: counterAmount, requireManaValueAtLeast: counterAmount,
         requireManaValueAtMost: counterAmount }
       : {}),
   }
+}
+
+function cardTargetTemplate(seats, stackObject, instruction, request) {
+  return buildTriggerCardTargetTemplate(seats, stackObject, instruction, {
+    targetNoncreature: request.targetNoncreature === true,
+  })
 }
 
 // The `ability-targeted` events of a triggered ability's chosen targets

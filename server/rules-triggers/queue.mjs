@@ -456,7 +456,70 @@ function queueTriggeredAbilitiesInner(seats, turnState, rawEvents, definitions =
           ? { targetCreaturePower: attachedCreaturePower }
           : {}),
       }
-      const instructions = definition.effect.flatMap((instruction) => {
+      const applyTriggerTargetDefaults = (instruction, targetDef) => {
+        if (!instruction || typeof instruction !== 'object' || !targetDef || typeof targetDef !== 'object') {
+          return instruction
+        }
+        const hasPlaceholder = instruction.targetCardId === 'targetCard'
+          || instruction.targetCardIds === 'targetCards'
+          || instruction.targetSeatId === 'targetSeat'
+          || (Array.isArray(instruction.targets) && instruction.targets.some((t) =>
+            t?.cardId === 'targetCard' || t?.cardId === 'secondTargetCard' || t?.seatId === 'targetSeat'))
+        if (!hasPlaceholder) return instruction
+        const next = { ...instruction }
+        if (next.targetController === undefined && typeof targetDef.controller === 'string' && targetDef.controller !== 'any') {
+          next.targetController = targetDef.controller
+        }
+        if (next.targetController === undefined && targetDef.kind === 'player' && targetDef.filter === 'opponent') {
+          next.targetController = 'opponent'
+        }
+        if (next.targetFilter === undefined && typeof targetDef.filter === 'string' && targetDef.kind !== 'player') {
+          next.targetFilter = targetDef.filter
+        }
+        if (next.targetFilter === undefined && typeof targetDef.graveyardFilter === 'string') {
+          next.targetFilter = targetDef.graveyardFilter
+        }
+        if (next.targetController === undefined && typeof targetDef.graveyardController === 'string' && targetDef.graveyardController !== 'any') {
+          next.targetController = targetDef.graveyardController
+        }
+        if (next.optionalTarget === undefined && next.optionalAction === undefined && targetDef.optional === true) {
+          next.optionalTarget = true
+        }
+        if (next.minimumTargets === undefined && Number.isSafeInteger(targetDef.min)) {
+          next.minimumTargets = targetDef.min
+        }
+        if (next.singleGraveyard === undefined && targetDef.singleGraveyard === true) {
+          next.singleGraveyard = true
+        }
+        if (next.excludeSourceCard === undefined && (targetDef.excludeSource === true || targetDef.excludeSourceFromTarget === true)) {
+          next.excludeSourceCard = true
+        }
+        if (next.targetManaValueAtMost === undefined && Number.isSafeInteger(targetDef.manaValueAtMost)) {
+          next.targetManaValueAtMost = targetDef.manaValueAtMost
+        }
+        if (next.targetManaValueAtLeast === undefined && Number.isSafeInteger(targetDef.manaValueAtLeast)) {
+          next.targetManaValueAtLeast = targetDef.manaValueAtLeast
+        }
+        if (next.targetMustBeCrewedBySource === undefined && targetDef.mustBeCrewedBySource === true) {
+          next.targetMustBeCrewedBySource = true
+        }
+        if (Array.isArray(next.targets)) {
+          next.targets = next.targets.map((declared) => {
+            if (!declared || typeof declared !== 'object' || !declared.cardId) return declared
+            return {
+              ...declared,
+              ...(targetDef.legendary === true && declared.requireLegendary === undefined ? { requireLegendary: true } : {}),
+              ...(typeof targetDef.subtype === 'string' && declared.requireSubtype === undefined ? { requireSubtype: targetDef.subtype } : {}),
+              ...(typeof targetDef.notSubtype === 'string' && declared.requireNotSubtype === undefined ? { requireNotSubtype: targetDef.notSubtype } : {}),
+              ...(targetDef.mustBeAttacking === true && declared.requireAttacking === undefined ? { requireAttacking: true } : {}),
+              ...(targetDef.owner === 'controller' && declared.requireOwner === undefined ? { requireOwner: true } : {}),
+            }
+          })
+        }
+        return next
+      }
+      const instructions = definition.effect.flatMap((rawInstruction) => {
+        const instruction = applyTriggerTargetDefaults(rawInstruction, definition.target)
         let resolved = resolveInstructionTemplate(
           instruction,
           controllerSeatId,

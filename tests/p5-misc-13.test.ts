@@ -1106,9 +1106,10 @@ describe("cc1-cost-targets", () => {
     })
     it('Inscription of Ruin', () => {
       const make = () => { const game = board(); game.put(2, 'Island', 'h1', 'handCards'); game.put(2, 'Island', 'h2', 'handCards'); game.put(1, 'Grizzly Bears', 'dead', 'graveyardCards'); return game }
-      const game = make(); game.refuses('Inscription of Ruin', {}, { modeIndexes: [0, 2], modeTargets: { 0: { targetSeatId: 2 }, 2: { targetCardId: 'giant' } } })
-      const paid = make(); paid.run('Inscription of Ruin', {}, { ...kicked('kicker'), modeIndexes: [0, 1, 2], modeTargets: { 0: { targetSeatId: 2 }, 1: { targetCardId: 'dead' }, 2: { targetCardId: 'giant' } } })
-      expect(paid.hand(2)).toBe(0); expect(paid.find('dead')).toBeTruthy(); expect(paid.find('giant')).toBeFalsy()
+      const game = make(); game.refuses('Inscription of Ruin', {}, { modeIndexes: [0, 2], modeTargets: { 0: { targetSeatId: 2 }, 2: { targetCardId: 'human' } } })
+      game.refuses('Inscription of Ruin', {}, { ...kicked('kicker'), modeIndexes: [0, 1, 2], modeTargets: { 0: { targetSeatId: 2 }, 1: { targetCardId: 'dead' }, 2: { targetCardId: 'giant' } } })
+      const paid = make(); paid.run('Inscription of Ruin', {}, { ...kicked('kicker'), modeIndexes: [0, 1, 2], modeTargets: { 0: { targetSeatId: 2 }, 1: { targetCardId: 'dead' }, 2: { targetCardId: 'human' } } })
+      expect(paid.hand(2)).toBe(0); expect(paid.find('dead')).toBeTruthy(); expect(paid.find('human')).toBeFalsy()
     })
   })
 })

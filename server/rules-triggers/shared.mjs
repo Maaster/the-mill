@@ -10,6 +10,7 @@ export const TRIGGER_TARGET_KINDS = new Set([
   'creature',
   'permanent',
   'nonlandPermanent',
+  'artifactOrCreature',
   'land',
   'graveyardCreature',
   'graveyardCard',
