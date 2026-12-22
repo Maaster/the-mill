@@ -29,6 +29,7 @@ export function registerCombatAndPriorityHandlers(socket, ctx) {
       return respond(acknowledge, { ok: false, error: 'Only the current player can end the turn.' })
     }
 
+    ctx.clearUndoStack?.()
     ctx.setTurnState(advanceTurn(seats, turnState))
     ctx.broadcastTable()
     respond(acknowledge, { ok: true })
@@ -43,6 +44,7 @@ export function registerCombatAndPriorityHandlers(socket, ctx) {
     }
     const response = enableCombatRules(turnState, enabled, seats)
     if (!response.ok) return respond(acknowledge, response)
+    ctx.clearUndoStack?.()
     ctx.setTurnState(response.turnState)
     log.appendGameLogEntry(`Combat rules ${enabled ? 'enabled' : 'disabled'}.`, 'card')
     ctx.broadcastTable()
@@ -69,6 +71,7 @@ export function registerCombatAndPriorityHandlers(socket, ctx) {
       choices?.keepTappedCardIds ?? [],
     )
     if (!response.ok) return respond(acknowledge, response)
+    ctx.clearUndoStack?.()
     ctx.setTurnState(response.turnState)
     const nextTurnState = ctx.getTurnState()
     for (let index = 0; index < (response.drawnCount ?? (response.drewCard ? 1 : 0)); index += 1) {
@@ -86,6 +89,14 @@ export function registerCombatAndPriorityHandlers(socket, ctx) {
     const auth = ctx.requireActiveSeatedPlayer(socket.id, 'passing priority')
     if (!auth.ok) return respond(acknowledge, auth)
     const result = ctx.applyPassPriorityForSeat(auth.seat)
+    respond(acknowledge, result)
+  })
+
+  socket.on('undo-last-action', (acknowledge) => {
+    const auth = ctx.requireActiveSeatedPlayer(socket.id, 'undoing an action')
+    if (!auth.ok) return respond(acknowledge, auth)
+    const result = ctx.undoLastAction(auth.seat)
+    if (!result.ok) return respond(acknowledge, result)
     respond(acknowledge, result)
   })
 
@@ -129,6 +140,7 @@ export function registerCombatAndPriorityHandlers(socket, ctx) {
       logGameOver: true,
       includeEvents: false,
     })
+    ctx.clearUndoStack?.()
     ctx.broadcastTable()
     respond(acknowledge, { ok: true, combatResult: response })
   })
@@ -141,6 +153,7 @@ export function registerCombatAndPriorityHandlers(socket, ctx) {
     if (turnState.activeSeatId !== seat.id) {
       return respond(acknowledge, { ok: false, error: 'Only the active player can declare attackers.' })
     }
+    const undoSnapshot = ctx.captureUndoSnapshot?.(seat, 'Declare attacker')
     const response = declareAttacker(
       seats,
       turnState,
@@ -161,6 +174,7 @@ export function registerCombatAndPriorityHandlers(socket, ctx) {
     }
     seat.priorityPassTarget = null
     log.appendGameLogEntry(`${log.getGameLogPlayerName(seat)} declared an attacker${payload?.exert === true ? ' and exerted it' : ''}.`, 'card')
+    ctx.commitUndoSnapshot?.(undoSnapshot)
     ctx.broadcastTable()
     respond(acknowledge, { ok: true })
   })
@@ -169,10 +183,12 @@ export function registerCombatAndPriorityHandlers(socket, ctx) {
     const auth = ctx.requireActiveSeatedPlayer(socket.id, 'declaring blockers')
     if (!auth.ok) return respond(acknowledge, auth)
     const { seat } = auth
+    const undoSnapshot = ctx.captureUndoSnapshot?.(seat, 'Declare blocker')
     const response = declareBlocker(seats, ctx.getTurnState(), seat.id, payload?.cardId, payload?.attackerId)
     if (!response.ok) return respond(acknowledge, response)
     seat.priorityPassTarget = null
     log.appendGameLogEntry(`${log.getGameLogPlayerName(seat)} declared a blocker.`, 'card')
+    ctx.commitUndoSnapshot?.(undoSnapshot)
     ctx.broadcastTable()
     respond(acknowledge, { ok: true })
   })
@@ -181,9 +197,11 @@ export function registerCombatAndPriorityHandlers(socket, ctx) {
     const auth = ctx.requireActiveSeatedPlayer(socket.id, 'unassigning a blocker')
     if (!auth.ok) return respond(acknowledge, auth)
     const { seat } = auth
+    const undoSnapshot = ctx.captureUndoSnapshot?.(seat, 'Unassign blocker')
     const response = unassignBlocker(seats, ctx.getTurnState(), seat.id, payload?.cardId)
     if (!response.ok) return respond(acknowledge, response)
     log.appendGameLogEntry(`${log.getGameLogPlayerName(seat)} unassigned a blocker while correcting a menace block.`, 'card')
+    ctx.commitUndoSnapshot?.(undoSnapshot)
     ctx.broadcastTable()
     respond(acknowledge, { ok: true })
   })
@@ -192,8 +210,10 @@ export function registerCombatAndPriorityHandlers(socket, ctx) {
     const auth = ctx.requireActiveSeatedPlayer(socket.id, 'ordering blockers')
     if (!auth.ok) return respond(acknowledge, auth)
     const { seat } = auth
+    const undoSnapshot = ctx.captureUndoSnapshot?.(seat, 'Order blockers')
     const response = orderCombatBlockers(seats, ctx.getTurnState(), seat.id, payload?.attackerId, payload?.blockerIds)
     if (!response.ok) return respond(acknowledge, response)
+    ctx.commitUndoSnapshot?.(undoSnapshot)
     ctx.broadcastTable()
     respond(acknowledge, { ok: true })
   })

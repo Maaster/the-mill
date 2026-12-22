@@ -55,6 +55,7 @@ export function registerCastingAndAbilityHandlers(socket, ctx) {
     if (!auth.ok) return respond(acknowledge, auth)
     const { seat } = auth
     const turnState = ctx.getTurnState()
+    const undoSnapshot = ctx.captureUndoSnapshot?.(seat, 'Tap land')
     const response = withTriggeredManaChoice(turnState, payload?.triggeredManaColors, () => activateManaAbility(
       seats,
       turnState,
@@ -73,6 +74,7 @@ export function registerCastingAndAbilityHandlers(socket, ctx) {
     // Its damage or life-gain effect needs a replacement choice (rule 616.1).
     if (response.pendingReplacementOrder) {
       log.appendGameLogEntry(`${log.getGameLogPlayerName(seat)} tapped ${response.cardName} for mana; choose how to apply the replacement effects.`, 'card')
+      ctx.commitUndoSnapshot?.(undoSnapshot)
       ctx.broadcastTable()
       return respond(acknowledge, response)
     }
@@ -102,6 +104,7 @@ export function registerCastingAndAbilityHandlers(socket, ctx) {
         'card',
       )
     }
+    ctx.commitUndoSnapshot?.(undoSnapshot)
     ctx.broadcastTable()
     respond(acknowledge, response)
   }
@@ -112,6 +115,7 @@ export function registerCastingAndAbilityHandlers(socket, ctx) {
     if (!auth.ok) return respond(acknowledge, auth)
     const { seat } = auth
     const turnState = ctx.getTurnState()
+    const undoSnapshot = ctx.captureUndoSnapshot?.(seat, 'Activate land ability')
     const response = withTriggeredManaChoice(turnState, payload?.triggeredManaColors, () => activateLandAbility(
       seats,
       turnState,
@@ -167,6 +171,7 @@ export function registerCastingAndAbilityHandlers(socket, ctx) {
         : `${log.getGameLogPlayerName(seat)} activated ${response.cardName}'s ${response.ability}.`,
       'card',
     )
+    ctx.commitUndoSnapshot?.(undoSnapshot)
     ctx.broadcastTable()
     respond(acknowledge, response)
   })
@@ -201,6 +206,7 @@ export function registerCastingAndAbilityHandlers(socket, ctx) {
     const defaultPos = (typeof payload?.x !== 'number' || typeof payload?.y !== 'number') && card
       ? findBattlefieldSlot(seat, card)
       : null
+    const undoSnapshot = ctx.captureUndoSnapshot?.(seat, card?.name ? `Play ${card.name}` : 'Play land')
     const response = playBasicLand(seats, ctx.getTurnState(), seat.id, payload?.cardId, {
       ...payload,
       ...(defaultPos ? { x: defaultPos.x, y: defaultPos.y } : {}),
@@ -235,6 +241,7 @@ export function registerCastingAndAbilityHandlers(socket, ctx) {
           ? `, sacrificing ${response.sacrificedCards.join(' and ')}`
           : ''}.`,
     'card')
+    ctx.commitUndoSnapshot?.(undoSnapshot)
     ctx.broadcastTable()
     respond(acknowledge, response)
   }
@@ -269,6 +276,7 @@ export function registerCastingAndAbilityHandlers(socket, ctx) {
       : getCardAdventureSpellDefinition(card, adventureFaceIndex)
     if (!definition) return respond(acknowledge, { ok: false, error: 'This card does not have a rules definition yet.' })
 
+    const undoSnapshot = ctx.captureUndoSnapshot?.(seat, card.name ? `Cast ${card.name}` : 'Cast spell')
     const response = castSpell(
       seats,
       turnState,
@@ -292,6 +300,7 @@ export function registerCastingAndAbilityHandlers(socket, ctx) {
         : `${log.getGameLogPlayerName(seat)} cast ${card.name}.`,
       'card',
     )
+    ctx.commitUndoSnapshot?.(undoSnapshot)
     ctx.broadcastTable()
     respond(acknowledge, {
       ok: true,
@@ -308,10 +317,12 @@ export function registerCastingAndAbilityHandlers(socket, ctx) {
     const auth = ctx.requireActiveSeatedPlayer(socket.id, 'casting your Companion')
     if (!auth.ok) return respond(acknowledge, auth)
     const { seat } = auth
+    const undoSnapshot = ctx.captureUndoSnapshot?.(seat, 'Cast companion')
     const response = castCompanion(seats, ctx.getTurnState(), seat.id)
     if (!response.ok) return respond(acknowledge, response)
     log.recordCardMove(seat, response.cardName, 'companion', 'hand')
     log.appendGameLogEntry(`${log.getGameLogPlayerName(seat)} put ${response.cardName} into their hand with Companion.`, 'card')
+    ctx.commitUndoSnapshot?.(undoSnapshot)
     ctx.broadcastTable()
     respond(acknowledge, { ok: true, cardName: response.cardName, ability: response.ability })
   })
@@ -326,6 +337,7 @@ export function registerCastingAndAbilityHandlers(socket, ctx) {
     if (!card || card.id !== payload?.cardId) {
       return respond(acknowledge, { ok: false, error: `That card is not in your ${sourceZone}.` })
     }
+    const undoSnapshot = ctx.captureUndoSnapshot?.(seat, `Activate ${abilityName || 'ability'}`)
     const response = activateKeywordAbility(
       seats,
       turnState,
@@ -370,6 +382,7 @@ export function registerCastingAndAbilityHandlers(socket, ctx) {
             : `${log.getGameLogPlayerName(seat)} activated ${card.name}'s ${response.ability}.`,
       'card',
     )
+    ctx.commitUndoSnapshot?.(undoSnapshot)
     ctx.broadcastTable()
     respond(acknowledge, {
       ok: true,
@@ -383,6 +396,7 @@ export function registerCastingAndAbilityHandlers(socket, ctx) {
     const auth = ctx.requireActiveSeatedPlayer(socket.id, 'cycling a card')
     if (!auth.ok) return respond(acknowledge, auth)
     const { seat } = auth
+    const undoSnapshot = ctx.captureUndoSnapshot?.(seat, 'Cycle card')
     const response = cycleCard(
       seats,
       ctx.getTurnState(),
@@ -396,6 +410,7 @@ export function registerCastingAndAbilityHandlers(socket, ctx) {
     if (!response.ok) return respond(acknowledge, response)
     log.recordCardMove(seat, response.cardName, 'hand', response.pendingMadness ? 'exile' : 'graveyard')
     log.appendGameLogEntry(`${log.getGameLogPlayerName(seat)} activated ${response.cardName}'s ${response.ability} ability.`, 'card')
+    ctx.commitUndoSnapshot?.(undoSnapshot)
     ctx.broadcastTable()
     respond(acknowledge, {
       ok: true,
@@ -416,6 +431,7 @@ export function registerCastingAndAbilityHandlers(socket, ctx) {
     const { seat } = auth
     const turnState = ctx.getTurnState()
     const kind = payload?.kind
+    const undoSnapshot = ctx.captureUndoSnapshot?.(seat, 'Special action')
     if (kind === 'leonin-arbiter') {
       const response = paySearchLockExemption(
         seats,
@@ -439,6 +455,7 @@ export function registerCastingAndAbilityHandlers(socket, ctx) {
         `${log.getGameLogPlayerName(seat)} paid {2} to ignore ${response.cardName ?? 'Leonin Arbiter'}'s library-search lock until end of turn.`,
         'card',
       )
+      ctx.commitUndoSnapshot?.(undoSnapshot)
       ctx.broadcastTable()
       return respond(acknowledge, { ...response, kind })
     }
@@ -452,6 +469,7 @@ export function registerCastingAndAbilityHandlers(socket, ctx) {
         `${log.getGameLogPlayerName(seat)} discarded ${response.cardName ?? 'Circling Vultures'} as a special action.`,
         'card',
       )
+      ctx.commitUndoSnapshot?.(undoSnapshot)
       ctx.broadcastTable()
       return respond(acknowledge, { ...response, kind })
     }
@@ -464,6 +482,7 @@ export function registerCastingAndAbilityHandlers(socket, ctx) {
         `${log.getGameLogPlayerName(seat)} paid {U} for Quenchable Fire.`,
         'card',
       )
+      ctx.commitUndoSnapshot?.(undoSnapshot)
       ctx.broadcastTable()
       return respond(acknowledge, { ...response, kind })
     }
@@ -476,6 +495,7 @@ export function registerCastingAndAbilityHandlers(socket, ctx) {
         `${log.getGameLogPlayerName(seat)} paid {1} for Guardian Angel to prevent the next 1 damage.`,
         'card',
       )
+      ctx.commitUndoSnapshot?.(undoSnapshot)
       ctx.broadcastTable()
       return respond(acknowledge, { ...response, kind })
     }
@@ -488,6 +508,7 @@ export function registerCastingAndAbilityHandlers(socket, ctx) {
         `${log.getGameLogPlayerName(seat)} assigned Camouflage blocker piles (${response.assigned?.length ?? 0} blocker(s) assigned).`,
         'card',
       )
+      ctx.commitUndoSnapshot?.(undoSnapshot)
       ctx.broadcastTable()
       return respond(acknowledge, { ...response, kind })
     }
@@ -499,6 +520,7 @@ export function registerCastingAndAbilityHandlers(socket, ctx) {
     if (!auth.ok) return respond(acknowledge, auth)
     const { seat } = auth
     const turnState = ctx.getTurnState()
+    const undoSnapshot = ctx.captureUndoSnapshot?.(seat, 'Discard card')
     const handCard = (seat.handCards ?? []).find((item) => item.id === payload?.cardId)
     const isCirclingVultures = Boolean(
       turnState?.rulesEnabled
@@ -516,6 +538,7 @@ export function registerCastingAndAbilityHandlers(socket, ctx) {
         `${log.getGameLogPlayerName(seat)} discarded ${response.cardName ?? 'Circling Vultures'} as a special action.`,
         'card',
       )
+      ctx.commitUndoSnapshot?.(undoSnapshot)
       ctx.broadcastTable()
       return respond(acknowledge, response)
     }
@@ -528,6 +551,7 @@ export function registerCastingAndAbilityHandlers(socket, ctx) {
         : '.'}`,
       'card',
     )
+    ctx.commitUndoSnapshot?.(undoSnapshot)
     ctx.broadcastTable()
     respond(acknowledge, response)
   })

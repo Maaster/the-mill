@@ -115,6 +115,21 @@ export function createGameLog({ getIo, emitToTable, getSeats, getTurnState, init
     onLogMutated?.()
   }
 
+  function restoreGameLog(entries) {
+    clearPendingTimers()
+    gameLog.length = 0
+    if (Array.isArray(entries)) {
+      for (const entry of entries) {
+        if (entry && typeof entry === 'object') gameLog.push({ ...entry })
+      }
+    }
+    emitEvent('game-log-cleared')
+    for (const entry of gameLog) {
+      emitEvent('game-log-entry', entry)
+    }
+    onLogMutated?.()
+  }
+
   function logRulesResolutionEvents(response, {
     actingSeat = null,
     logStackResolution = false,
@@ -380,6 +395,7 @@ export function createGameLog({ getIo, emitToTable, getSeats, getTurnState, init
     findTrackedCardSource,
     recordCardMove,
     clearGameLog,
+    restoreGameLog,
     clearPendingTimers,
     logRulesResolutionEvents,
   }

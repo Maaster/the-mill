@@ -130,6 +130,11 @@ export function renderTableArenaTemplate(players: Player[]): string {
     <div class="table-lifecycle-banner" id="table-lifecycle-banner" data-testid="table-lifecycle-banner" role="status" hidden>
       <span class="table-lifecycle-banner-text" id="table-lifecycle-banner-text" data-testid="table-lifecycle-banner-text"></span>
       <div class="table-lifecycle-banner-actions">
+        <div class="replay-controls" id="replay-controls" data-testid="replay-controls" hidden>
+          <button type="button" class="table-lifecycle-btn" id="replay-prev-btn" data-testid="replay-prev-btn" disabled>← Prev</button>
+          <span class="replay-frame-label" id="replay-frame-label" data-testid="replay-frame-label"></span>
+          <button type="button" class="table-lifecycle-btn" id="replay-next-btn" data-testid="replay-next-btn" disabled>Next →</button>
+        </div>
         <button type="button" class="table-lifecycle-btn is-primary" id="banner-resume-table" data-testid="banner-resume-table" hidden>Resume Game</button>
         <button type="button" class="table-lifecycle-btn" id="banner-back-home" data-testid="banner-back-home">Back to Homescreen</button>
       </div>
@@ -149,6 +154,7 @@ export function renderTableArenaTemplate(players: Player[]): string {
 
             <button class="phase-bar-btn phase-start-btn" id="start-game" type="button" data-testid="btn-start-game" disabled>Start game</button>
             <button class="phase-bar-btn phase-primary-btn" id="advance-combat-step" type="button" data-testid="advance-step" hidden disabled>Pass priority</button>
+            <button class="phase-bar-btn phase-secondary-btn" id="undo-last-action" type="button" data-testid="btn-undo" title="Undo your last action" hidden disabled>Undo</button>
             <button class="phase-bar-btn phase-secondary-btn" id="order-combat-blockers" type="button" hidden disabled>Order blockers</button>
 
             <div class="phase-track" id="phase-track" data-testid="phase-track" role="list" aria-label="Turn phases">

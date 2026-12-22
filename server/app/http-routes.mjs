@@ -256,6 +256,30 @@ export function createHttpRequestHandler(ctx, testRouteHandler = null) {
       const meta = tableManager.getTableMeta(tableMatch[1])
       return respondJson(response, meta ? 200 : 404, meta ? { ok: true, table: meta } : { ok: false, error: 'Table not found.' })
     }
+    const replayMatch = tableManager && requestPath.match(/^\/api\/tables\/([^/]+)\/replay(?:\/(\d+))?$/)
+    if (replayMatch && request.method === 'GET') {
+      const tableId = decodeURIComponent(replayMatch[1])
+      const meta = tableManager.getTableMeta(tableId)
+      if (!meta) {
+        return respondJson(response, 404, { ok: false, error: 'Table not found.' })
+      }
+      if (meta.status !== 'completed') {
+        return respondJson(response, 409, { ok: false, error: 'Replay is only available for completed games.' })
+      }
+      if (replayMatch[2] === undefined) {
+        const summary = tableManager.getTableReplaySummary(tableId)
+        if (!summary) {
+          return respondJson(response, 404, { ok: false, error: 'No replay timeline saved for this table.' })
+        }
+        return respondJson(response, 200, { ok: true, replay: summary })
+      }
+      const frameIndex = Number(replayMatch[2])
+      const frame = tableManager.getTableReplayFrame(tableId, frameIndex)
+      if (!frame) {
+        return respondJson(response, 404, { ok: false, error: 'Replay frame not found.' })
+      }
+      return respondJson(response, 200, { ok: true, frame })
+    }
     if (tableMatch && request.method === 'DELETE') {
       const res = tableManager.deleteTable(tableMatch[1])
       return respondJson(response, res.ok ? 200 : 404, res)

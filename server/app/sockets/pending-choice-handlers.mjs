@@ -59,9 +59,11 @@ export function registerPendingChoiceHandlers(socket, ctx) {
       })
     }
     if (seat.pendingMadness) {
+      ctx.clearUndoStack?.()
       ctx.broadcastTable()
       return respond(acknowledge, { ok: true, waitingForChoice: true })
     }
+    ctx.clearUndoStack?.()
     ctx.broadcastTable()
     respond(acknowledge, {
       ok: true,
@@ -93,6 +95,7 @@ export function registerPendingChoiceHandlers(socket, ctx) {
     if (response.counteredCardName && owner) {
       log.recordCardMove(owner, response.counteredCardName, 'stack', response.destination ?? 'graveyard')
     }
+    ctx.clearUndoStack?.()
     ctx.broadcastTable()
     respond(acknowledge, response)
   })
@@ -231,6 +234,7 @@ export function registerPendingChoiceHandlers(socket, ctx) {
     if (response.wonGame) {
       log.appendGameLogEntry(`${log.getGameLogPlayerName(seat)} wins the game with Maze's End.`, 'system')
     }
+    ctx.clearUndoStack?.()
     ctx.broadcastTable()
     respond(acknowledge, response)
   })
@@ -246,6 +250,7 @@ export function registerPendingChoiceHandlers(socket, ctx) {
     if (response.destination === 'hand' || response.destination === 'battlefield') {
       log.recordCardMove(seat, card?.name, 'library', response.destination)
     }
+    ctx.clearUndoStack?.()
     ctx.broadcastTable()
     respond(acknowledge, response)
   })
@@ -262,6 +267,7 @@ export function registerPendingChoiceHandlers(socket, ctx) {
     const response = resolveCascade(seat, choice)
     if (!response.ok) return respond(acknowledge, response)
     if (response.destination === 'battlefield') log.recordCardMove(seat, card?.name, 'library', 'battlefield')
+    ctx.clearUndoStack?.()
     ctx.broadcastTable()
     respond(acknowledge, response)
   })
@@ -274,6 +280,7 @@ export function registerPendingChoiceHandlers(socket, ctx) {
     const response = resolveMadness(seat, choice)
     if (!response.ok) return respond(acknowledge, response)
     if (cardName) log.recordCardMove(seat, cardName, 'exile', 'graveyard')
+    ctx.clearUndoStack?.()
     ctx.broadcastTable()
     respond(acknowledge, response)
   })
@@ -364,6 +371,7 @@ export function registerPendingChoiceHandlers(socket, ctx) {
       queueTriggeredAbilities(seats, turnState, response.ruleEvents,
         getBattlefieldTriggeredAbilities(seats, response.ruleEvents, turnState))
     }
+    ctx.clearUndoStack?.()
     ctx.broadcastTable()
     respond(acknowledge, {
       ...response,

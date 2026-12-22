@@ -632,6 +632,7 @@ export type TurnState = CombatState & {
   continuousEffects?: ContinuousEffect[]
   replacementEffects?: ReplacementEffect[]
   nextEffectTimestamp?: number
+  undoState?: UndoState
   planechaseEnabled?: boolean
   planechaseSharedDeck?: boolean
   planarDeckCount?: number
@@ -655,6 +656,12 @@ export type TurnState = CombatState & {
     isPlaneCard?: boolean
     isPhenomenonCard?: boolean
   }[]
+}
+
+export type UndoState = {
+  available: boolean
+  seatId: number | null
+  actionLabel: string | null
 }
 
 export type TableSnapshot = {

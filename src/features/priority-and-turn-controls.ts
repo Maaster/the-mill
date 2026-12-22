@@ -49,6 +49,7 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
   const turnStackLabel = document.querySelector<HTMLElement>('#turn-stack')!
   const toggleCombatRulesButton = document.querySelector<HTMLButtonElement>('#toggle-combat-rules')!
   const advanceCombatStepButton = document.querySelector<HTMLButtonElement>('#advance-combat-step')!
+  const undoLastActionButton = document.querySelector<HTMLButtonElement>('#undo-last-action')
   const orderCombatBlockersButton = document.querySelector<HTMLButtonElement>('#order-combat-blockers')!
   const endTurnButton = document.querySelector<HTMLButtonElement>('#end-turn')!
   const passTurnButton = document.querySelector<HTMLButtonElement>('#pass-turn')!
@@ -248,6 +249,19 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
         : canPassPriority ? 'Pass priority'
           : `Waiting for ${prioritySeat ? getSeatDisplayName(prioritySeat) : 'players'}`
     advanceCombatStepButton.setAttribute('aria-label', advanceCombatStepButton.textContent)
+    if (undoLastActionButton) {
+      const undoState = turnState.undoState
+      const mySeat = store.ownedSeat()
+      const canUndo = Boolean(undoState?.available)
+        && mySeat !== undefined
+        && undoState?.seatId === mySeat.id
+        && turnState.gameOver !== true
+      undoLastActionButton.hidden = !rulesEnabled || inOpeningHandPhase || inPregameChoices || !canUndo
+      undoLastActionButton.disabled = !socket.connected || !canUndo
+      const undoLabel = undoState?.actionLabel ? `Undo: ${undoState.actionLabel}` : 'Undo last action'
+      undoLastActionButton.title = undoLabel
+      undoLastActionButton.setAttribute('aria-label', undoLabel)
+    }
     const hasMultipleBlockers = (turnState.attackers ?? []).some((attack) =>
       (turnState.blockers ?? []).filter((block) => block.attackerId === attack.cardId).length > 1)
     orderCombatBlockersButton.hidden = !rulesEnabled
@@ -285,6 +299,17 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
     socket.timeout(5000).emit('end-turn', (error: Error | null, response: ServerResponse) => {
       if (error) showTableNotice('The table server did not respond.')
       else if (!response.ok) showTableNotice(response.error ?? 'Unable to end the turn.')
+    })
+  })
+
+  undoLastActionButton?.addEventListener('click', () => {
+    if (!undoLastActionButton || undoLastActionButton.disabled || !socket.connected) return
+    undoLastActionButton.disabled = true
+    socket.timeout(5000).emit('undo-last-action', (error: Error | null, response: ServerResponse & { actionLabel?: string }) => {
+      if (error) showTableNotice('The table server did not respond.')
+      else if (!response.ok) showTableNotice(response.error ?? 'Unable to undo.')
+      else showTableNotice(response.actionLabel ? `Undid: ${response.actionLabel}.` : 'Last action undone.', 'success')
+      renderTurnIndicator()
     })
   })
 

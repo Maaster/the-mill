@@ -350,6 +350,7 @@ export interface ClientToServerEvents {
   'concede-subgame': (acknowledge: SocketAck) => void
   'advance-combat-step': (...args: [SocketAck] | [Record<string, unknown>, SocketAck]) => void
   'pass-priority': (acknowledge: SocketAck) => void
+  'undo-last-action': (acknowledge: SocketAck<ServerResponse & { actionLabel?: string }>) => void
   'resolve-combat-damage': (acknowledge: SocketAck) => void
   'declare-attacker': (payload: Record<string, unknown>, acknowledge: SocketAck) => void
   'declare-blocker': (payload: Record<string, unknown>, acknowledge: SocketAck) => void

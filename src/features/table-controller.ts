@@ -138,6 +138,10 @@ export function initializeTable(
     promptDialog,
     showTableNotice,
     onNavigateHome: options.onNavigateHome,
+    onShowReplayFrame: (seats, turnState) => {
+      store.setTurnState(turnState)
+      renderTable(seats)
+    },
   })
 
   function showTableNotice(message: string, state: 'error' | 'success' = 'error'): void {

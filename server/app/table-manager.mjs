@@ -105,6 +105,10 @@ export function createTableManager({
     return join(tablesDir, tableId, 'state.json')
   }
 
+  function getTableReplayPath(tableId) {
+    return join(tablesDir, tableId, 'replay.json.gz')
+  }
+
   function persistIndexImmediate() {
     if (indexSaveTimer) {
       clearTimeout(indexSaveTimer)
@@ -227,6 +231,7 @@ export function createTableManager({
       backendVersion,
       testMode,
       tableStatePath: statePath,
+      replayPath: getTableReplayPath(tableId),
       savedDecksPath,
       playersPath,
       staticDir,
@@ -302,6 +307,7 @@ export function createTableManager({
     }
     syncMetaFromContext(tableId, targetCtx, { touchUpdatedAt: false })
     targetCtx.persistTableState(targetCtx.seats, targetCtx.getTurnState(), targetCtx.log.gameLog)
+    targetCtx.saveReplayGzipped?.()
     persistIndexImmediate()
 
     const summary = { ...meta, seats: meta.seats.map((s) => ({ ...s })) }
@@ -619,6 +625,20 @@ export function createTableManager({
     persistIndexImmediate()
   }
 
+  function getTableReplaySummary(tableId) {
+    const meta = tableMetas.get(tableId)
+    if (!meta) return null
+    const ctx = getTable(tableId)
+    return ctx?.getReplaySummary?.() ?? null
+  }
+
+  function getTableReplayFrame(tableId, frameIndex) {
+    const meta = tableMetas.get(tableId)
+    if (!meta) return null
+    const ctx = getTable(tableId)
+    return ctx?.getReplayFrame?.(frameIndex) ?? null
+  }
+
   return {
     tablesDir,
     indexPath,
@@ -628,6 +648,8 @@ export function createTableManager({
     getTable,
     getDefaultTable,
     getTableMeta,
+    getTableReplaySummary,
+    getTableReplayFrame,
     createTable,
     renameTable,
     deleteTable,

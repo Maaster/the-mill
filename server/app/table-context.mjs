@@ -29,6 +29,13 @@ import {
   resetSeat,
 } from '../table/seat-session.mjs'
 import { loadGameLog, loadTableState, loadTurnState, saveTableState } from '../table/table-store.mjs'
+import { cloneWithSymbols, createUndoStack } from '../table/undo-stack.mjs'
+import {
+  createReplayRecorder,
+  getReplaySummary as buildReplaySummary,
+  loadReplayGzipped,
+  reconstructReplayFrame,
+} from '../table/replay-store.mjs'
 import {
   serializeSeats as serializeSeatsView,
   serializeTurnStateForSocket as serializeTurnStateView,
@@ -76,6 +83,7 @@ export function createTableContext({
   backendVersion,
   testMode,
   tableStatePath,
+  replayPath = null,
   savedDecksPath,
   playersPath,
   staticDir,
@@ -103,6 +111,9 @@ export function createTableContext({
   let pendingSaveArgs = null
   let shuttingDown = false
   let stateSeq = 1
+  const undoStack = createUndoStack()
+  const replayRecorder = createReplayRecorder({ tableId })
+  let cachedReplay = null
   const roomName = tableRoom(tableId)
 
   function emitToTable(event, ...args) {
@@ -327,7 +338,48 @@ export function createTableContext({
 
   function serializeTurnStateForSocket(socketId) {
     const revealAll = getTableMeta?.()?.status === 'completed'
-    return serializeTurnStateView(seats, turnState, socketId, withLocalImages, { revealAll })
+    const base = serializeTurnStateView(seats, turnState, socketId, withLocalImages, { revealAll })
+    if (!base || typeof base !== 'object') return base
+    return {
+      ...base,
+      undoState: undoStack.getState(),
+    }
+  }
+
+  function captureUndoSnapshot(seat, actionLabel) {
+    if (!seat || !Number.isSafeInteger(seat.id)) return null
+    return undoStack.capture(seat.id, actionLabel, {
+      seats,
+      turnState,
+      gameLog: log.gameLog,
+    })
+  }
+
+  function commitUndoSnapshot(snapshot) {
+    return undoStack.push(snapshot)
+  }
+
+  function clearUndoStack() {
+    undoStack.clear()
+  }
+
+  function getUndoState() {
+    return undoStack.getState()
+  }
+
+  function undoLastAction(seat) {
+    if (!seat || !Number.isSafeInteger(seat.id)) {
+      return { ok: false, error: 'Take a seat before undoing an action.' }
+    }
+    const popped = undoStack.popForSeat(seat.id)
+    if (!popped.ok) return popped
+    const { snapshot } = popped
+    undoStack.restoreSeatsInPlace(seats, snapshot.seats)
+    turnState = cloneWithSymbols(snapshot.turnState)
+    log.restoreGameLog(snapshot.gameLog)
+    syncKnownBattlefieldCardIds()
+    broadcastTable()
+    return { ok: true, actionLabel: snapshot.actionLabel }
   }
 
   function syncKnownBattlefieldCardIds() {
@@ -367,6 +419,9 @@ export function createTableContext({
       seat.priorityPassTarget = null
     })
     gameStatsRecorded = false
+    undoStack.clear()
+    replayRecorder.reset()
+    cachedReplay = null
     turnState = initialTurnState ? { ...initialTurnState } : createDefaultTurnState()
     knownBattlefieldCardIds = new Set()
     if (clearZoneViewers) {
@@ -404,8 +459,17 @@ export function createTableContext({
     }
     knownBattlefieldCardIds = currentBattlefieldCardIds
 
+    if (turnState?.gameStarted === true || turnState?.gameOver === true) {
+      try {
+        replayRecorder.recordFrame({ seats, turnState, gameLog: log.gameLog })
+      } catch (error) {
+        console.error('Unable to record replay frame:', error)
+      }
+    }
+
     if (turnState.gameOver === true && !gameStatsRecorded) {
       gameStatsRecorded = true
+      undoStack.clear()
       try {
         recordGameResultForPlayers(
           playersPath,
@@ -524,6 +588,9 @@ export function createTableContext({
         `${log.getGameLogPlayerName(seats.find((item) => item.id === turnState.activeSeatId))} advanced to ${getCombatStepLabel(turnState.step)}.`,
         'card',
       )
+    }
+    if (response.stackObject || response.turnEnded || turnState.gameOver) {
+      undoStack.clear()
     }
     broadcastTable()
     return {
@@ -677,6 +744,52 @@ export function createTableContext({
     }
   }
 
+  function saveReplayGzipped() {
+    if (!persistState || !replayPath) return null
+    try {
+      replayRecorder.recordFrame({ seats, turnState, gameLog: log.gameLog, force: replayRecorder.frameCount === 0 })
+      const stats = replayRecorder.saveGzippedSync(replayPath)
+      cachedReplay = null
+      return stats
+    } catch (error) {
+      console.error('Unable to persist gzipped replay:', error)
+      return null
+    }
+  }
+
+  function loadOrGetReplay() {
+    if (cachedReplay) return cachedReplay
+    if (replayPath) {
+      const fromDisk = loadReplayGzipped(replayPath)
+      if (fromDisk) {
+        cachedReplay = fromDisk
+        return fromDisk
+      }
+    }
+    if (replayRecorder.frameCount > 0) {
+      return replayRecorder.toJSON()
+    }
+    return null
+  }
+
+  function getReplaySummary() {
+    const replay = loadOrGetReplay()
+    return buildReplaySummary(replay)
+  }
+
+  function getReplayFrame(frameIndex) {
+    const replay = loadOrGetReplay()
+    if (!replay) return null
+    const frame = reconstructReplayFrame(replay, frameIndex)
+    if (!frame) return null
+    return {
+      ...frame,
+      frameCount: replay.frames.length,
+      seats: serializeSeatsView(frame.seats, frame.turnState, null, withLocalImages, { revealAll: true }),
+      turnState: serializeTurnStateView(frame.seats, frame.turnState, null, withLocalImages, { revealAll: true }),
+    }
+  }
+
   return {
     tableId,
     roomName,
@@ -726,6 +839,14 @@ export function createTableContext({
     queueLandEntryTriggers,
     serializeSeats,
     serializeTurnStateForSocket,
+    captureUndoSnapshot,
+    commitUndoSnapshot,
+    clearUndoStack,
+    getUndoState,
+    undoLastAction,
+    saveReplayGzipped,
+    getReplaySummary,
+    getReplayFrame,
     emitTableSyncToSocket,
     syncKnownBattlefieldCardIds,
     resetTableState,

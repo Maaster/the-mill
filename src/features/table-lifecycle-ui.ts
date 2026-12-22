@@ -1,6 +1,22 @@
-import type { ServerResponse, TableSummary } from '../models.ts'
+import type { SeatSnapshot, ServerResponse, TableSummary, TurnState } from '../models.ts'
 import type { TableSocket } from '../services/socket.ts'
 import type { TableStore } from '../state/table-store.ts'
+
+type ReplayFrameMeta = {
+  index: number
+  turnNumber: number
+  activeSeatId: number | null
+  step: string | null
+  label: string
+  timestamp: number
+  gameLogLength: number
+}
+
+type ReplayFramePayload = ReplayFrameMeta & {
+  frameCount: number
+  seats: SeatSnapshot[]
+  turnState: TurnState
+}
 
 export type TableLifecycleUiDeps = {
   socket: TableSocket
@@ -15,10 +31,11 @@ export type TableLifecycleUiDeps = {
   }
   showTableNotice: (message: string, state?: 'error' | 'success') => void
   onNavigateHome?: () => void
+  onShowReplayFrame?: (seats: SeatSnapshot[], turnState: TurnState) => void
 }
 
 export function createTableLifecycleUi(deps: TableLifecycleUiDeps) {
-  const { socket, store, tableId, promptDialog, showTableNotice, onNavigateHome } = deps
+  const { socket, store, tableId, promptDialog, showTableNotice, onNavigateHome, onShowReplayFrame } = deps
 
   const tableViewport = document.querySelector<HTMLElement>('.table-viewport')!
   const backToHomescreenButton = document.querySelector<HTMLButtonElement>('#back-to-homescreen')
@@ -29,6 +46,10 @@ export function createTableLifecycleUi(deps: TableLifecycleUiDeps) {
   const tableLifecycleBannerText = document.querySelector<HTMLElement>('#table-lifecycle-banner-text')
   const bannerResumeTableButton = document.querySelector<HTMLButtonElement>('#banner-resume-table')
   const bannerBackHomeButton = document.querySelector<HTMLButtonElement>('#banner-back-home')
+  const replayControls = document.querySelector<HTMLElement>('#replay-controls')
+  const replayPrevButton = document.querySelector<HTMLButtonElement>('#replay-prev-btn')
+  const replayNextButton = document.querySelector<HTMLButtonElement>('#replay-next-btn')
+  const replayFrameLabel = document.querySelector<HTMLElement>('#replay-frame-label')
   const drawerBackHomeButton = document.querySelector<HTMLButtonElement>('#drawer-back-home')
   const drawerTableEyebrow = document.querySelector<HTMLElement>('#drawer-table-eyebrow')
   const togglePauseTableButton = document.querySelector<HTMLButtonElement>('#toggle-pause-table')
@@ -39,6 +60,82 @@ export function createTableLifecycleUi(deps: TableLifecycleUiDeps) {
   const toggleCombatRulesButton = document.querySelector<HTMLButtonElement>('#toggle-combat-rules')
   const startGameButton = document.querySelector<HTMLButtonElement>('#start-game')
   const endTurnButton = document.querySelector<HTMLButtonElement>('#end-turn')
+
+  let replayFrames: ReplayFrameMeta[] = []
+  let replayIndex = -1
+  let replayLoadedForTable: string | null = null
+  let replayLoading = false
+  const replayFrameCache = new Map<number, ReplayFramePayload>()
+
+  function updateReplayControlsUi(): void {
+    if (!replayControls || !replayPrevButton || !replayNextButton || !replayFrameLabel) return
+    const hasReplay = store.isTableCompleted() && replayFrames.length > 0 && replayIndex >= 0
+    replayControls.hidden = !hasReplay
+    if (!hasReplay) return
+    const meta = replayFrames[replayIndex]
+    replayPrevButton.disabled = replayLoading || replayIndex <= 0
+    replayNextButton.disabled = replayLoading || replayIndex >= replayFrames.length - 1
+    replayFrameLabel.textContent = `${meta?.label ?? `Frame ${replayIndex + 1}`} (${replayIndex + 1}/${replayFrames.length})`
+  }
+
+  async function showReplayFrame(index: number): Promise<void> {
+    if (index < 0 || index >= replayFrames.length || replayLoading) return
+    const cached = replayFrameCache.get(index)
+    if (cached) {
+      replayIndex = index
+      onShowReplayFrame?.(cached.seats, cached.turnState)
+      updateReplayControlsUi()
+      return
+    }
+    replayLoading = true
+    updateReplayControlsUi()
+    try {
+      const res = await fetch(`/api/tables/${encodeURIComponent(tableId)}/replay/${index}`)
+      if (!res.ok) {
+        showTableNotice('Unable to load replay frame.')
+        return
+      }
+      const data = await res.json() as { ok?: boolean; frame?: ReplayFramePayload }
+      if (!data?.ok || !data.frame) return
+      replayFrameCache.set(index, data.frame)
+      replayIndex = index
+      onShowReplayFrame?.(data.frame.seats, data.frame.turnState)
+    } catch {
+      showTableNotice('Unable to load replay frame.')
+    } finally {
+      replayLoading = false
+      updateReplayControlsUi()
+    }
+  }
+
+  async function loadReplaySummary(): Promise<void> {
+    if (replayLoadedForTable === tableId || !store.isTableCompleted()) return
+    replayLoadedForTable = tableId
+    try {
+      const res = await fetch(`/api/tables/${encodeURIComponent(tableId)}/replay`)
+      if (!res.ok) {
+        replayFrames = []
+        replayIndex = -1
+        updateReplayControlsUi()
+        return
+      }
+      const data = await res.json() as { ok?: boolean; replay?: { frames?: ReplayFrameMeta[] } }
+      replayFrames = Array.isArray(data?.replay?.frames) ? data.replay.frames : []
+      replayIndex = replayFrames.length > 0 ? replayFrames.length - 1 : -1
+      updateReplayControlsUi()
+    } catch {
+      replayFrames = []
+      replayIndex = -1
+      updateReplayControlsUi()
+    }
+  }
+
+  replayPrevButton?.addEventListener('click', () => {
+    void showReplayFrame(replayIndex - 1)
+  })
+  replayNextButton?.addEventListener('click', () => {
+    void showReplayFrame(replayIndex + 1)
+  })
 
   function applyTableMeta(meta: TableSummary): void {
     const status = meta.status ?? 'active'
@@ -72,9 +169,11 @@ export function createTableLifecycleUi(deps: TableLifecycleUiDeps) {
           : ''
         tableLifecycleBannerText.textContent = `Completed Game Review · ${winnerText} · ${turnText}${timeText ? ` · ${timeText}` : ''} (Read-Only · All Hands Revealed)`
         bannerResumeTableButton.hidden = true
+        void loadReplaySummary()
       } else {
         tableLifecycleBanner.hidden = true
         bannerResumeTableButton.hidden = true
+        if (replayControls) replayControls.hidden = true
       }
     }
 
