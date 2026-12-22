@@ -477,22 +477,28 @@ export function hydrateSavedTurnState(savedTurnState, seats) {
     ...(Object.keys(diceRolledThisTurnBySeatId).length > 0 ? { diceRolledThisTurnBySeatId } : {}),
     ...(Object.keys(energyPaidOrLostBySeatIdThisTurn).length > 0 ? { energyPaidOrLostBySeatIdThisTurn } : {}),
     ...(noncombatDamagedSeatsThisTurn.length > 0 ? { noncombatDamagedSeatsThisTurn } : {}),
-    ...(controlContinuityTurnNumber !== null ? { controlContinuityTurnNumber } : {}),
-    ...(cardsEnteredOrChangedControlThisTurn.length > 0 ? { cardsEnteredOrChangedControlThisTurn } : {}),
+    ...(controlContinuityTurnNumber !== null
+      ? { controlContinuityTurnNumber, cardsEnteredOrChangedControlThisTurn }
+      : cardsEnteredOrChangedControlThisTurn.length > 0 ? { cardsEnteredOrChangedControlThisTurn } : {}),
     ...(Object.keys(cardsEnteredOrChangedControlSinceOwnTurnStartBySeatId).length > 0
       ? { cardsEnteredOrChangedControlSinceOwnTurnStartBySeatId }
       : {}),
     ...(attackCountsThisTurn ? { attackCountsThisTurn } : {}),
     ...(drawStepFirstDrawTurnNumber !== null ? { drawStepFirstDrawTurnNumber } : {}),
     ...(Object.keys(lastCardDrawnThisTurnBySeatId).length > 0 ? { lastCardDrawnThisTurnBySeatId } : {}),
-    ...(damageTrackingTurnNumber !== null ? { damageTrackingTurnNumber } : {}),
-    ...(Object.keys(damageSourceCardIdsBySeatThisTurn).length > 0 ? { damageSourceCardIdsBySeatThisTurn } : {}),
+    ...(damageTrackingTurnNumber !== null
+      ? { damageTrackingTurnNumber, damageSourceCardIdsBySeatThisTurn }
+      : Object.keys(damageSourceCardIdsBySeatThisTurn).length > 0 ? { damageSourceCardIdsBySeatThisTurn } : {}),
     ...(Object.keys(damageSourceCardIdsByCardThisTurn).length > 0 ? { damageSourceCardIdsByCardThisTurn } : {}),
-    ...(sourceDamageTrackingTurnNumber !== null ? { sourceDamageTrackingTurnNumber } : {}),
-    ...(Object.keys(damageDealtBySourceThisTurn).length > 0 ? { damageDealtBySourceThisTurn } : {}),
-    ...(Object.keys(damageDealtBySourceToSeatThisTurn).length > 0 ? { damageDealtBySourceToSeatThisTurn } : {}),
-    ...(graveyardAnyTrackingTurnNumber !== null ? { graveyardAnyTrackingTurnNumber } : {}),
-    ...(cardsPutIntoGraveyardThisTurn.length > 0 ? { cardsPutIntoGraveyardThisTurn } : {}),
+    ...(sourceDamageTrackingTurnNumber !== null
+      ? { sourceDamageTrackingTurnNumber, damageDealtBySourceThisTurn, damageDealtBySourceToSeatThisTurn }
+      : {
+        ...(Object.keys(damageDealtBySourceThisTurn).length > 0 ? { damageDealtBySourceThisTurn } : {}),
+        ...(Object.keys(damageDealtBySourceToSeatThisTurn).length > 0 ? { damageDealtBySourceToSeatThisTurn } : {}),
+      }),
+    ...(graveyardAnyTrackingTurnNumber !== null
+      ? { graveyardAnyTrackingTurnNumber, cardsPutIntoGraveyardThisTurn }
+      : cardsPutIntoGraveyardThisTurn.length > 0 ? { cardsPutIntoGraveyardThisTurn } : {}),
     ...(playedFromExileThisTurn ? { playedFromExileThisTurn } : {}),
     ...(blockedCardIdsThisTurn.length > 0 ? { blockedCardIdsThisTurn } : {}),
     ...(combatPhaseNumber > 0 ? { combatPhaseNumber } : {}),
