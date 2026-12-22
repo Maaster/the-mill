@@ -75,6 +75,18 @@ export function restoreSpellFaceCard(card) {
     card.cmc = card.printedSpellManaValue
     delete card.printedSpellManaValue
   }
+  // CR 719.4: When a prototyped spell leaves the stack to a non-battlefield zone, restore its normal characteristics.
+  const protoOrig = card?.prototypeOriginalCharacteristics
+  if (protoOrig && typeof protoOrig === 'object') {
+    for (const field of ['power', 'toughness', 'colors', 'cmc']) {
+      if (protoOrig[field] === undefined) delete card[field]
+      else card[field] = Array.isArray(protoOrig[field]) ? [...protoOrig[field]] : protoOrig[field]
+    }
+    delete card.prototypeOriginalCharacteristics
+    delete card.prototypePaid
+  } else if (card?.prototypePaid) {
+    delete card.prototypePaid
+  }
   if (!card?.castFaceOriginal) return card
   const original = card.castFaceOriginal
   for (const field of ORIGINAL_FIELDS) {

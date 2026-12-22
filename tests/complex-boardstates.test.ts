@@ -2,12 +2,12 @@
 // Each test constructs a realistic, rules-dense boardstate via `createBoardstate`
 // and verifies exact Comprehensive Rules behavior across interacting systems.
 import { beforeAll, describe, expect, it } from 'vitest'
-import { getBattlefieldTriggeredAbilities, refreshBattlefieldRuleEffects } from '../server/card-rules.mjs'
+import { getBattlefieldTriggeredAbilities, getCardSpellDefinition, refreshBattlefieldRuleEffects } from '../server/card-rules.mjs'
 import { declareAttacker, declareBlocker, passPriority, resolveCombatDamage } from '../server/combat-rules.mjs'
 import { setChaosDragonCantAttackSeats } from '../server/engine/domains/combat-statics.mjs'
 import { beginSubgame } from '../server/engine/subgames.mjs'
 import { deriveCardCharacteristics, isValidKeywordValues, withDerivationCache } from '../server/rules-characteristics.mjs'
-import { activateKeywordAbility, resolvePendingKeywordChoice } from '../server/rules-engine.mjs'
+import { activateKeywordAbility, castSpell, resolvePendingKeywordChoice } from '../server/rules-engine.mjs'
 import { beginInspection, resolveInspection } from '../server/rules-library/library-inspection.mjs'
 import { phaseOutPermanent } from '../server/rules-state/rules-phasing.mjs'
 import { hydrateSavedSeats, serializeSeatsForSave } from '../server/table/seat-persistence.mjs'
@@ -148,6 +148,10 @@ const CARD_NAMES = [
   'Plague of Vermin',
   'Unidentified Hovership',
   'Synthesizer Labship',
+  // Wave 10 CR 719.4 Prototype zone-exit restoration regressions
+  'Autonomous Assembler',
+  'Cloudshift',
+  'Counterspell',
 ]
 
 let cards: Map<string, any>
@@ -2063,5 +2067,76 @@ describe('Complex boardstate interactions (#3)', () => {
     expect(Boolean(subGame.seat(2).isEliminated)).toBe(false)
     expect(subGame.seat(1).lifeTotal).toBe(25)
     expect(subGame.seat(2).lifeTotal).toBe(15)
+  })
+
+  it('25. Wave 10 CR 719.4 regression: Prototyped spells & permanents restore normal characteristics on battlefield flicker (Cloudshift) and stack exit (Counterspell)', () => {
+    const protoGame = createBoardstate(cards, {
+      seats: [
+        {
+          id: 1,
+          hand: [
+            { name: 'Autonomous Assembler', id: 'proto-bf' },
+            { name: 'Autonomous Assembler', id: 'proto-stk' },
+            { name: 'Cloudshift', id: 'blink-proto' },
+          ],
+        },
+        {
+          id: 2,
+          hand: [{ name: 'Counterspell', id: 'counter-proto' }],
+        },
+      ],
+    })
+
+    // (a) Cast prototyped Autonomous Assembler ({1}{W} -> 2/2 white, MV 2), then Cloudshift -> returns 4/5 colorless, MV 5!
+    const bfCard = protoGame.seat(1).handCards.find((c: any) => c.id === 'proto-bf')
+    expect(
+      castSpell(
+        protoGame.seats,
+        protoGame.state,
+        1,
+        'proto-bf',
+        getCardSpellDefinition(bfCard),
+        {},
+        getBattlefieldTriggeredAbilities,
+        { prototype: true },
+      ).ok,
+    ).toBe(true)
+    protoGame.resolve()
+    expect(protoGame.view('proto-bf').power).toBe(2)
+    expect(protoGame.view('proto-bf').toughness).toBe(2)
+    expect(protoGame.view('proto-bf').colors).toEqual(['W'])
+    expect(protoGame.find('proto-bf')?.cmc).toBe(2)
+
+    expect(protoGame.castFromHand(1, 'blink-proto', { targetCardId: 'proto-bf' }).ok).toBe(true)
+    protoGame.resolve()
+    expect(protoGame.view('proto-bf').power).toBe(4)
+    expect(protoGame.view('proto-bf').toughness).toBe(5)
+    expect(protoGame.view('proto-bf').colors).toEqual([])
+    expect(protoGame.find('proto-bf')?.cmc).toBe(5)
+
+    // (b) Cast prototyped Autonomous Assembler, opponent counters with Counterspell -> graveyard card has normal 4/5 colorless MV 5!
+    const stkCard = protoGame.seat(1).handCards.find((c: any) => c.id === 'proto-stk')
+    expect(
+      castSpell(
+        protoGame.seats,
+        protoGame.state,
+        1,
+        'proto-stk',
+        getCardSpellDefinition(stkCard),
+        {},
+        getBattlefieldTriggeredAbilities,
+        { prototype: true },
+      ).ok,
+    ).toBe(true)
+    const protoStackId = protoGame.state.stack.at(-1).id
+    expect(protoGame.castFromHand(2, 'counter-proto', { stackObjectId: protoStackId }).ok).toBe(true)
+    protoGame.resolve()
+    const gyProto = protoGame.seat(1).graveyardCards.find((c: any) => c.id === 'proto-stk')
+    expect(gyProto).toBeDefined()
+    expect(gyProto?.power).toBe('4')
+    expect(gyProto?.toughness).toBe('5')
+    expect(gyProto?.colors ?? []).toEqual([])
+    expect(gyProto?.cmc).toBe(5)
+    expect(gyProto?.prototypePaid).toBeUndefined()
   })
 })

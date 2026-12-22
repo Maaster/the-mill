@@ -350,6 +350,12 @@ export function placeSpellOnStackAndPayCosts(ctx) {
       ...((choices.costs?.optional ?? []).some((id) => typeof id === 'string' && /^kicker/i.test(id)) ? { isKicked: true } : {}),
       ...(prototyped ? {
         prototypePaid: true,
+        prototypeOriginalCharacteristics: {
+          power: card.power,
+          toughness: card.toughness,
+          colors: Array.isArray(card.colors) ? [...card.colors] : card.colors,
+          cmc: card.cmc,
+        },
         power: String(definition.permanent.prototypePower),
         toughness: String(definition.permanent.prototypeToughness),
         colors: definition.permanent.prototypeColors ?? card.colors,
