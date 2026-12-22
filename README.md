@@ -129,7 +129,7 @@ For full Unraid Compose Manager, GHCR authentication, persistent `/data` volume,
 │   ├── ai/               # Heuristic bot core, mana solver, headless & socket drivers
 │   └── judge/            # Rules Judge Bot (LLM client, offline diagnostics, action probes)
 ├── shared/               # Shared TypeScript types and rules helpers (mana, auto-tap, dungeons)
-├── scripts/              # Catalog sync, card compiler, static sweeps, CR lookup, self-play
+├── scripts/              # Catalog sync, card compiler, static sweeps, CR lookup, cloud mass-testing (scripts/mass-test/)
 ├── tests/                # Vitest unit, rules-behavior, and catalog integrity tests
 ├── e2e/                  # Playwright end-to-end browser tests
 ├── docs/                 # Architecture specs, supported rules, coverage ledger, CR text
@@ -230,6 +230,22 @@ followed by a control step in the same `program`:
 
 ---
 
+## Testing & Cloud Mass-Boardstate Verification
+
+Because all **32,681** digitally feasible cards compile down to the same ~120 shared engine operations, **The Mill** combines fast local unit/E2E checks with a **5-tier cloud mass-testing suite** ([`scripts/mass-test/`](scripts/mass-test/) + [`The Mill Automatic Testing.ipynb`](The%20Mill%20Automatic%20Testing.ipynb), run on 8-vCPU Google Colab VMs with zero load on local machines):
+
+- **Local Suite (`npm run validate`):** `25,700+` Vitest unit and card-behavior tests (`tests/`), `26` full-catalog static definition sweeps (`npm run cards:sweeps`), and Playwright browser E2E tests (`e2e/`).
+- **5-Tier Cloud Mass Verification (`~38,600` boardstates per full sweep; every bug found is turned into a permanent local regression in [`tests/complex-boardstates.test.ts`](tests/complex-boardstates.test.ts)):**
+  - **Tier A — Judge Corner-Case Arenas (`1,861` cases across `A1`–`A30`):** Multi-card collision tests for notorious Magic rules interactions—such as *Humility* + *Blood Moon* + Equipment + counters, *Rest in Peace* + *Teysa Karlov* death triggers, 4-player simultaneous death-trigger races, Mutate + flicker, Prototype + flicker, Phasing, Stickers/Attractions/Contraptions, *Shahrazad* Subgames, Pregame *Leylines*/*Chancellors*, and all 161 Planechase cards.
+  - **Tier B — Every-Card Live Sweep (`32,681 / 32,681 = 100.0%` of supported cards):** Puts every single supported card onto a live board in three phases (**A:** baseline board → **B:** card enters, applies its statics/triggers/abilities without leaking onto illegal targets → **C:** card leaves and the board reverts cleanly).
+  - **Tier C — "Turn-5 Chaos Commander" Fuzzer (`99.8%` catalog coverage across `16,250+` games):** Drops randomized 2-player and 4-player mid-game boards into memory and plays out chaotic turns—casting spells (including Split/Fuse/Aftermath, `{X}`, Kicker, Morph/Disguise, Prototype, Adventure, Plot, Foretell), activating abilities, fighting combat, and answering prompts—verifying after every step that no zone, counter, stat, or life total breaks.
+  - **Tier D — Full-Stack WebSocket AI Self-Play (`99.8%` catalog coverage):** Builds color-identity-legal 100-card Commander decks (with Wishboards, Planechase, Attractions, and Contraptions) and plays multi-turn bot games over real Socket.IO connections—testing network handlers, mana auto-tapping, and hidden-hand redaction end-to-end.
+  - **Tier E — Mid-Game Save/Load & Export/Import Round-Trips (`99.6%` catalog coverage):** Freezes games mid-turn, mid-combat, mid-stack, or mid-Subgame, round-trips them through `table-state.json` persistence and `#404` Boardstate JSON Export/Import (confirming hidden cards are scrubbed and rehydrated cleanly), verifies every derived stat and ability matches identically, and finishes playing out the turn.
+
+> **What this guarantees (and what it doesn't):** Every feasible card in the catalog is verified to run live across casting, combat, WebSockets, AI play, and mid-game saves without crashing, stalling, or corrupting game state, and all major Comprehensive Rules interaction seams are tested together. Subtle wording nuances on an obscure individual card or ultra-rare 4-card combinations can still surface occasionally during real play—use **Table → Export Boardstate JSON** to capture any live board for a new regression test. For new MTG set releases, run [`The Mill Automatic Testing.ipynb`](The%20Mill%20Automatic%20Testing.ipynb) with `SET_FILTER = "<set_code>"` (~2–5 min on Colab).
+
+---
+
 ## Documentation & Contributing
 
 - [`AGENTS.md`](AGENTS.md) — Repository guidelines, versioning policy, rules-engine architecture rules, and validation workflow
@@ -238,6 +254,7 @@ followed by a control step in the same `program`:
 - [`docs/effect-engine-design.md`](docs/effect-engine-design.md) — Effect engine architecture and design
 - [`docs/card-coverage-goal.md`](docs/card-coverage-goal.md) — Card coverage definitions and testing standards
 - [`docs/testing-strategy.md`](docs/testing-strategy.md) — Test architecture and performance guidelines
+- [`docs/mass-boardstate-testing-plan.md`](docs/mass-boardstate-testing-plan.md) — 5-tier cloud mass-boardstate & interaction testing architecture and Waves 1–10 record
 - [`docs/new-set-workflow.md`](docs/new-set-workflow.md) — Workflow for adding new sets, promos, and Comprehensive Rules updates
 - [`docs/unimplemented-cards.md`](docs/unimplemented-cards.md) & [`docs/silver-bordered-acorn-exclusions.md`](docs/silver-bordered-acorn-exclusions.md) — Documented exclusions
 - [`UNRAID.md`](UNRAID.md) — Unraid and Nginx Proxy Manager deployment guide

@@ -59,10 +59,10 @@ function roundTripBoardstateExport(catalog, seats, turnState) {
     seats,
     getTurnState: () => turnState,
     cardCatalog,
-    backendVersion: '0.40.0',
+    backendVersion: '0.40.1',
     log: { gameLog: [] },
   }
-  const exported = buildBoardstateExport(exportCtx, { frontendVersion: '0.40.0' })
+  const exported = buildBoardstateExport(exportCtx, { frontendVersion: '0.40.1' })
   assert.equal(exported.format, BOARDSTATE_EXPORT_FORMAT)
   for (const bfEntry of exported.derived?.battlefield ?? []) {
     assert.equal(bfEntry.derivationError, undefined, `Boardstate export derivationError on ${bfEntry.name}: ${bfEntry.derivationError}`)
