@@ -6,13 +6,21 @@
 
 import assert from 'node:assert/strict'
 import { createRng } from '../../server/ai/rng.mjs'
-import { getBattlefieldTriggeredAbilities, getCardLandRulesDefinitions, refreshBattlefieldRuleEffects } from '../../server/card-rules.mjs'
+import {
+  cardHasRule,
+  getBattlefieldTriggeredAbilities,
+  getCardLandRulesDefinitions,
+  getCardSpell,
+  getPlayerStatics,
+  refreshBattlefieldRuleEffects,
+} from '../../server/card-rules.mjs'
 import { advanceCombatStep, declareAttacker, declareBlocker } from '../../server/combat-rules.mjs'
 import { ensureSeatAttractionDeck } from '../../server/engine/attractions.mjs'
 import { ensureSeatContraptionDeck } from '../../server/engine/contraptions.mjs'
+import { arePermanentsPreventedFromPhasingIn } from '../../server/engine/domains/zone-and-target-rules.mjs'
 import { attachStickerToCard, ensureSeatStickerSheets, getAvailableStickersForSeat } from '../../server/engine/stickers.mjs'
 import { beginSubgame } from '../../server/engine/subgames.mjs'
-import { deriveCardCharacteristics } from '../../server/rules-characteristics.mjs'
+import { deriveCardCharacteristics, hasLostAllAbilities } from '../../server/rules-characteristics.mjs'
 import { beginInspection } from '../../server/rules-library/library-inspection.mjs'
 import { phaseOutPermanent } from '../../server/rules-state/rules-phasing.mjs'
 import { BOARDSTATE_EXPORT_FORMAT, buildBoardstateExport, importBoardstateIntoContext } from '../../server/table/boardstate-export.mjs'
@@ -50,10 +58,10 @@ function roundTripBoardstateExport(catalog, seats, turnState) {
     seats,
     getTurnState: () => turnState,
     cardCatalog,
-    backendVersion: '0.39.0',
+    backendVersion: '0.39.1',
     log: { gameLog: [] },
   }
-  const exported = buildBoardstateExport(exportCtx, { frontendVersion: '0.39.0' })
+  const exported = buildBoardstateExport(exportCtx, { frontendVersion: '0.39.1' })
   assert.equal(exported.format, BOARDSTATE_EXPORT_FORMAT)
   for (const bfEntry of exported.derived?.battlefield ?? []) {
     assert.equal(bfEntry.derivationError, undefined, `Boardstate export derivationError on ${bfEntry.name}: ${bfEntry.derivationError}`)
@@ -550,26 +558,61 @@ export function buildTierETasks(
         game.seats.splice(0, game.seats.length, ...importedSeats)
         for (const k of Object.keys(game.state)) delete game.state[k]
         Object.assign(game.state, importedTurnState)
-        const prevSeatId = game.seats.filter((s) => s.id !== 1 && !s.isEliminated).at(-1)?.id ?? 2
-        game.state.activeSeatId = prevSeatId
-        game.state.prioritySeatId = prevSeatId
-        game.state.turnOrderReversed = false
-        game.state.extraTurnSeatIds = []
-        game.state.skippedTurnSeatIds = []
-        game.state.controlledPlayerTurn = null
-        game.state.pendingPlayerControlEffects = []
-        game.state.step = 'cleanup'
-        for (let guard = 0; guard < 8 && game.state.activeSeatId !== 1; guard += 1) {
-          const adv = advanceCombatStep(game.seats, game.state, getBattlefieldTriggeredAbilities)
-          assert.equal(adv.ok, true, adv.error)
-          Object.assign(game.state, adv.turnState)
-          settlePendingWithRng(game, rng)
+        refreshBattlefieldRuleEffects(game.seats, game.state)
+
+        const isPhaseInOrUntapBlocked = () => {
+          if (arePermanentsPreventedFromPhasingIn(game.seats, game.state, cardHasRule, hasLostAllAbilities)) return true
+          if (getPlayerStatics(game.seats, game.state, 1).skipUntapStep === true) return true
+          return game.seats.some((st) =>
+            !st.isEliminated && (st.battlefieldCards ?? []).some((perm) =>
+              getCardSpell(perm)?.statics?.skipUntapStep === true
+              || /\bskips? (?:your|their|each) untap steps?\b/i.test(perm.oracle_text ?? '')))
         }
-        if (game.state.step === 'untap') {
-          const adv2 = advanceCombatStep(game.seats, game.state, getBattlefieldTriggeredAbilities)
-          if (adv2.ok) Object.assign(game.state, adv2.turnState)
+        const advanceIntoSeat1Turn = () => {
+          const prevSeatId = game.seats.filter((s) => s.id !== 1 && !s.isEliminated).at(-1)?.id ?? 2
+          game.state.activeSeatId = prevSeatId
+          game.state.prioritySeatId = prevSeatId
+          game.state.turnOrderReversed = false
+          game.state.extraTurnSeatIds = []
+          game.state.skippedTurnSeatIds = []
+          game.state.skipTurnsBySeatId = {}
+          game.state.controlledPlayerTurn = null
+          game.state.pendingPlayerControlEffects = []
+          game.state.step = 'cleanup'
+          for (let guard = 0; guard < 10 && game.state.activeSeatId !== 1; guard += 1) {
+            const adv = advanceCombatStep(game.seats, game.state, getBattlefieldTriggeredAbilities)
+            assert.equal(adv.ok, true, adv.error)
+            Object.assign(game.state, adv.turnState)
+            settlePendingWithRng(game, rng)
+          }
+          if (game.state.step === 'untap') {
+            const adv2 = advanceCombatStep(game.seats, game.state, getBattlefieldTriggeredAbilities)
+            if (adv2.ok) Object.assign(game.state, adv2.turnState)
+            settlePendingWithRng(game, rng)
+          }
         }
-        assert.equal(game.seat(1).phasedOutPermanentGroups.length, 0, `${title}: phased-out group did not phase in on untap`)
+        const hostStillPhased = () =>
+          (game.seat(1).phasedOutPermanentGroups ?? []).some((g) => g.id === 'phased-host')
+
+        const hadPhaseInLock = isPhaseInOrUntapBlocked()
+        advanceIntoSeat1Turn()
+
+        if (hadPhaseInLock && hostStillPhased()) {
+          // Positive CR 702.26m / Disciple of Caelus Nin verification: lock survived persistence & export round-trips!
+          // Now remove the phase-in / untap-skip lock permanents and verify phased-host + phased-equip phase in on the next untap!
+          for (const st of game.seats) {
+            st.battlefieldCards = (st.battlefieldCards ?? []).filter((perm) =>
+              cardHasRule(perm, 'permanentsCantPhaseIn', game.seats, game.state) !== true
+              && getCardSpell(perm)?.statics?.skipUntapStep !== true
+              && !/\bskips? (?:your|their|each) untap steps?\b/i.test(perm.oracle_text ?? ''))
+            st.battlefieldCount = st.battlefieldCards.length
+          }
+          game.state.playerEffects = []
+          refreshBattlefieldRuleEffects(game.seats, game.state)
+          advanceIntoSeat1Turn()
+        }
+
+        assert.equal(hostStillPhased(), false, `${title}: phased-host group did not phase in on untap`)
         assert.ok(game.find('phased-host'), `${title}: phased-host missing after untap phase-in`)
         assert.equal(game.find('phased-equip')?.attachedToCardId, 'phased-host', `${title}: phased-equip lost attachment after round-trip phase-in`)
         assertBoardInvariants(game, `${title}:post-phase-in`)
