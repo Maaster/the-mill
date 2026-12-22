@@ -2,6 +2,10 @@ import { attackedKey } from '../../shared/attacked-key.ts'
 import { TURN_STEPS } from '../combat-rules.mjs'
 import { sanitizeSpellsCastThisTurn } from '../engine/cast-history.mjs'
 import { hydrateGameDamageHistory, serializeGameDamageHistory } from '../engine/damage-history.mjs'
+import {
+  hydrateCreatureAttackCountsThisTurn,
+  serializeCreatureAttackCountsThisTurn,
+} from '../engine/domains/combat-runtime.mjs'
 import { hydratePlayerGameStats, serializePlayerGameStats } from '../engine/player-stats.mjs'
 import { TURN_HISTORY_EVENTS, TURN_HISTORY_LIMIT } from '../engine/turn-history.mjs'
 import { sanitizeRulesRuntimeState } from '../rules-engine.mjs'
@@ -54,11 +58,13 @@ export function serializeTurnStateForSave(turnState) {
   if (!turnState || typeof turnState !== 'object') return turnState
   const playerGameStats = serializePlayerGameStats(turnState)
   const gameDamageHistory = serializeGameDamageHistory(turnState)
-  if (!playerGameStats && !gameDamageHistory) return turnState
+  const creatureAttackCounts = serializeCreatureAttackCountsThisTurn(turnState)
+  if (!playerGameStats && !gameDamageHistory && !creatureAttackCounts) return turnState
   return {
     ...turnState,
     ...(playerGameStats ? { persistedPlayerGameStats: playerGameStats } : {}),
     ...(gameDamageHistory ? { persistedGameDamageHistory: gameDamageHistory } : {}),
+    ...(creatureAttackCounts ? { persistedCreatureAttackCounts: creatureAttackCounts } : {}),
   }
 }
 
@@ -523,6 +529,7 @@ export function hydrateSavedTurnState(savedTurnState, seats) {
   const finalizeHydrated = (normalized) => {
     delete normalized.persistedPlayerGameStats
     delete normalized.persistedGameDamageHistory
+    delete normalized.persistedCreatureAttackCounts
     hydratePlayerGameStats(
       normalized,
       savedTurnState?.persistedPlayerGameStats ?? savedTurnState?.[Symbol.for('mtg.playerGameStats')],
@@ -532,6 +539,10 @@ export function hydrateSavedTurnState(savedTurnState, seats) {
       normalized,
       savedTurnState?.persistedGameDamageHistory ?? savedTurnState,
       seats,
+    )
+    hydrateCreatureAttackCountsThisTurn(
+      normalized,
+      savedTurnState?.persistedCreatureAttackCounts,
     )
     return normalized
   }
@@ -610,6 +621,12 @@ export function hydrateSavedTurnState(savedTurnState, seats) {
       step,
       attackers,
       blockers,
+      ...(rulesEnabled && step === 'declareAttackers' && savedTurnState.attackersFinalized === true
+        ? { attackersFinalized: true }
+        : {}),
+      ...(rulesEnabled && step === 'declareBlockers' && savedTurnState.blockersFinalized === true
+        ? { blockersFinalized: true }
+        : {}),
       damageResolved: rulesEnabled && savedTurnState.damageResolved === true,
       prioritySeatId: rulesEnabled && (hasPendingLandcycling || hasPendingKeywordChoice)
         ? null
@@ -637,7 +654,7 @@ export function hydrateSavedTurnState(savedTurnState, seats) {
                 || restriction.chosenType === true
                 || Number.isSafeInteger(restriction.powerAtMost) && restriction.powerAtMost >= 0 && restriction.powerAtMost <= 999
                 || Number.isSafeInteger(restriction.powerAtLeast) && restriction.powerAtLeast >= 0 && restriction.powerAtLeast <= 999)
-              && ['permanent', 'artifact', 'creature', 'land', undefined].includes(restriction.type)),
+              && ['permanent', 'artifact', 'creature', 'land', 'nonbasicLand', undefined].includes(restriction.type)),
         }
         : {}),
       ...sharedTurnTracking,

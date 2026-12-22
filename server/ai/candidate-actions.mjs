@@ -8,6 +8,7 @@ import {
   solveManaForCost,
 } from './mana-solver.mjs'
 import {
+  getCardPower,
   hasRemainingLandPlay,
   isArtifact,
   isCreature,
@@ -398,6 +399,128 @@ function getActivateAbilityActions(seats, turnState, seat, rng, failedKeys, acti
   return actions
 }
 
+function getFrontTypeLine(card) {
+  return String(card?.type_line ?? '').split(/\s+[—-]/, 1)[0]
+}
+
+function hasFrontType(card, typeName) {
+  return new RegExp(`\\b${typeName}\\b`, 'i').test(getFrontTypeLine(card))
+}
+
+function satisfiesUntapRestrictions(newlyUntapped, restrictions) {
+  for (const restriction of restrictions) {
+    if (!restriction || typeof restriction !== 'object') continue
+    if (restriction.type === 'creature'
+      && (Number.isSafeInteger(restriction.powerAtMost)
+        || Number.isSafeInteger(restriction.powerAtLeast))) {
+      const hasForbiddenCreature = newlyUntapped.some((card) => {
+        if (!hasFrontType(card, 'Creature')) return false
+        const rawPower = typeof card?.derivedPower === 'number' && Number.isFinite(card.derivedPower)
+          ? card.derivedPower
+          : getCardPower(card)
+        if (!Number.isSafeInteger(rawPower)) return false
+        return (restriction.powerAtMost === undefined || rawPower <= restriction.powerAtMost)
+          && (restriction.powerAtLeast === undefined || rawPower >= restriction.powerAtLeast)
+      })
+      if (hasForbiddenCreature) return false
+      continue
+    }
+    if (restriction.type === 'artifact' && Number.isSafeInteger(restriction.maximum)) {
+      if (newlyUntapped.filter((card) => hasFrontType(card, 'Artifact')).length > restriction.maximum) {
+        return false
+      }
+      continue
+    }
+    if (restriction.type === 'nonbasicLand' && Number.isSafeInteger(restriction.maximum)) {
+      const count = newlyUntapped.filter(
+        (card) => hasFrontType(card, 'Land') && !hasFrontType(card, 'Basic'),
+      ).length
+      if (count > restriction.maximum) return false
+      continue
+    }
+    if (Number.isSafeInteger(restriction.maximum)) {
+      const affected = newlyUntapped.filter((card) => {
+        if (restriction.type === 'land') return hasFrontType(card, 'Land')
+        if (restriction.type === 'creature') return hasFrontType(card, 'Creature')
+        return true
+      })
+      if (affected.length > restriction.maximum) return false
+    }
+    if (restriction.chosenType === true && newlyUntapped.length > 0) {
+      const hasOneSharedType = ['Artifact', 'Creature', 'Land'].some((type) =>
+        newlyUntapped.every((card) => getFrontTypeLine(card).split(/\s+/).includes(type)))
+      if (!hasOneSharedType) return false
+    }
+  }
+  return true
+}
+
+export function buildUntapKeepTappedCardIds(seat, turnState) {
+  const optionalIds = Array.isArray(turnState?.optionalUntapCardIds)
+    ? turnState.optionalUntapCardIds
+    : []
+  const restrictions = Array.isArray(turnState?.untapRestrictions)
+    ? turnState.untapRestrictions
+    : []
+  if (optionalIds.length === 0 || restrictions.length === 0) return []
+
+  const bfById = new Map((seat?.battlefieldCards ?? []).map((card) => [card.id, card]))
+  const optionalCandidates = optionalIds
+    .map((id) => bfById.get(id))
+    .filter((card) => card && (card.rotation ?? 0) === 0)
+  if (optionalCandidates.length === 0) return []
+  if (satisfiesUntapRestrictions(optionalCandidates, restrictions)) return []
+
+  const hasMatrixChoice = restrictions.some((r) => r?.chosenType === true)
+  let preferredMatrixType = null
+  if (hasMatrixChoice) {
+    let bestScore = -1
+    for (const matrixType of ['Land', 'Artifact', 'Creature']) {
+      const matching = optionalCandidates.filter(
+        (card) => getFrontTypeLine(card).split(/\s+/).includes(matrixType)
+          && satisfiesUntapRestrictions([card], restrictions),
+      )
+      const score = matching.length * 10 + (matrixType === 'Land' ? 3 : matrixType === 'Artifact' ? 2 : 1)
+      if (score > bestScore) {
+        bestScore = score
+        preferredMatrixType = matrixType
+      }
+    }
+  }
+
+  const scoreCandidate = (card) => {
+    let score = 0
+    if (preferredMatrixType && getFrontTypeLine(card).split(/\s+/).includes(preferredMatrixType)) {
+      score += 500
+    }
+    if (hasFrontType(card, 'Land')) {
+      score += hasFrontType(card, 'Basic') ? 210 : 200
+    } else if (hasFrontType(card, 'Artifact')) {
+      const hasManaOption = (card.landManaOptions?.length ?? 0) > 0
+        || (card.landManaAbilityOptions?.length ?? 0) > 0
+        || (card.landActivatedAbilities ?? []).some((a) => a?.manaAbility === true)
+      score += hasManaOption ? 180 : 90
+    } else if (hasFrontType(card, 'Creature')) {
+      score += 120 + Math.max(0, getCardPower(card)) * 5
+    } else {
+      score += 60
+    }
+    return score
+  }
+
+  const ordered = [...optionalCandidates].sort((a, b) => scoreCandidate(b) - scoreCandidate(a))
+  const allowed = []
+  for (const card of ordered) {
+    if (satisfiesUntapRestrictions([...allowed, card], restrictions)) {
+      allowed.push(card)
+    }
+  }
+  const allowedIds = new Set(allowed.map((card) => card.id))
+  return optionalCandidates
+    .filter((card) => !allowedIds.has(card.id))
+    .map((card) => card.id)
+}
+
 export function getCandidateActions(seats, turnState, seatId, options = {}) {
   if (!Array.isArray(seats) || !turnState) return []
   if (turnState.gameOver) return []
@@ -429,16 +552,16 @@ export function getCandidateActions(seats, turnState, seatId, options = {}) {
   // 2. Untap step advancement (active seat)
   if (turnState.step === 'untap' && turnState.activeSeatId === effectiveSeatId) {
     const untapKey = `advance-untap:${turnState.turnNumber ?? 0}`
-    return failedKeys.has(untapKey)
-      ? []
-      : [{
-          kind: 'advance-combat-step',
-          event: 'advance-combat-step',
-          payload: {},
-          actionKey: untapKey,
-          label: 'Advance untap step',
-          weight: 100,
-        }]
+    if (failedKeys.has(untapKey)) return []
+    const keepTappedCardIds = buildUntapKeepTappedCardIds(seat, turnState)
+    return [{
+      kind: 'advance-combat-step',
+      event: 'advance-combat-step',
+      payload: keepTappedCardIds.length > 0 ? { keepTappedCardIds } : {},
+      actionKey: untapKey,
+      label: 'Advance untap step',
+      weight: 100,
+    }]
   }
 
   // 3. Mandatory combat damage resolution (active seat)

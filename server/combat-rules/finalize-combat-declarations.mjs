@@ -117,15 +117,30 @@ export function finalizeUntapStep(seats, turnState, keepTappedCardIds) {
       continue
     }
     if (Number.isSafeInteger(restriction.maximum)) {
-      const affected = newlyUntapped.filter((card) => restriction.type !== 'land'
-        || /\bLand\b/i.test((card.type_line ?? '').split(/\s+[—-]\s+/, 1)[0]))
+      const affected = newlyUntapped.filter((card) => {
+        if (restriction.type !== 'land' && restriction.type !== 'creature') return true
+        const typeLine = deriveCardCharacteristics(
+          card,
+          turnState.continuousEffects ?? [],
+          seats,
+          turnState,
+        ).typeLine.split(/\s+[—-]/, 1)[0]
+        return restriction.type === 'land'
+          ? /\bLand\b/i.test(typeLine)
+          : /\bCreature\b/i.test(typeLine)
+      })
       if (affected.length > restriction.maximum) {
         return { ok: false, error: `You may untap no more than ${restriction.maximum} ${restriction.type === 'land' ? 'land' : 'permanent'}${restriction.maximum === 1 ? '' : 's'} this step.` }
       }
     }
     if (restriction.chosenType === true && newlyUntapped.length > 0) {
       const hasOneSharedType = ['Artifact', 'Creature', 'Land'].some((type) =>
-        newlyUntapped.every((card) => (card.type_line ?? '').split(/\s+[—-]\s+/, 1)[0]
+        newlyUntapped.every((card) => deriveCardCharacteristics(
+          card,
+          turnState.continuousEffects ?? [],
+          seats,
+          turnState,
+        ).typeLine.split(/\s+[—-]/, 1)[0]
           .split(/\s+/).includes(type)))
       if (!hasOneSharedType) {
         return { ok: false, error: 'Storage Matrix allows untapping permanents of only one chosen type this step.' }

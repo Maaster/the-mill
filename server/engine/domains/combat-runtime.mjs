@@ -310,7 +310,14 @@ export const CREATURE_ATTACK_COUNT_KEY = Symbol('p63bCreatureAttackCountThisTurn
 export function recordCreatureAttackThisTurn(turnState, cardId) {
   if (!turnState || typeof cardId !== 'string') return
   const prev = turnState[CREATURE_ATTACK_COUNT_KEY]
-  const counts = prev && prev.turnNumber === turnState.turnNumber ? { ...prev.counts } : {}
+  const fallbackCounts = turnState.attackCountsThisTurn?.turnNumber === turnState.turnNumber
+    && turnState.attackCountsThisTurn.byCardId
+    && typeof turnState.attackCountsThisTurn.byCardId === 'object'
+    ? turnState.attackCountsThisTurn.byCardId
+    : null
+  const counts = prev && prev.turnNumber === turnState.turnNumber
+    ? { ...prev.counts }
+    : (fallbackCounts ? { ...fallbackCounts } : {})
   counts[cardId] = (counts[cardId] ?? 0) + 1
   turnState[CREATURE_ATTACK_COUNT_KEY] = { turnNumber: turnState.turnNumber, counts }
 }
@@ -318,8 +325,50 @@ export function recordCreatureAttackThisTurn(turnState, cardId) {
 export function creatureAttackCountThisTurn(turnState, cardId) {
   if (!turnState || typeof cardId !== 'string') return 0
   const bucket = turnState[CREATURE_ATTACK_COUNT_KEY]
-  if (!bucket || bucket.turnNumber !== turnState.turnNumber) return 0
-  return bucket.counts?.[cardId] ?? 0
+  if (bucket && bucket.turnNumber === turnState.turnNumber) {
+    return bucket.counts?.[cardId] ?? 0
+  }
+  const finalized = turnState.attackCountsThisTurn?.turnNumber === turnState.turnNumber
+    ? (turnState.attackCountsThisTurn.byCardId?.[cardId] ?? 0)
+    : 0
+  const unfinalizedNow = Array.isArray(turnState.attackers)
+    && turnState.attackers.some((attack) => attack?.cardId === cardId)
+    && ((turnState.step === 'declareAttackers' && !turnState.attackersFinalized)
+      || (finalized === 0
+        && ['declareBlockers', 'firstStrikeDamage', 'combatDamage', 'endOfCombat'].includes(turnState.step)))
+    ? 1
+    : 0
+  return finalized + unfinalizedNow
+}
+
+export function serializeCreatureAttackCountsThisTurn(turnState) {
+  const bucket = turnState?.[CREATURE_ATTACK_COUNT_KEY]
+  if (!bucket || !Number.isSafeInteger(bucket.turnNumber) || !bucket.counts || typeof bucket.counts !== 'object') {
+    return null
+  }
+  const counts = Object.fromEntries(
+    Object.entries(bucket.counts)
+      .filter(([cardId, count]) => typeof cardId === 'string' && cardId.length <= 64
+        && Number.isSafeInteger(count) && count > 0)
+      .slice(0, 1000)
+      .map(([cardId, count]) => [cardId, Math.min(1000, count)]),
+  )
+  return Object.keys(counts).length > 0 ? { turnNumber: bucket.turnNumber, counts } : null
+}
+
+export function hydrateCreatureAttackCountsThisTurn(turnState, raw) {
+  if (!turnState || typeof turnState !== 'object' || !raw || typeof raw !== 'object' || Array.isArray(raw)) return
+  if (!Number.isSafeInteger(raw.turnNumber) || raw.turnNumber < 0 || !raw.counts || typeof raw.counts !== 'object') return
+  const counts = Object.fromEntries(
+    Object.entries(raw.counts)
+      .filter(([cardId, count]) => typeof cardId === 'string' && cardId.length <= 64
+        && Number.isSafeInteger(count) && count > 0)
+      .slice(0, 1000)
+      .map(([cardId, count]) => [cardId, Math.min(1000, count)]),
+  )
+  if (Object.keys(counts).length > 0) {
+    turnState[CREATURE_ATTACK_COUNT_KEY] = { turnNumber: raw.turnNumber, counts }
+  }
 }
 
 // ---------------------------------------------------------------------------

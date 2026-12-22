@@ -144,6 +144,7 @@ export function declareAttacker(
     attacker.card.enlistPowerBonus = (attacker.card.enlistPowerBonus ?? 0) + enlistedPower
   }
   for (const member of bandMembers) member.bandId = bandId
+  turnState.attackers = attackers
   attackers.push({
     cardId,
     defenderSeatId,

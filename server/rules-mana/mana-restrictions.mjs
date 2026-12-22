@@ -58,8 +58,6 @@ const STATIC_MANA_RESTRICTIONS = new Set([
   'face-down-creature-spell',
   'enchantment-spell',
   'unlock-door',
-  // B4: engine/mana-spend-kinds.mjs.
-  ...SPEND_KINDS,
 ])
 
 const CHOSEN_TYPE_RESTRICTIONS = new Map([
@@ -87,7 +85,7 @@ export function anyOfRestrictionParts(restriction) {
 
 export function isValidManaRestriction(restriction) {
   if (String(restriction ?? '').startsWith('any-of:')) return anyOfRestrictionParts(restriction) !== null
-  if (STATIC_MANA_RESTRICTIONS.has(restriction)) return true
+  if (STATIC_MANA_RESTRICTIONS.has(restriction) || SPEND_KINDS.includes(restriction)) return true
   if (/^linkedCard:[A-Za-z0-9_.:-]{1,64}$/.test(restriction ?? '') || restriction === 'unspendable') return true
   if (/^monocolored-chosen-color:(white|blue|black|red|green)$/.test(restriction ?? '')) return true
   const match = /^(subtype-spell|creature-spell-type-uncounterable|creature-spell-type|creature-type|chosen-type):(.+)$/

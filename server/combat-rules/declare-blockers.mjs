@@ -277,6 +277,7 @@ export function declareBlocker(seats, turnState, actorSeatId, blockerId, attacke
   if (!Array.isArray(turnState.menaceAttackerIds)) {
     turnState.menaceAttackerIds = getMenaceAttackerIds(seats, turnState)
   }
+  turnState.blockers = blockers
   blockers.push({ cardId: blockerId, attackerId })
   recordBlockedPairThisTurn(turnState, blockerId, attackerId)
   recordAttackerBlockerThisCombat(turnState, attackerId, blockerId)

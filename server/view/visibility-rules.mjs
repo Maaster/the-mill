@@ -299,6 +299,7 @@ export function getPublicTurnState(turnState, viewerSeatId = null, seats = null)
   delete publicState.p63dGuardianAngelActions
   delete publicState.persistedPlayerGameStats
   delete publicState.persistedGameDamageHistory
+  delete publicState.persistedCreatureAttackCounts
   const viewerSeat = Array.isArray(seats) && Number.isSafeInteger(viewerSeatId)
     ? seats.find((seat) => seat?.id === viewerSeatId) ?? null
     : null

@@ -28,7 +28,11 @@ import { BOARDSTATE_EXPORT_FORMAT, buildBoardstateExport, importBoardstateIntoCo
 import { resolveInspection } from '../../server/table/library-actions.mjs'
 import { hydrateSavedSeats, serializeSeatsForSave } from '../../server/table/seat-persistence.mjs'
 import { createDefaultSeat } from '../../server/table/seat-session.mjs'
-import { buildNormalizedTurnState, hydrateSavedTurnState } from '../../server/table/turn-state-persistence.mjs'
+import {
+  buildNormalizedTurnState,
+  hydrateSavedTurnState,
+  serializeTurnStateForSave,
+} from '../../server/table/turn-state-persistence.mjs'
 import { assertBoardInvariants, createMassBoardstate } from './harness.mjs'
 import { generateChaosSpec, runChaosSeed, settlePendingWithRng } from './tier-c-fuzzer.mjs'
 
@@ -104,7 +108,7 @@ function roundTripPersistence(seats, turnState) {
   const savedPayload = JSON.parse(
     JSON.stringify({
       seats: serializeSeatsForSave(seats),
-      turnState,
+      turnState: serializeTurnStateForSave(turnState),
     }),
   )
   const defaultSeats = Array.from({ length: Math.max(4, seats.length) }, (_, idx) => createDefaultSeat(idx + 1))
