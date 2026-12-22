@@ -5,7 +5,7 @@ import {
   getGrantedReplicateCostP65a,
 } from '../engine/domains/trigger-and-counter-statics.mjs'
 import { spellFaceKind, spellFaceView } from '../faces/spell-faces.mjs'
-import { isModalPermanentBack, modalBackCost, modalBackView } from '../faces/modal-faces.mjs'
+import { isModalPermanentBack, modalBackCost, modalBackView } from '../faces/transform.mjs'
 import { describeCostPart, spellLifeCostOffers } from '../engine/cost-labels.mjs'
 import {
   isDestroyCreatureInstruction,
@@ -13,8 +13,7 @@ import {
   isExileCreatureInstruction,
   isExilePermanentInstruction,
 } from '../../shared/program-inspect.ts'
-import { targetGroupDeclarations } from '../engine/target-groups.mjs'
-import { offersSpellOrPermanent } from '../engine/target-group-choice.mjs'
+import { offersSpellOrPermanent, targetGroupDeclarations } from '../engine/target-groups.mjs'
 import {
   combinedClientTargetKind,
   declaredStackKinds,

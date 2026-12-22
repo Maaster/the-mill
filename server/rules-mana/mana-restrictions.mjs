@@ -121,3 +121,62 @@ export function typeLineHasSubtype(typeLine, subtype) {
   const escapedSubtype = subtype.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   return new RegExp(`(?:^|\\s)${escapedSubtype}(?:\\s|$)`, 'i').test(subtypeLine)
 }
+
+// --- Mana spent records (CR 106.4a, Converge, Adamant, Cave/Desert provenance) ---
+const SPENT_KINDS = ['white', 'blue', 'black', 'red', 'green', 'colorless']
+const SPENT_COLORS = SPENT_KINDS.slice(0, 5)
+const RECORD_FIELDS = [...SPENT_KINDS, 'snow', 'treasure', 'cave', 'desert']
+
+export function manaSpentRecord(payment) {
+  const snowFromPayment = payment?.snowManaByColor && typeof payment.snowManaByColor === 'object'
+    ? Object.values(payment.snowManaByColor)
+      .reduce((sum, amount) => sum + (Number.isSafeInteger(amount) && amount > 0 ? amount : 0), 0)
+    : (Number.isSafeInteger(payment?.snow) && payment.snow > 0 ? payment.snow : 0)
+  const entries = SPENT_KINDS.filter((kind) => Number.isSafeInteger(payment?.[kind]) && payment[kind] > 0)
+    .map((kind) => [kind, Math.min(999, payment[kind])])
+  if (snowFromPayment > 0) entries.push(['snow', Math.min(999, snowFromPayment)])
+  if (Number.isSafeInteger(payment?.treasure) && payment.treasure > 0) {
+    entries.push(['treasure', Math.min(999, payment.treasure)])
+  }
+  return Object.fromEntries(entries)
+}
+
+export function sanitizeManaSpent(record) {
+  if (!record || typeof record !== 'object' || Array.isArray(record)) return null
+  return Object.fromEntries(RECORD_FIELDS.filter((kind) => Number.isSafeInteger(record[kind]) && record[kind] > 0)
+    .map((kind) => [kind, Math.min(999, record[kind])]))
+}
+
+export function rememberManaSpent(card, stackObject) {
+  delete card.castManaSpent
+  if (!stackObject?.castManaSpent || stackObject.spellCopy === true) return
+  card.castManaSpent = { ...stackObject.castManaSpent, exits: card.battlefieldExits ?? 0 }
+}
+
+export function manaSpentOnSource(stackObject, source) {
+  if (stackObject?.kind === 'spell') return stackObject.spellCopy === true ? null : stackObject.castManaSpent ?? null
+  if (stackObject?.kind === 'activatedAbility' && stackObject.activatedManaSpent) return stackObject.activatedManaSpent
+  const record = source?.castManaSpent
+  return record && record.exits === (source.battlefieldExits ?? 0) ? record : null
+}
+
+export function wasCastAsAnEarlierObject(card) {
+  return card?.castManaSpent !== undefined && card.castManaSpent.exits !== (card.battlefieldExits ?? 0)
+}
+
+export function manaSpentAmount(record, read) {
+  if (!record) return 0
+  if (read === 'total') return SPENT_KINDS.reduce((sum, kind) => sum + (record[kind] ?? 0), 0)
+  if (read === 'colors') return SPENT_COLORS.filter((color) => (record[color] ?? 0) > 0).length
+  if (read === 'mostOfAColor') return Math.max(...SPENT_COLORS.map((color) => record[color] ?? 0))
+  return record[read] ?? 0
+}
+
+export function recordProvenanceManaSpent(stackObject, castHistoryEntry, spentLandMana) {
+  const cave = Math.min(999, (spentLandMana ?? []).filter((source) => source?.fromCave === true).length)
+  const desert = Math.min(999, (spentLandMana ?? []).filter((source) => source?.fromDesert === true).length)
+  const kinds = { ...(cave > 0 ? { cave } : {}), ...(desert > 0 ? { desert } : {}) }
+  if (Object.keys(kinds).length === 0) return
+  if (stackObject) stackObject.castManaSpent = { ...(stackObject.castManaSpent ?? {}), ...kinds }
+  if (castHistoryEntry) castHistoryEntry.manaSpent = { ...(castHistoryEntry.manaSpent ?? {}), ...kinds }
+}

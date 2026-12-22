@@ -1503,6 +1503,7 @@ describe('P6.5A Cluster D — Turn Facts, History Watchers & Special Spells (#73
     g.state.step = 'precombatMain'
     g.state.activeSeatId = 1
     g.state.prioritySeatId = 1
+    g.mana()
     const scav = activateKeywordAbility(g.seats, g.state, 1, 'gy-b', 'scavenge', bear.id)
     expect(scav.ok, scav.error).toBe(true)
     g.drain()

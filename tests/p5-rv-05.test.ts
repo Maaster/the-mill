@@ -24,7 +24,7 @@ import { addSeat } from './support/table-helpers'
 import { castOfferTable as b24Table } from './support/family-table'
 import { familyTable } from './support/family-table'
 import { loadCommanderCardMap } from './support/game-fixtures'
-import { chooseTargetGroup } from './support/target-group-sync'
+import { chooseTargetGroup } from './support/table-helpers'
 
 describe("rv45-b25-review", () => {
   // RV45 review of B25 (round 45): each test failed on the reviewed code.

@@ -1,4 +1,4 @@
-import { evaluateSourceQuantity } from '../rules-characteristics.mjs'
+import { evaluateSourceQuantity, findBattlefieldCard } from '../rules-characteristics.mjs'
 
 export function sourceWithAnnouncedX(card, xValue) {
   return card && Number.isSafeInteger(xValue) && xValue >= 0 ? { ...card, spellXValue: xValue, announcedX: xValue } : card
@@ -169,4 +169,18 @@ export function withClientDivideAmounts(abilities, seats, turnState, card) {
     const amount = clientDivideAmount(seats, turnState, controller?.id, card, declaration)
     return Number.isSafeInteger(amount) ? { ...ability, targetDivideAmount: amount } : ability
   })
+}
+
+// 700.13: a player commits a crime as they cast a spell, activate an ability
+// or put a triggered ability on the stack that targets at least one opponent,
+// a permanent, spell or ability an opponent controls, or a card in an
+// opponent's graveyard. (TN3)
+export function targetsAreCrime(seats, turnState, actorSeatId, { cardIds = [], seatIds = [], stackObjectIds = [] } = {}) {
+  const opponent = (seatId) => Number.isSafeInteger(seatId) && seatId !== actorSeatId
+  return seatIds.some(opponent)
+    || cardIds.some((cardId) => typeof cardId === 'string'
+      && (opponent(findBattlefieldCard(seats, cardId)?.seat.id)
+        || seats.some((seat) => opponent(seat.id) && (seat.graveyardCards ?? []).some((card) => card.id === cardId))))
+    || stackObjectIds.some((stackObjectId) => typeof stackObjectId === 'string'
+      && opponent(turnState.stack?.find((item) => item.id === stackObjectId)?.controllerSeatId))
 }

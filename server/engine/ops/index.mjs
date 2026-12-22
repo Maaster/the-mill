@@ -101,18 +101,20 @@ import {
   untap,
 } from './permanents.mjs'
 import {
+  addEntryCounters,
+  becomeBlocked,
   chooseUnblockedCombatDamage,
   combatRequirement,
   designate,
   enterAttacking,
   enterBlocking,
   gainClassLevel,
+  noteOnSource,
   preventUntap,
   removeFromCombat,
   unlockDoor,
 } from './permanent-states-and-combat.mjs'
 import { addDamageReplacement, preventAllDamage, preventDamage, preventDamageThisTurn, redirectDamage, regenerate } from './shields.mjs'
-import { addEntryCounters, becomeBlocked, noteOnSource } from '../combat-and-notes.mjs'
 import { createAttachedToken, createTokens, spendSourceCountersForTokens } from './tokens.mjs'
 import { chooseOutsideGame, grantOutsideGamePlay, learn, moveOutsideGameCards } from './sideboard.mjs'
 import { addTickets, putSticker } from './stickers.mjs'

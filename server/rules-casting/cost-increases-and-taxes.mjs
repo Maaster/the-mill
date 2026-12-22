@@ -6,7 +6,7 @@ import { getAcolyteOfBahamutReduction } from '../engine/domains/trigger-and-coun
 import { foretoldReducedCost, preferredCost } from '../engine/exile-and-escape-helpers.mjs'
 import { hybridCostCombinations, isHybridKeywordCost, payHybridKeywordCost, addXMana } from '../engine/mana-ability-helpers.mjs'
 import { payableLife } from '../engine/spell-cast-helpers.mjs'
-import { modalBackCost } from '../faces/modal-faces.mjs'
+import { modalBackCost } from '../faces/transform.mjs'
 import { hasLostAllAbilities } from '../rules-characteristics.mjs'
 import { getManaPayment } from '../rules-mana.mjs'
 import { parseAlternativeAndAdditionalCostChoices } from './alternative-and-additional-costs.mjs'

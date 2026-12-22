@@ -11,12 +11,12 @@ How to cleanly import, triage, and fully implement newly released Magic: The Gat
 | `npm run images:sync -- --set <code>` | Download missing/updated `.webp` card images for a set (or omit `--set` for the full catalog; `--status` reports cached vs. missing counts). |
 | `npm run cr:update` | Update `docs/reference/MagicCompRules.txt` + `docs/reference/cr-metadata.json` and automatically print a structured CR diff report (separating pure renumbering from substantive edits and glossary changes). |
 | `npm run cr:diff -- --git HEAD` | Re-print the structured CR diff between `HEAD` and the current working tree (`--out <file.md>` or `--json` supported). |
-| `node scripts/seed-card-coverage-ledger.mjs --commander-reconcile` | Sync `docs/card-coverage-ledger.csv` with the catalog (Commander-legal cards, the 39 feasible Commander-banned power cards, and future-released pre-release spoilers). |
+| `node scripts/seed-card-coverage-ledger.mjs --commander-reconcile` | Sync `docs/card-coverage-ledger.csv` with the catalog (Commander-legal cards, the 38 playable Commander-banned cards including `Shahrazad`, and future-released pre-release spoilers). |
 | `node scripts/audit-card-coverage.mjs --write` | Auto-promote cards already fully covered by vanilla/basic-land/simple-land/keyword-only/compiled-Oracle paths. |
 | `npm run cards:triage` | Classify remaining `unassessed` cards (auto-exclusions, auto-full, unfamiliar keywords, uncovered tokens, recommended track, thematic groups). Supports `--set <code>`, `--spoilers-only`, `--apply-exclusions`, and `--emit-packages <dir>`. |
 | `npm run integrate` | Regenerate `authored/cards/index.mjs`, `server/card-scripts/generated/data/`, and batch doc regions (~20s). |
 | `npm run cards:sweeps` | Run all 26 static definition sweeps across every `full` card. |
-| `npm run mass-test -- --set <code>` | Cloud/Colab mass boardstate gate (`The Mill Automatic Testing.ipynb` with `SET_FILTER = "<code>"`): runs all 1,115 Tier A CR seam matrices + live `A -> B -> C` Tier B & 2P/4P Chaos Tier C sweeps for the set (~1–2 min on 8-vCPU Colab; see `docs/mass-boardstate-testing-plan.md`). |
+| `npm run mass-test -- --set <code>` | Cloud/Colab mass boardstate gate (`The Mill Automatic Testing.ipynb` with `SET_FILTER = "<code>"`): runs all 1,861 Tier A CR seam matrix cases across `A1`–`A30` + live `A -> B -> C` Tier B & 2P/4P Chaos Tier C sweeps for the set (~1–2 min on 8-vCPU Colab; see `docs/mass-boardstate-testing-plan.md`). |
 
 ---
 
@@ -116,7 +116,7 @@ Keep it lightweight — no package directory or multi-round split needed (1–2 
 
 ## Pre-Release Spoiler Rules
 
-Pre-release spoilers (`legalities.commander === 'not_legal'` with `released_at > catalog imported_at`, excluding tokens, emblems, Art Series, and supplemental types) are automatically tracked alongside Commander-legal cards and the 39 feasible banned power cards:
+Pre-release spoilers (`legalities.commander === 'not_legal'` with `released_at > catalog imported_at`, excluding tokens, emblems, Art Series, and supplemental types) are automatically tracked alongside Commander-legal cards and the 38 playable Commander-banned cards:
 - **Known rules:** Implement and test normally just like released cards.
 - **Unconfirmed / unruled far-future mechanics:** If an early spoiler (e.g. months before release) uses a brand-new mechanic whose official rules / CR entry are not yet published, **never guess or approximate**. Leave the row `unassessed` (or `unsupported` with note `"Awaiting official rules / CR for <mechanic>"`) until official rules arrive.
 - **Graduation & wording updates:** When the set officially releases and you re-run `npm run catalog:update`, spoilers seamlessly graduate to `commander: "legal"`, and any spoiler whose final Oracle wording changed between preview and release is automatically surfaced under **Oracle-Profile Drift on Existing `full` Cards** for immediate fixup.

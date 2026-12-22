@@ -6,7 +6,7 @@ import { beforeAll, describe, expect, it, vi } from 'vitest'
 import { triggerTargetView } from './support/trigger-targets'
 import { legacy, compiled } from './support/compiled'
 import { getBattlefieldContinuousEffects, getBattlefieldTriggeredAbilities, getCardActivatedAbilityDefinition, getCardSpellDefinition } from '../server/card-rules.mjs'
-import { ruleDefinitionWithStatics as getCardRuleDefinition } from './support/rule-view'
+import { ruleDefinitionWithStatics as getCardRuleDefinition } from './support/compiled'
 import {
   executeRuleInstruction,
   isValidRuleInstruction,

@@ -1,4 +1,4 @@
-import { flipCoinForPlayer } from '../rules-state/random-events.mjs'
+import { flipCoinForPlayer } from '../engine/ops/dice.mjs'
 import {
   deriveCardCharacteristics,
   evaluateSourceQuantity,
@@ -11,8 +11,8 @@ import {
 import { counterAddedEvent, applyRemoveAllBattlefieldCountersOnEntry, applyTurnEntryCounterGrants } from '../engine/counter-helpers.mjs'
 import { applyStaticEntryCounters } from '../engine/entry-counters.mjs'
 import { getDevourSpec, isValidDevourSacrifice } from '../engine/domains/combat-runtime.mjs'
-import { entersTappedByPlayerEffect, entersUntappedByStatic } from '../engine/enter-tapped.mjs'
-import { manaSpentAmount, rememberManaSpent } from '../rules-mana/mana-spent.mjs'
+import { entersTappedByPlayerEffect, entersUntappedByStatic } from '../engine/land-entries.mjs'
+import { manaSpentAmount, rememberManaSpent } from '../rules-mana/mana-restrictions.mjs'
 import { adjustPermanentCounter } from '../rules-state/rules-counters.mjs'
 import {
   cardHasRule,

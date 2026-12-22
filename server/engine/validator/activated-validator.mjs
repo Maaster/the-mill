@@ -2,10 +2,9 @@
 
 import { QUANTITY } from '../quantities.mjs'
 import { OBJECT_FILTER } from '../filters.mjs'
-import { activationRestrictionError } from '../activation-restrictions.mjs'
+import { activationRestrictionError } from '../activation-cost-helpers.mjs'
 import { anyOfRestrictionParts } from '../../rules-mana/mana-restrictions.mjs'
-import { SPEND_KINDS, isXManaColor, isHybridKeywordCost } from '../mana-ability-helpers.mjs'
-import { spellProgramSpendEffectError } from '../mana-spend-programs.mjs'
+import { SPEND_KINDS, isHybridKeywordCost, isXManaColor, spellProgramSpendEffectError } from '../mana-ability-helpers.mjs'
 import { costChangeError, costPartError, costPartHasX } from '../costs.mjs'
 import { HYBRID_COLORS, validManaCost } from './spell-and-cost-validator.mjs'
 import { effectError, targetsError } from './trigger-and-target-validator.mjs'

@@ -8,7 +8,7 @@
 // state before it is used.
 
 import { normalizeSpell, facesWithin } from './card-definition.mjs'
-import { notedOnSource } from './combat-and-notes.mjs'
+import { notedOnSource } from './counter-helpers.mjs'
 import { ventureProhibited } from './player-and-venture-rules.mjs'
 import { createHash } from 'node:crypto'
 import { getManaPayment, spendManaPayment } from '../rules-mana.mjs'

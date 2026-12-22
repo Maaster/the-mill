@@ -33,6 +33,14 @@ jobs:
         if: matrix.shard == 1
         run: npm run build
 
+      - name: Typecheck tests and config
+        if: matrix.shard == 1
+        run: npm run typecheck:test
+
+      - name: Run static card definition sweeps
+        if: matrix.shard == 1
+        run: npm run cards:sweeps
+
       - name: Run test shard ${{ matrix.shard }}/8
         run: npx vitest run --shard=${{ matrix.shard }}/8
 

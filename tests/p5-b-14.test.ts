@@ -10,7 +10,7 @@ import { advance } from './support/combat-table'
 import { getCounterAmount, adjustPermanentCounter } from '../server/rules-state/rules-counters.mjs'
 import { clientCastOptions, clientCastTargets, findCastCard } from '../server/rules-casting/client-cast.mjs'
 import { addTargetGroup } from '../src/features/target-group-prompt'
-import { chooseTargetGroup } from './support/target-group-sync'
+import { chooseTargetGroup } from './support/table-helpers'
 
 describe("b30t-mathemagics", () => {
   // B30T: Mathemagics (B30's powerOfTwo quantity).

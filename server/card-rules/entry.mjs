@@ -16,7 +16,7 @@ import {
   enteredWithFromGraveyard,
   enteredWithOrAfter,
 } from '../engine/entry-counters.mjs'
-import { entersTappedByPlayerEffect, entersUntappedByStatic } from '../engine/enter-tapped.mjs'
+import { entersTappedByPlayerEffect, entersUntappedByStatic } from '../engine/land-entries.mjs'
 import {
   cardHasRule,
   getCardLandRulesDefinitions,

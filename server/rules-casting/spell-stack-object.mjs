@@ -6,10 +6,9 @@ import { nextCastSpellOrderThisTurn } from '../engine/domains/trigger-and-counte
 import { consumeSoulfireNextSpellToHand } from '../engine/domains/zone-statics-and-locks.mjs'
 import { isAwakenInstruction, isGiftInstruction } from '../engine/spell-cast-helpers.mjs'
 import { evaluateCondition } from '../engine/quantities.mjs'
-import { manaSpentRecord } from '../rules-mana/mana-spent.mjs'
-import { modalBackView } from '../faces/modal-faces.mjs'
+import { manaSpentRecord } from '../rules-mana/mana-restrictions.mjs'
 import { deriveCardCharacteristics, findBattlefieldCard, hasLostAllAbilities, isCreature } from '../rules-characteristics.mjs'
-import { isTransformingCard, transformedView } from '../faces/transform.mjs'
+import { isTransformingCard, modalBackView, transformedView } from '../faces/transform.mjs'
 
 export function buildCastSpellStackRequest(ctx, builtInstructions) {
   const { actorSeatId, adventureFaceIndex, altCostXValue, anyKickerPaid, awakenTarget, awakened, bestowing,

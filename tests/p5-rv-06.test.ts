@@ -19,7 +19,7 @@ import { castOfferTable as b24Table } from './support/family-table'
 import { block, finishBlocks, runTo } from './support/combat-table'
 import { familyTable } from './support/family-table'
 import { loadCommanderCardMap } from './support/game-fixtures'
-import { chooseTargetGroup } from './support/target-group-sync'
+import { chooseTargetGroup } from './support/table-helpers'
 import { readdirSync, readFileSync } from 'node:fs'
 
 describe("rv45s-p2-review", () => {

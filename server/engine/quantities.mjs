@@ -34,7 +34,7 @@ import {
   getUntappedLandsAtTurnStart,
 } from './domains/trigger-and-counter-statics.mjs'
 import { countSpellsCastThisTurn, manaSpentOnCard } from './cast-history.mjs'
-import { manaSpentAmount, manaSpentOnSource, wasCastAsAnEarlierObject } from '../rules-mana/mana-spent.mjs'
+import { manaSpentAmount, manaSpentOnSource, wasCastAsAnEarlierObject } from '../rules-mana/mana-restrictions.mjs'
 import { guessOrPileCountThisTurn } from './domains/zone-and-target-rules.mjs'
 import { countZoneMovesThisTurn } from './zone-move-history.mjs'
 import { countDamageSourcesDealtDamageThisTurn } from './domains/choices-and-players.mjs'

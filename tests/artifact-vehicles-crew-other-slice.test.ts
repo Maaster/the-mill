@@ -174,7 +174,7 @@ describe('Vehicles and crew: other vehicles (slice 1)', () => {
     expect(copied.ok, copied.error).toBe(true)
     expect(turn.stack).toHaveLength(0)
     const entered = first.battlefieldCards.find((card: any) => card.id === mech.id)
-    expect(entered.type_line).toBe('Artifact Vehicle')
+    expect(entered.type_line).toBe('Artifact — Vehicle')
     expect(entered.power).toBe('3')
     expect(entered.toughness).toBe('3')
     expect(entered.keywords).toContain('Trample')

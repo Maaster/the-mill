@@ -53,7 +53,8 @@ jobs:
 
       - name: Validate Comprehensive Rules update
         if: steps.check.outputs.changed == 'true'
-        run: npm test && npm run build
+        # Runs full validation (npm test && npm run build && npm run typecheck:test)
+        run: npm run validate
 
       - name: Commit update if changed
         if: steps.check.outputs.changed == 'true'

@@ -1,4 +1,29 @@
 import { expect } from 'vitest'
+import { getCardRuleDefinition, getCardRuleStatics } from '../../server/card-rules.mjs'
+import { AUTHORED_CARD_DEFINITIONS } from '../../server/card-scripts/authored/index.mjs'
+
+let authoredByNameMap: Map<string, any> | null = null
+function getAuthoredByNameMap(): Map<string, any> {
+  authoredByNameMap ??= new Map<string, any>(AUTHORED_CARD_DEFINITIONS.map((def: any) => [def.name, def]))
+  return authoredByNameMap
+}
+
+export function authoredByName(name: string): any {
+  const def = getAuthoredByNameMap().get(name)
+  if (!def) throw new Error(`Missing authored card definition: ${name}`)
+  return def
+}
+
+export function authoredByNames(names: readonly string[]): any[] {
+  return names.map(authoredByName)
+}
+
+export function ruleDefinitionWithStatics(card: any): any {
+  const rule = getCardRuleDefinition(card)
+  const statics = getCardRuleStatics(card)
+  if (statics.length === 0) return rule
+  return { ...(rule ?? {}), ...Object.fromEntries(statics.map((name: string) => [name, true])) }
+}
 
 function stripClause(value: any): any {
   if (Array.isArray(value)) return value.map(stripClause)

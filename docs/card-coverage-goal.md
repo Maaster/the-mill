@@ -3,7 +3,7 @@
 ## Goal
 
 - **Phase 5 goal (reached 2026-12-13):** **30,014 fully supported distinct Commander-legal card display names** out of 32,115 in the local card catalog (merged at `73c66cd6a`).
-- **Phase 6 goal (reached 2026-12-14):** Implement **every card feasible in an online game of Magic: The Gathering** (31,980 / 31,980 feasible `full` names at Phase 6 close; ongoing new sets keep the ledger at 100% of feasible cards) — covering all feasible Commander-legal cards (including pregame actions), the 23 "outside the game" (Wish/Learn) cards via a pre-game sideboard, and the 39 feasible Commander-banned power cards. Subsequent batches also added full support for Stickers, Tickets, Attractions, Contraptions, Host/Augment, Subgames, opt-in Planechase (161 official Planes & Phenomena), and digitally feasible Silver-bordered/Acorn cards. Draft-specific cards (the 27 Commander-legal `intentionally-excluded` ledger rows), Conspiracy, Archenemy/Schemes, Vanguard, Ante, Dexterity, Alchemy-only mechanics, Playtest/`UNK`/`OUNK` cards, and physically/print-metadata non-feasible Un-cards remain excluded (see [`unimplemented-cards.md`](unimplemented-cards.md) and [`silver-bordered-acorn-exclusions.md`](silver-bordered-acorn-exclusions.md)).
+- **Phase 6 goal (reached 2026-12-14):** Implement **every card feasible in an online game of Magic: The Gathering** (31,980 / 31,980 feasible `full` names at Phase 6 close; ongoing new sets keep the ledger at 100% of feasible cards) — covering all feasible Commander-legal cards (including pregame actions), the 23 "outside the game" (Wish/Learn) cards via a pre-game sideboard, and the playable Commander-banned power cards (`38` currently tracked in `INCLUDED_COMMANDER_BANNED_CARDS`, including `Shahrazad`, after two 2026-12-14 Commander unbans moved to `commander: "legal"`). Subsequent batches also added full support for Stickers, Tickets, Attractions, Contraptions, Host/Augment, Subgames, opt-in Planechase (161 official Planes & Phenomena), and digitally feasible Silver-bordered/Acorn cards. Draft-specific cards (the 27 Commander-legal `intentionally-excluded` ledger rows), Conspiracy, Archenemy/Schemes, Vanguard, Ante, Dexterity, Alchemy-only mechanics, Playtest/`UNK`/`OUNK` cards, and physically/print-metadata non-feasible Un-cards remain excluded (see [`unimplemented-cards.md`](unimplemented-cards.md) and [`silver-bordered-acorn-exclusions.md`](silver-bordered-acorn-exclusions.md)).
 
 "Fully supported" means the rules engine automates every rules-relevant face, cost, keyword ability, and Oracle-text effect for the card, while the browser presents choices the players are entitled to make. The card counts only when all of its legal Oracle-text profiles are supported and the behavior is covered by focused tests.
 
@@ -56,11 +56,9 @@ The audit records the relevant focused tests in `test_evidence`. All category co
 
 ## Land coverage status
 
-The land-face inventory covers 1,212 Commander-legal display names across 11,425 legal land printings. Current status: **1,113 full**, **98 partial**, **0 unassessed**, and **1 intentionally-excluded**. Paliano, the High City is excluded because its color choices depend on draft rules that the game does not model.
+All feasible Commander-legal single-face and multi-face lands are **`full`** (**`0 partial`**, **`0 unassessed`**, **`0 unsupported`**, **`0 open`**), matching the overall ledger summary above. Draft-dependent lands such as *Paliano, the High City* remain `intentionally-excluded` because their choices depend on draft rules outside constructed gameplay.
 
-The 98 partial names remain active coverage work: 12 are routed to the primary `Lands` cohort and 86 multi-face names are routed to `Multi-face cards`. The 91-name multiface land assessment is complete, but partial cards still need their missing face behavior before they count as full.
-
-Use [`card-coverage-ledger.csv`](card-coverage-ledger.csv) for current overall status and implementation/test evidence (historical Phase 6 land-cohort snapshots remain in the legacy archive repository).
+Use [`card-coverage-ledger.csv`](card-coverage-ledger.csv) for current per-card status and focused test evidence (historical Phase 5/6 land-cohort snapshots remain in the legacy archive repository).
 
 ## Commander-legal cohorts and delivery milestones
 

@@ -7,7 +7,7 @@ import { addPlayerEffect, hasPlayerEffect } from '../rules-state/player-effects.
 import { hasColoredManaToWhiteReplacement } from '../engine/domains/layers-and-text.mjs'
 import { isBasicLandCard } from '../engine/domains/mana-rules.mjs'
 import { getTapPermanentManaMultiplier } from '../engine/domains/tokens-and-counters.mjs'
-import { manaActivation } from '../engine/mana-spend-programs.mjs'
+import { manaActivation } from '../engine/mana-ability-helpers.mjs'
 import {
   applyReplacementEffects,
   changeLifeTotalForRules,

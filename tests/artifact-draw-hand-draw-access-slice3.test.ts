@@ -4,7 +4,7 @@ import { triggerTargetView } from './support/trigger-targets'
 import { compiled, legacy } from './support/compiled'
 import { loadCommanderCardMap } from './support/game-fixtures'
 import { getBattlefieldTriggeredAbilities, getCardActivatedAbilityDefinition, getCardSpellDefinition, getMaximumHandSize, refreshBattlefieldRuleEffects } from '../server/card-rules.mjs'
-import { ruleDefinitionWithStatics as getCardRuleDefinition } from './support/rule-view'
+import { ruleDefinitionWithStatics as getCardRuleDefinition } from './support/compiled'
 import { activateLandAbility, castSpell, playBasicLand, queueTriggeredAbilities, resolvePendingKeywordChoice,
   resolveTopOfStack } from '../server/rules-engine.mjs'
 import { isValidRuleInstruction } from '../server/rules-instructions.mjs'

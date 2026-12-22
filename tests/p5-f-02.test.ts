@@ -13,7 +13,7 @@ import { kill } from './support/table-helpers'
 import { advance, attack, block, dealCombatDamage, finishBlocks, settleToEndOfCombat, toBlockers } from './support/combat-table'
 import { loadCommanderCardMap } from './support/game-fixtures'
 import { twoFacedTable as table } from './support/table-helpers'
-import { roomTable, siegeTable } from './support/tf3-table'
+import { roomTable, siegeTable } from './support/c3-table'
 
 describe("f1e-transform", () => {
   const activateKeywordAbility = __imp_0_activateKeywordAbility

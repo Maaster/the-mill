@@ -13,7 +13,7 @@ import { markSeatLostLifeThisTurn, startSeatEngines } from '../rules-state.mjs'
 import { getCounterAmount } from '../rules-state/rules-counters.mjs'
 import { replacedCounterAmount } from '../rules-state/counter-replacements.mjs'
 import { doesOrbOfDreamsApply, entersTappedByStatic, getCardSpell, getPlayerStatics } from '../card-rules.mjs'
-import { entersTappedByPlayerEffect, entersUntappedByStatic } from '../engine/enter-tapped.mjs'
+import { entersTappedByPlayerEffect, entersUntappedByStatic } from '../engine/land-entries.mjs'
 import { placePrintedEntryCounters } from '../engine/entry-counters.mjs'
 import { getLandManaOptionsForGame } from './mana-payment.mjs'
 import {

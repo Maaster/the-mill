@@ -4,9 +4,8 @@ import {
   targetsShareController,
   withChosenControllers,
 } from '../rules-stack/declared-targets.mjs'
-import { nextSpellTargetGroup, offerDeclaredTargets, singleTargetGroup } from '../engine/target-group-choice.mjs'
 import { countedTargetLimit } from '../engine/quantities.mjs'
-import { chooseTargetGroups, targetGroupDeclarations } from '../engine/target-groups.mjs'
+import { chooseTargetGroups, nextSpellTargetGroup, offerDeclaredTargets, singleTargetGroup, targetGroupDeclarations } from '../engine/target-groups.mjs'
 import { validatePawprintModes } from '../engine/domains/ability-grants-and-emblems.mjs'
 import { entwinesModeTargets } from '../engine/keyword-action-costs.mjs'
 import { spellOrPermanentTarget } from '../engine/modal-and-spell-targets.mjs'

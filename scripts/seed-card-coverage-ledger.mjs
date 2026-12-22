@@ -17,10 +17,10 @@ const CSV_COLUMNS = [
   'test_evidence',
 ]
 
-// Phase 6.1 (#350): 37 regular playable cards banned in Commander for power level
-// (Power 9, Balance, Primeval Titan, Dockside Extortionist, Mana Crypt, Jeweled Lotus, etc.)
-// tracked alongside Commander-legal cards. Non-feasible banned cards (dexterity, ante,
-// subgames, Conspiracies, and culturally offensive cards) remain excluded.
+// Phase 6.1 (#350): 38 playable Commander-banned cards (Power 9, Balance, Primeval Titan,
+// Dockside Extortionist, Mana Crypt, Jeweled Lotus, plus Shahrazad now that Subgames are
+// supported) tracked alongside Commander-legal cards. Non-feasible banned cards (dexterity,
+// ante, Conspiracies, and culturally offensive cards) remain excluded.
 // (Griselbrand and Sylvan Primordial were unbanned in Commander on 2026-12-14 and are now
 // tracked directly via `commander: "legal"`.)
 export const INCLUDED_COMMANDER_BANNED_CARDS = new Set([

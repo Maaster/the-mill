@@ -3,8 +3,9 @@
 
 // XR1: quantities.mjs reads this module, so it registers its schema and
 // evaluator here instead of being imported.
-const QUANTITIES = {}
-export function registerQuantities(entries) { Object.assign(QUANTITIES, entries) }
+var QUANTITIES
+QUANTITIES ??= {}
+export function registerQuantities(entries) { Object.assign((QUANTITIES ??= {}), entries) }
 
 import { deriveCardCharacteristics } from '../rules-characteristics.mjs'
 import { getCounterProperty } from '../rules-state/rules-counters.mjs'

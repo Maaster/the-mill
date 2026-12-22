@@ -5,6 +5,7 @@ import { getRoomDoorFaces, getUnlockedRoomDoors, isRoomCard, setRoomDoorUnlocked
 import { deriveCardCharacteristics, findBattlefieldCard, isCreature } from '../../rules-characteristics.mjs'
 import { getRuntimeArray } from '../../rules-state.mjs'
 import { blockRequirementExits, currentBlockRequirements, removePermanentFromCombat } from '../combat-restrictions.mjs'
+import { notedOnSource } from '../counter-helpers.mjs'
 import { QUANTITY, evaluateQuantity } from '../quantities.mjs'
 import { BINDING_NAME, OBJECT_SET, PLAYER_REF, liveSourceEntry, resolveObjects, resolvePlayer, seatedLiveSeats } from '../refs.mjs'
 import { boolean, integer, json, literal, optional, string } from '../schema.mjs'
@@ -416,4 +417,63 @@ export const chooseUnblockedCombatDamage = defineOp({
     }
   },
   describe: () => 'choose combat damage as though unblocked',
+})
+
+// A11: "Target unblocked attacking creature becomes blocked" (Trap Runner, CR 509.1h).
+export const becomeBlocked = defineOp({
+  op: 'becomeBlocked',
+  fields: { objects: OBJECT_SET },
+  execute(ctx, step) {
+    for (const { card } of resolveObjects(ctx, step.objects)) {
+      const attack = (ctx.turnState.attackers ?? []).find((entry) => entry.cardId === card.id)
+      if (!attack || attack.remainsBlocked === true
+        || (ctx.turnState.blockers ?? []).some((blocker) => blocker.attackerId === card.id)) continue
+      attack.remainsBlocked = true
+      const attacker = findBattlefieldCard(ctx.seats, card.id)
+      ctx.events.push({
+        type: 'creature-becomes-blocked',
+        cardId: card.id,
+        seatId: attacker?.seat.id,
+        defenderSeatId: attack.defenderSeatId,
+        ...(attack.defenderCardId ? { targetCardId: attack.defenderCardId } : { targetSeatId: attack.defenderSeatId }),
+        blockerCount: 0,
+        blockerCardIds: [],
+        combatCreatureCardIds: [],
+      })
+    }
+    return undefined
+  },
+  describe: () => 'become blocked',
+})
+
+export const addEntryCounters = defineOp({
+  op: 'addEntryCounters',
+  fields: { amount: QUANTITY, counterType: optional(string({ maxLength: 40 })) },
+  execute(ctx, step) {
+    const spell = ctx.stackObject
+    if (spell?.kind !== 'spell') return step.error ?? 'Only a resolving permanent spell enters with counters.'
+    const amount = Math.max(0, Math.min(999, evaluateQuantity(ctx, step.amount)))
+    if (step.counterType && step.counterType !== '+1/+1') {
+      if (amount > 0) {
+        spell.selfCastEntryCounters = [...(spell.selfCastEntryCounters ?? []), { counterType: step.counterType, amount }]
+      }
+      return undefined
+    }
+    spell.entryPlusOneCounters = Math.min(999, (Number.isSafeInteger(spell.entryPlusOneCounters) ? spell.entryPlusOneCounters : 0) + amount)
+    return undefined
+  },
+  describe: (step) => `enter with ${step.counterType ?? '+1/+1'} counters`,
+})
+
+export const noteOnSource = defineOp({
+  op: 'noteOnSource',
+  fields: { valueFrom: BINDING_NAME },
+  execute(ctx, step) {
+    const value = ctx.bindings?.[step.valueFrom]?.value
+    const card = findBattlefieldCard(ctx.seats, ctx.stackObject.sourceCardId)?.card
+    if (!card || typeof value !== 'string' || !value) return undefined
+    card.notedValues = { exits: card.battlefieldExits ?? 0, values: [...notedOnSource(card), value].slice(-50) }
+    return undefined
+  },
+  describe: () => 'note a value on the source',
 })

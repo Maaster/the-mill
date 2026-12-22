@@ -7,7 +7,7 @@ import { devourCounterCount, getDevourSpec, sagaFinalChapterResolvedEvent } from
 import { carriedSpellColorEffect } from '../engine/modal-and-spell-targets.mjs'
 import { carrySpellTextChanges } from '../engine/domains/layers-and-text.mjs'
 import { shouldExileCastPermanentInstead } from '../engine/domains/zone-and-target-rules.mjs'
-import { manaSpentAmount } from '../rules-mana/mana-spent.mjs'
+import { manaSpentAmount } from '../rules-mana/mana-restrictions.mjs'
 import { restoreSpellCardColors, restoreSplitCardColors } from '../faces/spell-faces.mjs'
 import { applyLandEntries } from '../engine/land-entries.mjs'
 import { noteCounterPutters } from '../engine/counter-helpers.mjs'

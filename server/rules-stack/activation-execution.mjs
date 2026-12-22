@@ -1,7 +1,7 @@
 import { recordDilemmaFaced, notePublicReveals } from '../engine/damage-history.mjs'
 import { restoreSpellFaceCard } from '../faces/spell-faces.mjs'
-import { noteCounterRemover } from '../engine/combat-and-notes.mjs'
-import { spendEffectKey } from '../engine/mana-spend-programs.mjs'
+import { noteCounterRemover } from '../engine/counter-helpers.mjs'
+import { spendEffectKey } from '../engine/mana-ability-helpers.mjs'
 import { startProcedure } from '../engine/index.mjs'
 import { resolveTopOfStack } from '../rules-resolution.mjs'
 import { isSacrificeEvent } from '../engine/trigger-events.mjs'
@@ -244,7 +244,7 @@ export function executeActivationPhase(seats, turnState, request, ctx, response)
   const counterCostEvents = events.filter((event) => ['counter-added', 'counter-removed'].includes(event.type))
   for (const event of counterCostEvents) if (event.type === 'counter-removed') noteCounterRemover(event, actorSeatId)
   const exileCostEvents = [
-    ...events.filter((event) => event && ['permanent-exiled', 'creature-exiled'].includes(event.type)),
+    ...events.filter((event) => event && ['permanent-exiled', 'creature-exiled'].includes(event.type) && !isSacrificeEvent(event)),
   ]
   if (Number.isSafeInteger(ability.cost.exileTopCards)) {
     const exiledCards = []

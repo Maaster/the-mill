@@ -1,7 +1,7 @@
 import { isExiledWithEarlierObject } from '../exile-and-escape-helpers.mjs'
 import { NONCREATURE_SUBTYPES } from '../object-characteristics.mjs'
 import { getCounterAmount } from '../../rules-state/rules-counters.mjs'
-import { getP65eInheritedActivatedAbilities } from './inherited-abilities.mjs'
+import { findAllExiledWithSource, getP65eInheritedActivatedAbilities } from './inherited-abilities.mjs'
 
 export { getP65eInheritedActivatedAbilities }
 

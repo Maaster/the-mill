@@ -1,6 +1,6 @@
 // Putting counters on permanents, removing them, and doubling them.
 
-import { noteCounterRemover } from '../combat-and-notes.mjs'
+import { findBattlefieldCard } from '../../rules-characteristics.mjs'
 import { randomInt } from '../random.mjs'
 import {
   adjustPermanentCounter,
@@ -11,7 +11,7 @@ import {
 } from '../../rules-state/rules-counters.mjs'
 import { adjustPermanentCounterForRules } from '../../rules-state.mjs'
 import { replacedCounterAmount, replacedPlayerCounterAmount } from '../../rules-state/counter-replacements.mjs'
-import { addTurnEntryCounterGrant, canReceiveCounters, chosenOf, placeCounters, removalsOf, takeCounters, counterAddedEvent, noteCounterPutters } from '../counter-helpers.mjs'
+import { addTurnEntryCounterGrant, canReceiveCounters, chosenOf, counterAddedEvent, noteCounterPutters, noteCounterRemover, placeCounters, removalsOf, takeCounters } from '../counter-helpers.mjs'
 import { OBJECT_FILTER } from '../filters.mjs'
 import { QUANTITY, evaluateQuantity } from '../quantities.mjs'
 import { BINDING_NAME, OBJECT_SET, PLAYER_REF, PLAYER_SET, resolveObjects, resolvePlayer, resolvePlayers } from '../refs.mjs'

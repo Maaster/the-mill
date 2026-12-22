@@ -1,6 +1,6 @@
 import { deriveCardCharacteristics, getBasicLandManaColor, getLandRulesDefinition } from '../rules-characteristics.mjs'
 import { landHasRule } from '../engine/card-definition.mjs'
-import { entersUntappedByStatic } from '../engine/enter-tapped.mjs'
+import { entersUntappedByStatic } from '../engine/land-entries.mjs'
 import { applyShelteredValleyEntryReplacement, sacrificePermanentForRules } from '../rules-state.mjs'
 import { adjustPermanentCounter, getCounterProperty } from '../rules-state/rules-counters.mjs'
 import { getAdditionalPlusOneCounters, replacedCounterAmount, replacedPlayerCounterAmount } from '../rules-state/counter-replacements.mjs'

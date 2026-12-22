@@ -7,6 +7,7 @@ export {
   instructionTargetIdentity,
   sourceWithAnnouncedX,
   targetIdentity,
+  targetsAreCrime,
   targetsPlayerList,
   withClientDivideAmounts,
 } from './rules-targeting/target-inference.mjs'

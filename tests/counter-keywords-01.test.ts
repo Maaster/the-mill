@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { triggerTargetView } from './support/trigger-targets'
 import { compiled, legacy } from './support/compiled'
-import { answerProliferate } from './support/proliferate'
+import { answerProliferate } from './support/table-helpers'
 import {
   activateKeywordAbility,
   castSpell,

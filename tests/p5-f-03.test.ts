@@ -8,7 +8,7 @@ import { performStateBasedActions } from '../server/rules-state.mjs'
 import { kill } from './support/table-helpers'
 import { attack, dealCombatDamage } from './support/combat-table'
 import { loadCommanderCardMap } from './support/game-fixtures'
-import { siegeTable } from './support/tf3-table'
+import { siegeTable } from './support/c3-table'
 
 describe("f3c-praetors-and-sagas", () => {
   let cards: Map<string, any>

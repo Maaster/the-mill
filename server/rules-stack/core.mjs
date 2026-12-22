@@ -1,5 +1,5 @@
 import { targetExitCount } from '../engine/target-groups.mjs'
-import { sanitizeManaSpent } from '../rules-mana/mana-spent.mjs'
+import { sanitizeManaSpent } from '../rules-mana/mana-restrictions.mjs'
 import { randomUUID } from 'node:crypto'
 import { EFFECT_DECISION_KIND, validEffectDecisionChoice } from '../engine/index.mjs'
 import { getRuntimeArray } from '../rules-state.mjs'

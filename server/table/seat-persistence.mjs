@@ -1,4 +1,4 @@
-import { spellProgramSpendEffectError } from '../engine/mana-spend-programs.mjs'
+import { spellProgramSpendEffectError } from '../engine/mana-ability-helpers.mjs'
 import { MAX_SPEED } from '../rules-engine.mjs'
 import { sanitizeConspiracyAgenda } from '../rules-state/conspiracy-agenda.mjs'
 import { isValidManaRestriction } from '../rules-mana/mana-restrictions.mjs'

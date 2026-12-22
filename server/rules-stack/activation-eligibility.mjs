@@ -10,7 +10,7 @@ import { hasCantActivateGraveyardAbilities, isAbeyanceLocked } from '../engine/d
 import { deriveCardCharacteristics, findBattlefieldCard, getLandRulesDefinition, hasCreatureSubtype, isCreature, isNonManaAbilityProhibitedByChosenLandName, getStaticAbilityActivationRestriction, hasLostAllAbilities } from '../rules-characteristics.mjs'
 import { cardHasRule, getCardRuleDefinition, getCardSpell, getCardActivatedAbilities, getCardActivatedAbilityDefinition, getCardLandRulesDefinition } from '../card-rules.mjs'
 import { getCounterAmount, getCounterProperty } from '../rules-state/rules-counters.mjs'
-import { activationRestrictionFailure } from '../engine/activation-restrictions.mjs'
+import { activationRestrictionFailure } from '../engine/activation-cost-helpers.mjs'
 import { canActivateLoyaltyAtInstantSpeed, maxLoyaltyActivationsPerTurn } from '../engine/domains/planeswalkers-and-loyalty.mjs'
 import { hasPlayerEffect } from '../rules-state/player-effects.mjs'
 import { validateEarlyActivationConditions } from './activation-conditions.mjs'

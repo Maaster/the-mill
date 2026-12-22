@@ -5,7 +5,7 @@
 import { matchesObject } from './filters.mjs'
 import { printedManaCost } from './object-characteristics.mjs'
 import { resolvePlayers, resolveSource } from './refs.mjs'
-import { manaSpentOnSource, sanitizeManaSpent } from '../rules-mana/mana-spent.mjs'
+import { manaSpentOnSource, sanitizeManaSpent } from '../rules-mana/mana-restrictions.mjs'
 import { manaValueOf } from '../faces/spell-faces.mjs'
 
 export const SPELLS_CAST_THIS_TURN_LIMIT = 500

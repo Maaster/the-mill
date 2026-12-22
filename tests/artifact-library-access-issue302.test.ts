@@ -3,7 +3,7 @@ import { resolve } from 'node:path'
 import { initCatalogSqlJs as initSqlJs } from './support/catalog-sql-compat'
 import { describe, expect, it } from 'vitest'
 import { isLibrarySearchProhibited } from '../server/card-rules.mjs'
-import { ruleDefinitionWithStatics as getCardRuleDefinition } from './support/rule-view'
+import { ruleDefinitionWithStatics as getCardRuleDefinition } from './support/compiled'
 import {
   fetchBasicLand,
   getLibrarySearchCards,

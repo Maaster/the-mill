@@ -10,7 +10,7 @@ import { ready } from './support/combat-table'
 import { putCardIntoGraveyard } from '../server/rules-state/graveyard-moves.mjs'
 import { castSpell as __imp_castSpell_3 } from '../server/rules-casting.mjs'
 import { getCounterAmount, adjustPermanentCounter } from '../server/rules-state/rules-counters.mjs'
-import { authoredByNames } from './support/authored-lookup'
+import { authoredByNames } from './support/compiled'
 const family = authoredByNames(["Follow the Lumarets","Genesis Ultimatum","Kamahl's Druidic Vow","Shower of Coals"])
 const __imp_family_1 = authoredByNames(["Unnerving Assault","Mind's Desire","Down in the Valley","Corporeal Projection","Regal Leosaur","Vedalken Humiliator"])
 const __imp_family_2 = authoredByNames(["Stolen Goods","Beseech the Queen"])

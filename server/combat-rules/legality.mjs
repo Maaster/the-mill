@@ -289,11 +289,15 @@ export function getBlockerLegalityError(seats, turnState, blockerEntry, attacker
   if (!blockerConditionAllowsBlock(seats, turnState, blockerCharacteristics, blockerSeat?.id)) {
     return 'This creature cannot block because its blocking condition is not met.'
   }
+  const staffOfTheAgesActive = (seats ?? []).some((seat) =>
+    (seat.battlefieldCards ?? []).some((permanent) =>
+      cardHasRule(permanent, 'landwalkAbilitiesDoNotRestrictBlocking', seats, turnState)
+      && !hasLostAllAbilities(permanent, seats, turnState)))
   const landwalks = landwalkQualities(attackerCharacteristics)
   const hasSpecificLandwalk = landwalks.some(([keyword]) =>
     keyword !== 'landwalk' && hasKeyword(attackerCharacteristics, keyword))
   const ignoredLandwalk = new Set(attackerCharacteristics.landwalkIgnoredForBlocking ?? [])
-  const landwalk = blockerCharacteristics.blocksIgnoringLandwalk !== true && landwalks.find(([keyword, quality]) =>
+  const landwalk = !staffOfTheAgesActive && blockerCharacteristics.blocksIgnoringLandwalk !== true && landwalks.find(([keyword, quality]) =>
     hasKeyword(attackerCharacteristics, keyword)
       && !ignoredLandwalk.has(keyword)
       && (keyword !== 'landwalk' || !hasSpecificLandwalk)

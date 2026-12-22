@@ -39,6 +39,7 @@ import { isCreateTokensInstruction, isGainLifeInstruction } from '../../shared/p
 import { targetsWithEventX } from '../engine/player-and-venture-rules.mjs'
 import { getCounterAmount } from '../rules-state/rules-counters.mjs'
 import { settleLinkedExile } from '../engine/exile-and-escape-helpers.mjs'
+import { syncDiscardEventControllers, withDiscardLookupTurnState } from '../engine/domains/zone-and-target-rules.mjs'
 
 import {
   LOOK_BACK_EVENT_TYPES,
@@ -93,6 +94,11 @@ registerProcedureHelpers({
 initInlineEntryChoiceBuilder()
 
 export function queueTriggeredAbilities(seats, turnState, rawEvents, definitions = []) {
+  syncDiscardEventControllers(turnState, rawEvents)
+  return withDiscardLookupTurnState(turnState, () => queueTriggeredAbilitiesInner(seats, turnState, rawEvents, definitions))
+}
+
+function queueTriggeredAbilitiesInner(seats, turnState, rawEvents, definitions = []) {
   // Stage 1: event preprocessing, spell-copy expansion, entry choices, and turn-history tracking.
   const {
     events,

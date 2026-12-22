@@ -2,7 +2,7 @@ import { graveyardLandPlayStatic, sideboardPlayStatic, useGraveyardCastStatic, u
 import { isBlockedFromOwnGraveyardByShamansTrance } from '../engine/domains/zone-and-target-rules.mjs'
 import { endOneAmongPlayGroup, linkExiledCard } from '../engine/exile-and-escape-helpers.mjs'
 import { libraryTopGrant } from '../engine/spell-cast-helpers.mjs'
-import { matchingTopOfLibraryPlayPermissions, useTopOfLibraryPlayPermission } from '../rules-casting/library-top-permissions.mjs'
+import { matchingTopOfLibraryPlayPermissions, useTopOfLibraryPlayPermission } from '../rules-casting/cast-permissions.mjs'
 import { effectSourceEntry, evaluateSourceCondition, findBattlefieldCard, getLandRulesDefinition, hasLostAllAbilities, isTransformingDoubleFacedCard } from '../rules-characteristics.mjs'
 import { landHasRule, normalizeLand } from '../engine/card-definition.mjs'
 import { canPlayFromSenTripletsHand, getNullChamberBlockError, isCorneredMarketProhibited } from '../engine/domains/choices-and-players.mjs'

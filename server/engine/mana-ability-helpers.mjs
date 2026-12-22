@@ -1,6 +1,7 @@
 import { getCardActivatedAbilities, getCardRuleDefinition, grantedAbilitiesOf } from '../card-rules.mjs'
 import { getActiveDerivationCache, getLandManaAbilityOptions, hasLostAllAbilities } from '../rules-characteristics.mjs'
 import { state as characteristicState } from '../rules-characteristics/shared.mjs'
+import { OBJECT_FILTER, matchesObject } from './filters.mjs'
 // --- Merged from activated-mana-abilities.mjs ---
 // PRE45: which activated abilities are mana abilities (605.1a): no target, not a loyalty ability, and the effect could add
 // mana as it resolves. The definition needn't say so (`mana.ability`): it is read off the effect, so a back face's, a
@@ -111,8 +112,9 @@ function readManaAbility(card, seats, turnState) {
 // options are offered to the player and paid.
 // This module imports nothing: rules-mana.mjs reads it while the modules of the cost helper are still loading, so the cost helper
 // (b11-cost-helpers.mjs) registers itself here.
-const costHelper = {}
-export function registerActivationCostChanges(apply) { costHelper.apply = apply }
+var costHelper
+costHelper ??= {}
+export function registerActivationCostChanges(apply) { (costHelper ??= {}).apply = apply }
 
 // RV47: whether a permanent's static raises the costs of mana abilities ("Activated abilities of white enchantments cost {3} more to
 // activate" with no "unless they're mana abilities": Gloom, Oppressive Rays, Skyseer's Chariot). Cheap: most games have none.
@@ -332,3 +334,86 @@ export function waterbendPartsGenericMana(parts, payments = []) {
   return (parts ?? []).reduce((total, part, index) =>
     isWaterbendPart(part) ? total + waterbendGenericMana(part, payments?.[index]) : total, 0)
 }
+
+// --- Mana spend programs & riders (B4 / RV46R) ---
+export const SPELL_PROGRAM = 'spellProgram'
+export const SPELL_RIDER = 'spellRider'
+
+export function spellProgramSpendEffectError(effect) {
+  if (!effect || typeof effect !== 'object' || ![SPELL_PROGRAM, SPELL_RIDER].includes(effect.type)) return 'expected a spellProgram or spellRider spend effect'
+  const { type, where, label, program, entryCounters, haste, riot, ...rest } = effect
+  if (Object.keys(rest).length) return 'unknown spend effect field'
+  if (OBJECT_FILTER.check(where, 'where') !== null) return 'invalid spend effect filter'
+  if (typeof label !== 'string' || !label || label.length > 200) return 'invalid spend effect label'
+  if (type === SPELL_RIDER) {
+    const riderKinds = [entryCounters !== undefined, haste !== undefined, riot !== undefined].filter(Boolean).length
+    if (program !== undefined || riderKinds !== 1) return 'expected entryCounters, haste, or riot'
+    if (riot !== undefined) return riot === true ? null : 'invalid riot'
+    return haste === undefined ? Number.isSafeInteger(entryCounters) && entryCounters >= 1 && entryCounters <= 99 ? null : 'invalid entryCounters'
+      : haste === 'untilEndOfTurn' ? null : 'invalid haste'
+  }
+  if (entryCounters !== undefined || haste !== undefined || riot !== undefined) return 'unknown spellProgram field'
+  return Array.isArray(program) && program.length >= 1 && program.length <= 20 ? null : 'invalid spellProgram program'
+}
+
+const matchesSpell = (seats, turnState, effect, spell, controllerSeatId, sourceCardId) => matchesObject({ seats, turnState, bindings: {}, subject: null,
+  stackObject: { controllerSeatId, sourceCardId } }, spell, seats.find((entry) => entry.id === controllerSeatId), effect.where)
+
+export function spellProgramInstructions(seats, turnState, effect, spell, controllerSeatId, sourceCardId) {
+  if (effect?.type !== SPELL_PROGRAM || !matchesSpell(seats, turnState, effect, spell, controllerSeatId, sourceCardId)) return null
+  return [{ type: 'effectProgram', label: effect.label, stackObjectId: 'targetSpell', program: structuredClone(effect.program) }]
+}
+
+const addRiderEntryCounters = (stackObject, amount) => {
+  stackObject.entryPlusOneCounters = Math.min(999, (Number.isSafeInteger(stackObject.entryPlusOneCounters) ? stackObject.entryPlusOneCounters : 0) + amount)
+}
+
+const RIDERS = {
+  [SPELL_RIDER]: (stackObject, effect) => {
+    if (effect.riot === true) {
+      stackObject.instructions = [
+        ...(Array.isArray(stackObject.instructions) ? stackObject.instructions : []),
+        {
+          type: 'effectProgram',
+          label: 'Riot',
+          program: [
+            { do: 'chooseOption', chooser: 'you', bind: 'riot', prompt: 'Riot: choose a +1/+1 counter or haste.',
+              from: { values: [{ value: 'counter', label: 'A +1/+1 counter' }, { value: 'haste', label: 'Haste' }] } },
+            { do: 'if', condition: { chosen: 'riot', value: 'counter' },
+              then: [{ op: 'mark', mark: 'riotChosen', data: { choice: 'counter' } }],
+              else: [{ op: 'mark', mark: 'riotChosen', data: { choice: 'haste' } }] },
+          ],
+        },
+      ]
+    } else if (effect.haste === 'untilEndOfTurn') stackObject.landManaGrantedHasteUntilEndOfTurn = true
+    else addRiderEntryCounters(stackObject, effect.entryCounters)
+  },
+  plusOneCounterOnCreature: (stackObject, effect) => addRiderEntryCounters(stackObject, effect.amount ?? 1),
+  commanderCastCounters: (stackObject, effect, facts) => addRiderEntryCounters(stackObject, facts.commanderCasts),
+  hasteSpellCreature: (stackObject) => { stackObject.landManaGrantedHaste = true },
+  hasteSpellCreatureUntilEndOfTurn: (stackObject) => { stackObject.landManaGrantedHasteUntilEndOfTurn = true },
+}
+const RIDER_APPLIES = {
+  plusOneCounterOnCreature: (facts, spell) => facts.isCreatureSpell && (spell.colors?.length ?? 0) > 1,
+  commanderCastCounters: (facts) => facts.isCommander && facts.commanderCasts > 0,
+  hasteSpellCreature: (facts) => facts.isCreatureSpell,
+  hasteSpellCreatureUntilEndOfTurn: (facts) => facts.isCreatureSpell,
+}
+
+export const isSpendRider = (effect) => Object.hasOwn(RIDERS, effect?.type)
+export function applySpendRider(seats, turnState, source, spell, stackObject, facts) {
+  const { effect } = source
+  const applies = effect.type === SPELL_RIDER
+    ? matchesSpell(seats, turnState, effect, spell, source.sourceSeatId, source.sourceCardId) : RIDER_APPLIES[effect.type](facts, spell)
+  if (applies && stackObject) RIDERS[effect.type](stackObject, effect, facts)
+}
+
+const ACTIVATIONS = new WeakMap()
+export function manaActivation(seat, activationObject) {
+  const known = ACTIVATIONS.get(activationObject)
+  if (known) return known
+  const activation = 1 + Math.max(0, ...(seat.landManaProvenance ?? []).map((entry) => entry.activation ?? 0))
+  ACTIVATIONS.set(activationObject, activation)
+  return activation
+}
+export const spendEffectKey = (source) => [source.sourceSeatId, source.sourceCardId, source.activation ?? 0, source.effect?.type].join(':')

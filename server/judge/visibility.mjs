@@ -5,7 +5,7 @@
 
 import { cardHasRule, getPlayerStatics, hasCrystalSkullHistoricPermission } from '../card-rules.mjs'
 import { getSeatSideboardCards } from '../engine/sideboard.mjs'
-import { getStaticLibraryTopView } from '../rules-casting/library-top-permissions.mjs'
+import { getStaticLibraryTopView } from '../rules-casting/cast-permissions.mjs'
 import {
   canViewerSeeBattlefieldCardIdentity,
   canViewerSeeExileCardIdentity,

@@ -15,10 +15,7 @@ export const COUNTER_TYPE = {
   },
 }
 
-export const QUANTITY = lazy(() => QUANTITY_SHAPE)
-registerConditionQuantitySchema(QUANTITY)
-
-export const QUANTITY_SHAPE = union(
+export const QUANTITY_SHAPE = lazy(() => union(
   integer({ min: -1000000, max: 1000000 }),
   object({ count: OBJECT_FILTER }),
   object({ distinctNames: OBJECT_FILTER }),
@@ -285,4 +282,6 @@ export const QUANTITY_SHAPE = union(
   object({ cardCharacteristic: object({ card: union(string({ maxLength: 64 }), object({ binding: string({ maxLength: 40 }) })), characteristic: literal('power', 'toughness', 'manaValue', 'basePower') }) }),
   object({ boundManaValue: string({ maxLength: 40, pattern: /^[A-Za-z][A-Za-z0-9_]{0,39}$/ }), greatest: optional(literal(true)) }),
   object({ listSize: arrayOf(string({ maxLength: 64 }), { max: 100 }) }),
-)
+))
+export const QUANTITY = QUANTITY_SHAPE
+registerConditionQuantitySchema(QUANTITY)

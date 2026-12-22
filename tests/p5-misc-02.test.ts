@@ -11,7 +11,7 @@ import { castSpell } from '../server/rules-engine.mjs'
 import { getBattlefieldTriggeredAbilities, getCardSpellDefinition, refreshBattlefieldRuleEffects } from '../server/card-rules.mjs'
 import { resolveLandcycling } from '../server/table/library-actions.mjs'
 import { advanceCombatStep, beginTurn } from '../server/combat-rules.mjs'
-import { authoredByNames } from './support/authored-lookup'
+import { authoredByNames } from './support/compiled'
 const family = authoredByNames(["Tin Street Hooligan","Steamcore Weird","Gruul Scrapper","Shrieking Grotesque","Ogre Savant","Revenant Patriarch"])
 const misc = authoredByNames(["The Mouth of Sauron","Sycorax Commander","Earthshaker Khenra"])
 const __imp_family_2 = authoredByNames(["Spectral Arcanist","Scholar of the Lost Trove","Mindclaw Shaman","Jace's Mindseeker","Breaching Dragonstorm","Scholar of Combustion","Arcane Proxy","Rona, Disciple of Gix"])

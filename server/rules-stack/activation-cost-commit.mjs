@@ -1,5 +1,5 @@
 import { cardHasRule, getMillReplacementBonus } from '../card-rules.mjs'
-import { recordRestrictedActivation } from '../engine/activation-restrictions.mjs'
+import { recordRestrictedActivation } from '../engine/activation-cost-helpers.mjs'
 import { payCostParts } from '../engine/costs.mjs'
 import { getLoyaltyCostDelta } from '../engine/domains/ability-grants-and-emblems.mjs'
 import { cardHasEffectiveMadness } from '../engine/domains/casting-and-spells.mjs'
@@ -10,7 +10,7 @@ import { recordExhaustActivated } from '../engine/keyword-action-costs.mjs'
 import { isFaceDownPermanent, markActivatedSource, printedManaCost } from '../engine/object-characteristics.mjs'
 import { hasLostAllAbilities } from '../rules-characteristics.mjs'
 import { spendManaPayment } from '../rules-mana.mjs'
-import { manaSpentRecord } from '../rules-mana/mana-spent.mjs'
+import { manaSpentRecord } from '../rules-mana/mana-restrictions.mjs'
 import {
   exilePermanentForRules,
   markCardDiscardedThisTurn,

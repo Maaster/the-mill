@@ -19,11 +19,11 @@ import { createTokensForRules } from '../server/rules-state/rules-tokens.mjs'
 import { costPartZoneCards } from '../src/features/spell-cast-choices.ts'
 import { countedTargetOf, withDeclaredTargetPicker } from '../src/features/ability-targets.ts'
 import { addTargetGroup } from '../src/features/target-group-prompt'
-import { authoredByNames } from './support/authored-lookup'
+import { authoredByNames } from './support/compiled'
 import { castOfferTable as b24Table } from './support/family-table'
 import { familyTable } from './support/family-table'
 import { loadCommanderCardMap } from './support/game-fixtures'
-import { chooseTargetGroup } from './support/target-group-sync'
+import { chooseTargetGroup } from './support/table-helpers'
 
 describe("sh1-damage-shields", () => {
   const family = authoredByNames(["Ethereal Haze","Chameleon Blur","Repel the Abominable","Luminesce","Hunter's Ambush","Tanglesap","Thwart the Enemy","Obscuring Haze","Eerie Interference","Chant of Vitu-Ghazi","Inkshield","Mutational Advantage","Dazzling Reflection","Boros Fury-Shield","Batwing Brume","Deflecting Palm","New Way Forward","Temper","Test of Faith","Candles' Glow","Overblaze","Sphere of Purity","Sphere of Law","Sphere of Reason","Sphere of Duty","Sphere of Grace","Sphere of Truth","Plated Pegasus","Temple Altisaur","Hyperion, Supreme Hero","Personal Sanctuary","Spirit of Resistance","Champion Lancer","Uncle Istvan","Tresserhorn Skyknight","Armored Transport","Wall of Vapor","Argothian Pixies","Mark of Asylum","Crystal Barricade","Blessed Sanctuary","Rescue Retriever","Tajic, Legion's Edge","Pack Leader","Heart of Light","Gaseous Form","Sandskin","Circle of Protection: Shadow","Angel of Suffering","The Mindskinner","Swans of Bryn Argoll","Ironscale Hydra","Stormwild Capridor","Phyrexian Hydra","Anti-Venom, Horrifying Healer","Gloom Surgeon","Phyrexian Vindicator","Purity","Vigor","Hostility","Phytohydra","Lichenthrope","Kill-Suit Cultist","Fire Servant","Gratuitous Violence","Benevolent Unicorn","Sulfuric Vapors","Torbran, Thane of Red Fell","Mechanized Warfare","Embermaw Hellion","Anthem of Rakdos","The Flame of Keld","Gisela, Blade of Goldnight","Rem Karolus, Stalwart Slayer"])

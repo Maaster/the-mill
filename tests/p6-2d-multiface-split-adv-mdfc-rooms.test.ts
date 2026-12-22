@@ -13,7 +13,7 @@ setRandomIntForTests((...args: any[]) => {
 
 import { loadCommanderCardMap } from './support/game-fixtures'
 import { twoFacedTable as rawTable } from './support/table-helpers'
-import { roomTable as rawRoomTable } from './support/tf3-table'
+import { roomTable as rawRoomTable } from './support/c3-table'
 import { applyTurn, attack as rawAttack, dealCombatDamage, finishBlocks, settleToEndOfCombat, toBlockers } from './support/combat-table'
 import { advanceCombatStep, advanceTurnWithCombat, declareBlocker } from '../server/combat-rules.mjs'
 import { activateKeywordAbility, castSpell } from '../server/rules-casting.mjs'

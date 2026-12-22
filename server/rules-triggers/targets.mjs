@@ -8,7 +8,7 @@ import { noEffectProgram, splitPerTargetInstruction, untargetedRemainder } from 
 import { noteTargetExits } from '../engine/target-groups.mjs'
 import { findBattlefieldCard } from '../rules-characteristics.mjs'
 import { applySpellOrPermanentTriggerTarget } from '../engine/modal-and-spell-targets.mjs'
-import { targetsAreCrime } from '../rules-state/random-events.mjs'
+import { targetsAreCrime } from '../rules-targeting/target-inference.mjs'
 import { getCounterAmount } from '../rules-state/rules-counters.mjs'
 import { resolveInstructionTemplate } from '../rules-stack.mjs'
 import { isDealDamageInstruction, isReturnGraveyardToHandInstruction } from '../../shared/program-inspect.ts'

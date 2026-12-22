@@ -14,7 +14,7 @@ import {
   hideFaceDownCardIdentity,
 } from './faces/face-down-identity.mjs'
 import { exilePlaySeatIds, getZoneKeywordSummary, getZoneSpellSummary } from './rules-casting/client-cast.mjs'
-import { getStaticLibraryTopView } from './rules-casting/library-top-permissions.mjs'
+import { getStaticLibraryTopView } from './rules-casting/cast-permissions.mjs'
 import { getActingSeatForSocket, getSocketOwnedSeat, isSeatControlledBySocket, isSeatUnderPlayerControl } from './table/seat-session.mjs'
 import { serializeConspiracyAgenda } from './rules-state/conspiracy-agenda.mjs'
 import { getTriggeredManaColorChoices } from './rules-mana/triggered-mana.mjs'

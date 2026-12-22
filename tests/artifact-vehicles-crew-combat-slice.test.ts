@@ -304,7 +304,7 @@ describe('Vehicles and crew: combat and attack triggers', () => {
     expect(seats[0].handCards).toHaveLength(0)
     expect(seats[0].battlefieldCards).toContain(hero)
     expect(events).toEqual(expect.arrayContaining([expect.objectContaining({
-      type: 'permanent-entered', cardId: hero.id, sourceZone: 'hand',
+      type: 'permanent-entered', cardId: hero.id, enteredFromZone: 'hand',
     })]))
   })
 

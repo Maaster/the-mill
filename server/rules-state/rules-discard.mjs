@@ -112,7 +112,7 @@ export function discardFromHandForRules(seats, turnState, stackObject, seat, car
       ...(countsAsDiscard ? [(() => {
         const evt = tagDiscardEventSourceController({ type: 'card-discarded', seatId: seat.id, cardId: discarded.id,
           cardName: discarded.name, typeLine: discarded.type_line,
-          causedByOpponent: stackObject.controllerSeatId !== seat.id }, stackObject.controllerSeatId)
+          causedByOpponent: stackObject.controllerSeatId !== seat.id }, stackObject.controllerSeatId, turnState)
         if (riders.atRandom === true) Object.defineProperty(evt, 'atRandom', { value: true, enumerable: false, configurable: true })
         return evt
       })()] : []),

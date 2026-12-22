@@ -469,14 +469,16 @@ export function delayedTriggerHolds(seats, turnState, trigger) {
 
 // Legacy rules functions procedures need (registered by the rules modules,
 // which the engine cannot import).
-const procedureHelpers = {}
-const procedureCompletionHandlers = new Map()
+var procedureHelpers
+var procedureCompletionHandlers
+procedureHelpers ??= {}
+procedureCompletionHandlers ??= new Map()
 export function registerProcedureHelpers(helpers) {
-  Object.assign(procedureHelpers, helpers)
+  Object.assign((procedureHelpers ??= {}), helpers)
 }
 
 export function registerProcedureCompletionHandler(kind, handler) {
-  if (typeof kind === 'string' && typeof handler === 'function') procedureCompletionHandlers.set(kind, handler)
+  if (typeof kind === 'string' && typeof handler === 'function') (procedureCompletionHandlers ??= new Map()).set(kind, handler)
 }
 
 export function completeProcedure(kind, seats, turnState, bindings, triggerDefinitions, events = []) {

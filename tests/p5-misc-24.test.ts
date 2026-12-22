@@ -1,7 +1,7 @@
 // Consolidated test suite (1 original files).
 import '../server/engine/index.mjs'
 import { beforeAll, describe, expect, it } from 'vitest'
-import { authoredByNames } from './support/authored-lookup'
+import { authoredByNames } from './support/compiled'
 import { familyTable } from './support/family-table'
 import { loadCommanderCardMap } from './support/game-fixtures'
 

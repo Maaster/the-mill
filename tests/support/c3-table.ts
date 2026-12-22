@@ -1,12 +1,14 @@
 // C3: a small two-seat table for the authored-card behavior tests (copied from the C2A tests).
 import '../../server/engine/index.mjs'
-import { getBattlefieldTriggeredAbilities, getCardSpellDefinition, refreshBattlefieldRuleEffects } from '../../server/card-rules.mjs'
+import { getBattlefieldTriggeredAbilities, getCardActivatedAbilityDefinition, getCardSpellDefinition, refreshBattlefieldRuleEffects } from '../../server/card-rules.mjs'
 import { castSpell } from '../../server/rules-casting.mjs'
 import { deriveCardCharacteristics } from '../../server/rules-characteristics.mjs'
-import { activateLandAbility, createRulesRuntimeState, queueTriggeredAbilities, resolvePendingKeywordChoice }
+import { activateLandAbility, castSpell as castEngineSpell, createRulesRuntimeState, queueTriggeredAbilities, resolvePendingKeywordChoice }
   from '../../server/rules-engine.mjs'
 import { resolveTopOfStack } from '../../server/rules-resolution.mjs'
+import { performStateBasedActions } from '../../server/rules-state.mjs'
 import { expect } from 'vitest'
+import { drainStack as drain } from './table-helpers'
 
 export function table(cards: Map<string, any>) {
   const copy = (name: string, id: string, ownerSeatId = 1) => ({ ...structuredClone(cards.get(name)), id, ownerSeatId,
@@ -53,4 +55,51 @@ export function table(cards: Map<string, any>) {
   const ids = (zone: any[]) => zone.map((card: any) => card.id)
   const onBattlefield = (seatId: number, id: string) => seats[seatId - 1].battlefieldCards.find((card: any) => card.id === id)
   return { seats, state, put, cast, activate, resolve, view, ids, onBattlefield, trigger, answer }
+}
+
+// TF3 (round 29): two-seat test tables for authored Rooms (709.5) and Sieges.
+export function roomTable(cards: Map<string, any>) {
+  const game: any = table(cards)
+  game.drain = (answers: string[] = []) => drain(game, answers)
+  game.ok = (result: any) => { expect(result.ok, result.error).toBe(true); return result }
+  game.castDoor = (seatId: number, name: string, id: string, door: number, targets: any = {}) => {
+    const card = game.put(seatId, name, id, 'handCards')
+    game.state.prioritySeatId = seatId
+    return castEngineSpell(game.seats, game.state, seatId, card.id, getCardSpellDefinition(card, door), targets, getBattlefieldTriggeredAbilities,
+      { sourceZone: 'hand', roomDoorIndex: door }) as any
+  }
+  game.putRoom = (seatId: number, name: string, id: string, unlocked: number[]) => {
+    const card = game.put(seatId, name, id)
+    if (unlocked.length) card.unlockedRoomDoors = unlocked
+    return card
+  }
+  game.unlockDoor = (id: string, door: number) => {
+    const card = game.onBattlefield(1, id)
+    const abilities = getCardActivatedAbilityDefinition(card)?.activatedAbilities ?? []
+    const index = abilities.findIndex((ability: any) => (ability.instructions ?? []).some((instruction: any) =>
+      (instruction.program ?? []).some((step: any) => step.op === 'unlockDoor' && step.door === door)))
+    expect(index, `no unlock ability for door ${door}`).toBeGreaterThanOrEqual(0)
+    return game.activate(id, { index })
+  }
+  return game
+}
+
+export function siegeTable(cards: Map<string, any>) {
+  const game: any = roomTable(cards)
+  game.castSiege = (name: string, id: string, answers: string[] = []) => {
+    game.ok(game.cast(1, name, id))
+    game.drain(answers)
+    return game.onBattlefield(1, id)
+  }
+  game.defeat = (id: string) => {
+    game.onBattlefield(1, id).defenseCounters = 0
+    const result: any = performStateBasedActions(game.seats, game.state)
+    game.trigger(result.events ?? [])
+  }
+  game.castOffered = (id: string, targets: any = {}) => {
+    const card = game.seats[0].exileCards.find((item: any) => item.id === id)
+    expect(card, 'the defeated Siege is in exile').toBeTruthy()
+    return castEngineSpell(game.seats, game.state, 1, id, getCardSpellDefinition(card), targets, getBattlefieldTriggeredAbilities, { sourceZone: 'effect' }) as any
+  }
+  return game
 }

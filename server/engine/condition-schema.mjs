@@ -23,8 +23,7 @@ export function registerConditionQuantitySchema(schema) {
 
 const COMPARISON_OPERATOR = literal('eq', 'gte', 'lte', 'gt', 'lt')
 
-export const CONDITION = lazy(() => CONDITION_SHAPE)
-export const CONDITION_SHAPE = union(
+export const CONDITION_SHAPE = lazy(() => union(
   object({ compare: lazy(() => quantitySchemaRef), is: COMPARISON_OPERATOR, to: lazy(() => quantitySchemaRef) }),
   object({ exists: OBJECT_FILTER }),
   object({ sourceFlag: string({ maxLength: 64 }) }),
@@ -157,4 +156,5 @@ export const CONDITION_SHAPE = union(
   object({ not: CONDITION }),
   object({ all: arrayOf(CONDITION, { min: 1, max: 8 }) }),
   object({ any: arrayOf(CONDITION, { min: 1, max: 8 }) }),
-)
+))
+export const CONDITION = CONDITION_SHAPE

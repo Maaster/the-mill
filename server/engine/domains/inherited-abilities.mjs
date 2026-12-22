@@ -162,7 +162,7 @@ function collectWhileYouControlGrants(card, seats, entries, { attachGrantorId = 
   return out
 }
 
-function findAllExiledWithSource(seats, sourceCard) {
+export function findAllExiledWithSource(seats, sourceCard) {
   if (!sourceCard || typeof sourceCard.id !== 'string') return []
   const exits = sourceCard.battlefieldExits ?? 0
   const matches = []

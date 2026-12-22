@@ -2,7 +2,7 @@ import { isPermanentActiveFaceUp, storedSurfaces } from '../card-rules/surfaces.
 import { hasLostAllAbilities } from '../rules-characteristics.mjs'
 import { cardTypesIn } from './filters.mjs'
 import { manaValueOf, spellFaceKind } from '../faces/spell-faces.mjs'
-import { isModalPermanentBack } from '../faces/modal-faces.mjs'
+import { isModalPermanentBack } from '../faces/transform.mjs'
 import { getCardSpellDefinition } from '../card-rules.mjs'
 // The unified card definition (docs/effect-engine-design.md, "Later: a unified
 // definition schema"): what `generated/data/` stores for a card.

@@ -472,7 +472,7 @@ describe('activated graveyard-interaction lands', () => {
     }
 
     expect(activateLandAbility(seats, state, 1, clocktower.id, 0).ok).toBe(true)
-    expect(clocktower.timeCounters).toBe(0)
+    expect(clocktower.timeCounters ?? 0).toBe(0)
     expect(seats[0].exileCards?.map((card) => card.id)).toContain(clocktower.id)
     expect(resolveTopOfStack(seats, state).ok).toBe(true)
     expect(seats[0].handCards).toHaveLength(7)

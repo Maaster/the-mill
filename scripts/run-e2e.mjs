@@ -1,17 +1,17 @@
 import { spawnSync } from 'node:child_process'
-import { fileURLToPath } from 'node:url'
 import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 
-const rootDir = resolve(dirname(fileURLToPath(import.meta.url)), '..')
-const skipBuild = process.env.SKIP_BUILD === '1' || process.env.SKIP_BUILD === 'true'
-const tscBin = resolve(rootDir, 'node_modules', 'typescript', 'bin', 'tsc')
-const viteBin = resolve(rootDir, 'node_modules', 'vite', 'bin', 'vite.js')
-const playwrightBin = resolve(rootDir, 'node_modules', '@playwright', 'test', 'cli.js')
+export const ROOT_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+export const TSC_BIN = resolve(ROOT_DIR, 'node_modules', 'typescript', 'bin', 'tsc')
+export const VITE_BIN = resolve(ROOT_DIR, 'node_modules', 'vite', 'bin', 'vite.js')
+export const PLAYWRIGHT_BIN = resolve(ROOT_DIR, 'node_modules', '@playwright', 'test', 'cli.js')
 
-function runNodeBin(binPath, args) {
-  const result = spawnSync(process.execPath, [binPath, ...args], {
-    cwd: rootDir,
+export function runNodeBin(binPath, args, env = process.env, execPath = process.execPath) {
+  const result = spawnSync(execPath, [binPath, ...args], {
+    cwd: ROOT_DIR,
     stdio: 'inherit',
+    env,
   })
   if (result.error) {
     throw result.error
@@ -19,15 +19,24 @@ function runNodeBin(binPath, args) {
   return result.status ?? 1
 }
 
-if (!skipBuild) {
-  const tscStatus = runNodeBin(tscBin, [])
-  if (tscStatus !== 0) {
-    process.exit(tscStatus)
-  }
-  const viteStatus = runNodeBin(viteBin, ['build'])
-  if (viteStatus !== 0) {
-    process.exit(viteStatus)
-  }
+export function ensureFrontendBuilt({ skipBuild = false, logMessage = null, execPath = process.execPath } = {}) {
+  if (skipBuild) return 0
+  if (logMessage) console.log(logMessage)
+  const tscStatus = runNodeBin(TSC_BIN, [], process.env, execPath)
+  if (tscStatus !== 0) return tscStatus
+  return runNodeBin(VITE_BIN, ['build'], process.env, execPath)
 }
 
-process.exit(runNodeBin(playwrightBin, ['test', ...process.argv.slice(2)]))
+export function runPlaywrightTests(playwrightArgs = [], env = process.env, execPath = process.execPath) {
+  return runNodeBin(PLAYWRIGHT_BIN, ['test', ...playwrightArgs], env, execPath)
+}
+
+const isMainModule = process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)
+if (isMainModule) {
+  const skipBuild = process.env.SKIP_BUILD === '1' || process.env.SKIP_BUILD === 'true'
+  const buildStatus = ensureFrontendBuilt({ skipBuild })
+  if (buildStatus !== 0) {
+    process.exit(buildStatus)
+  }
+  process.exit(runPlaywrightTests(process.argv.slice(2)))
+}

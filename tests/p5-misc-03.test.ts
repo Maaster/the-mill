@@ -12,7 +12,7 @@ import { familyTable } from './support/family-table'
 import { activateKeywordAbility } from '../server/rules-engine.mjs'
 import { block, finishBlocks } from './support/combat-table'
 import { isProtectedFromCard } from '../server/rules-characteristics.mjs'
-import { authoredByName, authoredByNames } from './support/authored-lookup'
+import { authoredByName, authoredByNames } from './support/compiled'
 const family = authoredByNames(["Red Guardian, Super-Soldier","Morlun, Devourer of Spiders","Zoanthrope","Hold for Questioning","Spider-Woman, Secret Agent","Enchanted River's Grasp","Tamiyo's Compleation","Dragon Turtle","Merfolk Trickster","Jadelight Spelunker","Progenitor Exarch"])
 const __imp_family_3 = authoredByNames(["Dream Eater","Primal Witchstalker","Guardian of Faith","Tower Winder","Delivery Moogle","Ghalta, Stampede Tyrant","Necron Deathmark","Bind the Monster"])
 const __imp_family_4 = authoredByNames(["Echo Storm","Fury Storm","Jirina Kudro","Lizard, Connors's Curse","Kraul Harpooner","Wormfang Drake","Firbolg Flutist","Cragganwick Cremator","Bortuk Bonerattle","Vendilion Clique","Bygone Marvels"])

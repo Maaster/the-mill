@@ -14,7 +14,7 @@ import { spendsManaOfAnyType } from '../engine/mana-and-layer-rules.mjs'
 import { spellSpendKinds } from '../engine/mana-ability-helpers.mjs'
 import { spellAsCast } from '../engine/spell-cast-helpers.mjs'
 import { anyOfRestrictionParts, parseChosenTypeManaRestriction, typeLineHasSubtype } from '../rules-mana/mana-restrictions.mjs'
-import { modalBackView } from '../faces/modal-faces.mjs'
+import { modalBackView } from '../faces/transform.mjs'
 import {
   deriveCardCharacteristics,
   findBattlefieldCard,

@@ -11,7 +11,7 @@ import { activateKeywordAbility, castSpell as __imp_castSpell_3, activateLandAbi
 import { tapBasicLandForMana } from '../server/rules-mana.mjs'
 import { withTriggeredManaChoice } from '../server/rules-mana/triggered-mana.mjs'
 import { table as __imp_table_15 } from './support/c3-table'
-import { authoredByName, authoredByNames } from './support/authored-lookup'
+import { authoredByName, authoredByNames } from './support/compiled'
 const copies = authoredByNames(["Cockatrice","Thicket Basilisk","Truce","Ajani's Pridemate","Lapse of Certainty","Devil's Play","Hellfire Mongrel","Lavaborn Muse","Lifecraft Cavalry","Hokori, Dust Drinker"])
 const family = authoredByNames(["Silhana Starfletcher","Quirion Elves","Quirion Explorer","Sylvok Explorer","Annex","Take Possession","Planar Disruption","Veteran Adventurer","Whispering Madness","Aleatory"])
 const __imp_family_1 = authoredByNames(["Zulaport Enforcer","Coralhelm Commander","Amphibian Downpour","Azorius Herald","Portal Mage","Dueling Coach","Jace's Archivist","Fact or Fiction"])

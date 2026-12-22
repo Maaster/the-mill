@@ -10,9 +10,8 @@ import {
   targetsTotalManaValue,
 } from '../rules-stack/declared-targets.mjs'
 import { bestowedSpellCard } from '../engine/spell-cast-helpers.mjs'
-import { namesNoTarget, nextSpellTargetGroup, offerDeclaredTargets, offersSpellOrPermanent, singleTargetGroup } from '../engine/target-group-choice.mjs'
 import { countedTargetLimit, resolveDivideAmount } from '../engine/quantities.mjs'
-import { chooseTargetGroups, targetGroupDeclarations, targetsHaveDifferentManaValues, targetsHaveDifferentNames } from '../engine/target-groups.mjs'
+import { chooseTargetGroups, namesNoTarget, nextSpellTargetGroup, offerDeclaredTargets, offersSpellOrPermanent, singleTargetGroup, targetGroupDeclarations, targetsHaveDifferentManaValues, targetsHaveDifferentNames } from '../engine/target-groups.mjs'
 import { hasSplitSecondOnStack } from '../engine/domains/casting-and-spells.mjs'
 import { flagbearerTargetingError } from '../engine/domains/combat-runtime.mjs'
 import { hasNowhereToRunEffect, hasPerSeatShroudBypass } from '../engine/domains/combat-statics.mjs'

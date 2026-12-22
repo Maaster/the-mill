@@ -10,7 +10,7 @@ import { table as makeTable } from './support/c3-table'
 import { targetCardIds } from './support/trigger-targets'
 import { performStateBasedActions } from '../server/rules-state.mjs'
 import { advanceTurnWithCombat } from '../server/combat-rules.mjs'
-import { authoredByNames } from './support/authored-lookup'
+import { authoredByNames } from './support/compiled'
 const family = authoredByNames(["Nature's Rhythm","Tower Above","Signature Slam","Choice of Damnations","By Invitation Only"])
 const __imp_family_1 = authoredByNames(["Dragon's Approach","Sphinx's Approach","Uncage the Menagerie","Not Dead After All"])
 

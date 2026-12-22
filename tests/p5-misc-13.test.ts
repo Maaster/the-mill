@@ -13,7 +13,7 @@ import { queueTriggeredAbilities as __imp_0_queueTriggeredAbilities } from '../s
 import { expireEndOfTurnEffects, performStateBasedActions } from '../server/rules-state.mjs'
 import { moveCardToHand } from '../server/table/card-movement.mjs'
 import { resolveInspection } from '../server/table/library-actions.mjs'
-import { authoredByNames } from './support/authored-lookup'
+import { authoredByNames } from './support/compiled'
 import { table as baseTable } from './support/c3-table'
 import { familyTable } from './support/family-table'
 import { loadCommanderCardMap } from './support/game-fixtures'

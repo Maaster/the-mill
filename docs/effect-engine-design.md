@@ -10,9 +10,10 @@
   [`card-rules-development-direction.md`](card-rules-development-direction.md)
   and [`card-coverage-goal.md`](card-coverage-goal.md). Test layering remains in
   [`testing-strategy.md`](testing-strategy.md).
-- Work happens on `engine/effect-language`, branched from `feature/card-rules`
-  after the refactor branch was fast-forwarded into it. See
-  [`AGENTS.md`](../AGENTS.md) for branch rules.
+- Phases 0–6 are complete and merged into `main`, and the historical
+  `engine/effect-language` and `feature/card-rules` branches are retired. Ongoing
+  card-expansion and rules batches use `engine/card-expansion` or a dedicated
+  topic branch off `main`; see [`AGENTS.md`](../AGENTS.md) for branch rules.
 - Progress is recorded in the [progress log](#progress-log) at the end of this
   document, once per batch, not once per card or commit.
 

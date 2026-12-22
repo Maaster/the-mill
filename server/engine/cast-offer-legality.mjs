@@ -36,8 +36,7 @@ import {
 import { hasCantPlayLandsOrCastFromHand, isAbeyanceLocked } from './domains/zone-statics-and-locks.mjs'
 import { cardTypesIn, matchesObject } from './filters.mjs'
 import { getSeatSideboardCards } from './sideboard.mjs'
-import { transformedFaceSpell } from '../faces/face-transitions.mjs'
-import { isModalPermanentBack, modalBackView } from '../faces/modal-faces.mjs'
+import { isModalPermanentBack, modalBackView, transformedFaceSpell } from '../faces/transform.mjs'
 import { manaValueOf } from '../faces/spell-faces.mjs'
 import {
   deriveCardCharacteristics,

@@ -1,6 +1,7 @@
 import { withChosenControllers } from '../rules-stack/declared-targets.mjs'
 import { deriveCardCharacteristics, findBattlefieldCard } from '../rules-characteristics.mjs'
 import { publicCardName, publicStackObjectName } from './filters.mjs'
+import { spellOrPermanentTarget } from './modal-and-spell-targets.mjs'
 import { UNFILLED_PLACEHOLDERS } from './schema.mjs'
 // B5: target groups (601.2c, 115.3, 608.2b). A spell whose effect programs
 // declare two to four target words, at least one of them counted ("up to two
@@ -555,4 +556,94 @@ export function clearIllegalTargetSlots(instruction, chosenIdentities, legalIden
   for (const [field, identity] of slots) {
     if (!legalIdentities.has(identity)) instruction[field] = SEAT_SLOTS.includes(field) ? -1 : 'illegal-target'
   }
+}
+
+// --- Client-offered target groups & declared targets (601.2c, 602.2b) ---
+const TARGET_FIELDS = { targetCard: 'targetCardId', targetSeat: 'targetSeatId', secondTargetCard: 'secondTargetCardId', secondTargetSeat: 'secondTargetSeatId',
+  thirdTargetCard: 'thirdTargetCardId', thirdTargetSeat: 'thirdTargetSeatId', targetStackObjectId: 'stackObjectId' }
+const COUNT_KEYS = ['minTargets', 'maxTargets', 'kickedTargets', 'kickedMinTargets', 'divideAmount', 'divideAmongUpTo', 'xTargets', 'maxTargetsCount', 'exactTargetsCount',
+  'onePerController', 'differentControllers', 'sameController', 'maxTotalManaValue', 'maxTotalPower', 'differentNames', 'differentManaValues']
+const withoutCount = (declaration) => Object.fromEntries(Object.entries(declaration).filter(([key]) => !COUNT_KEYS.includes(key)))
+const listKey = (declaration) => declaration.stackObjectId !== undefined ? 'stackObjectIds' : declaration.seatId !== undefined ? 'seatIds' : 'cardIds'
+
+export const namesNoTarget = (targets) => ['stackObjectId', ...Object.values(TARGET_FIELDS), 'targetCardIds', 'targetSeatIds']
+  .every((field) => targets?.[field] === undefined)
+
+export function singleTargetGroup(seats, turnState, declaration, chosen, isLegal, { object = 'spell' } = {}) {
+  if (!Array.isArray(chosen) || chosen.length > 1) return { error: `Choose one target of the kind this ${object} requires.` }
+  if (chosen.length === 1) {
+    const given = chosen[0]
+    const keys = given && typeof given === 'object' ? Object.keys(given) : []
+    return keys.length === 1 && ['cardId', 'stackObjectId', 'seatId'].includes(keys[0]) && declaration[keys[0]] !== undefined
+      ? { target: given } : { error: `Choose one target of the kind this ${object} requires.` }
+  }
+  const { cardId: _card, seatId: _seat, stackObjectId, ...requirements } = declaration
+  const cards = { ...declaration, stackObjectId: undefined }
+  const candidates = [...candidateIds(seats, turnState, { id: null }, cards),
+    ...(stackObjectId === undefined ? [] : candidateIds(seats, turnState, { id: null }, { stackObjectId }))]
+    .filter(({ value }) => isLegal({ ...requirements, ...value })).map(({ value, name, seatId }) => ({ value, name, seatId }))
+  return candidates.length === 0 ? { error: `There are not enough legal targets for this ${object}.` }
+    : { choice: { index: 0, total: 1, min: 1, max: 1, candidates } }
+}
+
+export const offersSpellOrPermanent = (targetLists) => targetLists.some((targets) => targets.length === 1 && spellOrPermanentTarget(targets[0]))
+
+export function nextSpellTargetGroup(seats, turnState, declarations, chosen, isLegal, { xValue = 0, object = 'spell' } = {}) {
+  if (!Array.isArray(chosen)) return { error: 'Choose the targets of each target group in order.' }
+  const index = chosen.length
+  if (index >= declarations.length) return null
+  const earlier = chooseTargetGroups(seats, declarations.slice(0, index), chosen, isLegal, { xValue })
+  if (earlier.error) return earlier
+  const declaration = declarations[index]
+  const isCounted = counted(declaration)
+  const x = Number.isSafeInteger(xValue) && xValue >= 0 ? xValue : 0
+  const probe = isCounted ? { ...declaration, minTargets: 0, xTargets: undefined } : declaration
+  const candidates = candidateIds(seats, turnState, { id: null }, declaration).filter(({ value }) => {
+    const given = isCounted ? { [listKey(declaration)]: Object.values(value) } : value
+    return !chooseTargetGroups(seats, [...declarations.slice(0, index), probe], [...chosen, given], isLegal, { xValue }).error
+  }).map(({ value, name, seatId }) => ({ value, name, seatId }))
+  const min = !isCounted ? declaration.minTargets ?? 1 : declaration.xTargets === 'exactly' ? x : declaration.minTargets ?? 0
+  const limit = !isCounted ? 1 : declaration.xTargets ? Math.min(declaration.maxTargets, x) : declaration.maxTargets
+  if (candidates.length < min || limit < min) return { error: `There are not enough legal targets for this ${object}.` }
+  return { choice: { index, total: declarations.length, ...(isCounted ? { listKey: listKey(declaration) } : {}),
+    min, max: Math.min(limit, candidates.length), candidates } }
+}
+
+export function offerDeclaredTargets(seats, turnState, declared, chosen, isLegal,
+  { xValue = 0, costPaid = false, countLimit = () => Number.POSITIVE_INFINITY, divideAmount, object = 'spell' } = {}) {
+  if (!Array.isArray(chosen) || chosen.length > declared.length) return { error: 'Choose the targets in order.' }
+  const isList = declared.length === 1 && Number.isSafeInteger(declared[0].maxTargets)
+  const singles = declared.map((declaration) => ({ ...withoutCount(declaration), minTargets: 0 }))
+  if (chosen.length < declared.length) {
+    const index = chosen.length
+    const declaration = declared[index]
+    const x = Number.isSafeInteger(xValue) && xValue >= 0 ? xValue : 0
+    const paid = costPaid && Number.isSafeInteger(declaration.kickedTargets)
+    const min = paid ? declaration.kickedMinTargets ?? declaration.kickedTargets
+      : declaration.xTargets === 'exactly' ? x
+        : declaration.xTargets === 'upTo' ? declaration.minTargets ?? 0
+          : declaration.minTargets ?? 1
+    const limit = Math.min(paid ? declaration.kickedTargets : declaration.xTargets ? Math.min(declaration.maxTargets, x) : declaration.maxTargets ?? 1,
+      declaration.maxTargetsCount === undefined ? Number.POSITIVE_INFINITY : countLimit(declaration), divideAmount ?? Number.POSITIVE_INFINITY)
+    const candidates = limit < 1 ? [] : candidateIds(seats, turnState, { id: null }, declaration)
+      .filter(({ value }) => !chooseTargetGroups(seats, singles.slice(0, index + 1), [...chosen, value], isLegal, { xValue: x }).error)
+      .map(({ value, name, seatId }) => ({ value, name, seatId }))
+    if (candidates.length < min || limit < min) return { error: `There are not enough legal targets for this ${object}.` }
+    return { choice: { index, total: declared.length, ...(isList ? { listKey: declaration.cardId === undefined ? listKey(declaration) : 'cardIds' } : {}),
+      min, max: Math.min(limit, candidates.length), ...(divideAmount === undefined ? {} : { divideAmount }), candidates } }
+  }
+  if (isList) {
+    const given = chosen[0] ?? {}
+    if (typeof given !== 'object') return { error: 'Choose the targets in order.' }
+    return { targets: { targetCardIds: given.cardIds ?? [], ...(given.seatIds === undefined ? {} : { targetSeatIds: given.seatIds }),
+      ...(given.divisions === undefined ? {} : { divisions: given.divisions }) } }
+  }
+  const checked = chooseTargetGroups(seats, singles, chosen, isLegal)
+  if (checked.error) return checked
+  return { targets: Object.fromEntries(declared.flatMap((declaration, index) => {
+    const value = chosen[index]
+    if (!value) return []
+    const slot = value.cardId !== undefined ? declaration.cardId : value.seatId !== undefined ? declaration.seatId : declaration.stackObjectId
+    return [[TARGET_FIELDS[slot], value.cardId ?? value.seatId ?? value.stackObjectId]]
+  })) }
 }

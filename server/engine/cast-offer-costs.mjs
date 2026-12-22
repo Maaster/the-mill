@@ -18,7 +18,7 @@ import { matchesObject } from './filters.mjs'
 import { paidCardTypes } from './object-characteristics.mjs'
 import { evaluateCondition } from './quantities.mjs'
 import { payableLife } from './spell-cast-helpers.mjs'
-import { modalBackCost } from '../faces/modal-faces.mjs'
+import { modalBackCost } from '../faces/transform.mjs'
 import { manaValueOf } from '../faces/spell-faces.mjs'
 import {
   deriveCardCharacteristics,

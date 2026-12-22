@@ -9,7 +9,7 @@ import { deriveCardCharacteristics } from '../server/rules-characteristics.mjs'
 import { attack, drain, toBlockers, offered, dealCombatDamage, settleToEndOfCombat } from './support/combat-table'
 import { table as makeTable } from './support/c3-table'
 import { getCounterAmount } from '../server/rules-state/rules-counters.mjs'
-import { authoredByName, authoredByNames } from './support/authored-lookup'
+import { authoredByName, authoredByNames } from './support/compiled'
 const family = authoredByNames(["Dinosaurs on a Spaceship","Riftmarked Knight","Deep-Sea Kraken","Pardic Dragon","Nihilith"])
 const __imp_family_1 = authoredByNames(["Suspend","Delay","Kang Prime","The Tenth Doctor","Wibbly-wobbly, Timey-wimey","All of History, All at Once","Time Beetle","The Eleventh Doctor","Sibylline Soothsayer","Wilfred Mott","Rose Tyler"])
 const dust = authoredByName("Dust of Moments")
