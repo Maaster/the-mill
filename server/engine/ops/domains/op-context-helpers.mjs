@@ -126,12 +126,21 @@ export function adaptP64fDecision(ctx, raw) {
   return raw
 }
 
+function orderSeatsFromStart(seats, startSeatId, reversed = false) {
+  const ordered = [...seats].sort((a, b) => a.id - b.id)
+  if (ordered.length <= 1) return ordered
+  const dir = reversed ? -1 : 1
+  const startIdx = ordered.findIndex((s) => s.id === startSeatId)
+  const idx0 = startIdx >= 0 ? startIdx : 0
+  const out = []
+  for (let i = 0; i < ordered.length; i += 1) {
+    out.push(ordered[(idx0 + i * dir + ordered.length * 10) % ordered.length])
+  }
+  return out
+}
+
 export function apnapSeats(ctx, startSeatId = ctx.turnState?.activeSeatId) {
-  const active = seatedLiveSeats(ctx)
-  if (active.length === 0) return []
-  const startIdx = active.findIndex((s) => s.id === startSeatId)
-  if (startIdx <= 0) return active
-  return [...active.slice(startIdx), ...active.slice(0, startIdx)]
+  return orderSeatsFromStart(seatedLiveSeats(ctx), startSeatId, ctx.turnState?.turnOrderReversed === true)
 }
 
 export function canPermanentBeSacrificed(card, seats, turnState) {
@@ -280,8 +289,7 @@ export function getTempStash(turnState) {
 }
 
 export function isCreatureCard(card) {
-  const front = String(card?.card_faces?.[0]?.type_line ?? card?.type_line ?? '').split('//', 1)[0]
-  return /\bCreature\b/i.test(front)
+  return isCreatureTypeLine(card?.card_faces?.[0]?.type_line ?? card?.type_line)
 }
 
 export function isCreatureTypeLine(typeLine) {
@@ -290,8 +298,7 @@ export function isCreatureTypeLine(typeLine) {
 }
 
 export function isLandCard(card) {
-  const front = String(card?.card_faces?.[0]?.type_line ?? card?.type_line ?? '').split('//', 1)[0]
-  return /\bLand\b/i.test(front)
+  return isLandTypeLine(card?.card_faces?.[0]?.type_line ?? card?.type_line)
 }
 
 export function isLandTypeLine(typeLine) {
@@ -304,8 +311,7 @@ export function isLostCheck(card, seats, turnState) {
 }
 
 export function isPermanentCard(card) {
-  const front = String(card?.card_faces?.[0]?.type_line ?? card?.type_line ?? '').split('//', 1)[0]
-  return /\b(Artifact|Battle|Creature|Enchantment|Land|Planeswalker)\b/i.test(front)
+  return isPermanentTypeLine(card?.card_faces?.[0]?.type_line ?? card?.type_line)
 }
 
 export function isPermanentTypeLine(typeLine) {
@@ -314,16 +320,10 @@ export function isPermanentTypeLine(typeLine) {
 }
 
 export function liveSeatsInTurnOrder(seats, turnState, startSeatId) {
-  const ordered = (seats ?? []).filter((s) => s && !s.isEliminated && s.resumeToken)
-  if (ordered.length <= 1) return ordered
-  const dir = turnState?.turnOrderReversed === true ? -1 : 1
-  const startIdx = ordered.findIndex((s) => s.id === startSeatId)
-  const idx0 = startIdx >= 0 ? startIdx : 0
-  const out = []
-  for (let i = 0; i < ordered.length; i += 1) {
-    out.push(ordered[(idx0 + i * dir + ordered.length * 10) % ordered.length])
-  }
-  return out
+  const list = seats ?? []
+  const anyClaimed = list.some((s) => Boolean(s?.resumeToken))
+  const live = list.filter((s) => s && !s.isEliminated && (!anyClaimed || Boolean(s.resumeToken)))
+  return orderSeatsFromStart(live, startSeatId, turnState?.turnOrderReversed === true)
 }
 
 export function normalizeP64fAnswer(rawAnswer) {
@@ -419,9 +419,7 @@ export function seatCanSearch(ctx, seatId) {
 }
 
 export function seatsInTurnOrder(ctx, startSeatId = ctx.stackObject?.controllerSeatId ?? ctx.turnState?.activeSeatId) {
-  const live = seatedLiveSeats(ctx).sort((a, b) => a.id - b.id)
-  const idx = live.findIndex((s) => s.id === startSeatId)
-  return idx > 0 ? [...live.slice(idx), ...live.slice(0, idx)] : live
+  return orderSeatsFromStart(seatedLiveSeats(ctx), startSeatId, ctx.turnState?.turnOrderReversed === true)
 }
 
 export function seatTotalMana(seat) {
@@ -484,7 +482,7 @@ export function slotVal(ctx, key) {
 }
 
 export function targetCardIdsOf(ctx) {
-  if (Array.isArray(ctx.instruction?.targetCardIds)) return ctx.instruction.targetCardIds
+  if (Array.isArray(ctx.legacyInstruction?.targetCardIds)) return ctx.legacyInstruction.targetCardIds
   if (Array.isArray(ctx.stackObject?.targetCardIds)) return ctx.stackObject.targetCardIds
   return (ctx.stackObject?.targets ?? []).map((t) => t?.cardId).filter(Boolean)
 }

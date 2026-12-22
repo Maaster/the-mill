@@ -2,7 +2,7 @@
 // Re-exported from ./filters.mjs so existing importers continue to work unchanged.
 
 import { deriveCardCharacteristics, findBattlefieldCard, isCreature } from '../rules-characteristics.mjs'
-import { getPlayerCounterTypes } from '../rules-state/rules-counters.mjs'
+import { getCounterAmount, getPlayerCounterTypes } from '../rules-state/rules-counters.mjs'
 import { isLegalTarget } from '../rules-targeting.mjs'
 import { getPlayerStatics } from '../card-rules.mjs'
 import { combatDamageDealtToSeatThisTurn } from './domains/multiface-and-rooms.mjs'
@@ -211,6 +211,13 @@ export function matchesPlayer(ctx, seat, filter) {
     if (![bound].flat().some((entry) => entry?.seatId === seat.id)) return false
   }
   if (filter.hasCounters !== undefined && (getPlayerCounterTypes(seat).length > 0) !== filter.hasCounters) return false
+  if (typeof filter.withCounter === 'string') {
+    const counter = filter.withCounter.trim()
+    const amount = getCounterAmount(seat, counter)
+    const named = Number(seat?.namedCounters?.[counter] ?? seat?.namedCounters?.[counter.toLocaleLowerCase('en')] ?? 0)
+    const tickets = counter.toLocaleLowerCase('en') === 'ticket' && Number.isSafeInteger(seat?.tickets) ? seat.tickets : 0
+    if (!(amount > 0 || named > 0 || tickets > 0)) return false
+  }
   if (filter.morePermanentsThanEachOpponent === true) {
     const others = ctx.seats.filter((entry) => entry.id !== seat.id && entry.resumeToken && !entry.isEliminated)
     const count = (seat.battlefieldCards ?? []).length

@@ -385,12 +385,22 @@ export function spendManaPayment(seat, payment) {
     const restrictedUsed = Object.values(restrictedKinds)
       .reduce((total, kindPayment) => total + (kindPayment?.[color] ?? 0), 0)
     const normalUsed = amount - restrictedUsed
+    const eotBefore = seat.endOfTurnManaCounters && Number.isSafeInteger(seat.endOfTurnManaCounters[color])
+      ? Math.max(0, seat.endOfTurnManaCounters[color])
+      : 0
+    const fbBefore = color === 'red' && seat.firebendingManaCounters && Number.isSafeInteger(seat.firebendingManaCounters.red)
+      ? Math.max(0, seat.firebendingManaCounters.red)
+      : 0
+    const ordinaryBefore = Math.max(0, currentMana - eotBefore - fbBefore)
+    const fromOrdinary = Math.min(normalUsed, ordinaryBefore)
+    const fromFirebending = Math.min(normalUsed - fromOrdinary, fbBefore)
+    const fromEndOfTurn = Math.min(normalUsed - fromOrdinary - fromFirebending, eotBefore)
     seat.manaCounters[color] -= normalUsed
     if (seat.endOfTurnManaCounters
       && Number.isSafeInteger(seat.endOfTurnManaCounters[color])) {
       seat.endOfTurnManaCounters[color] = Math.max(
         0,
-        seat.endOfTurnManaCounters[color] - normalUsed,
+        eotBefore - fromEndOfTurn,
       )
     }
     for (const [restriction, kindPayment] of Object.entries(restrictedKinds)) {
@@ -408,8 +418,8 @@ export function spendManaPayment(seat, payment) {
         seat.snowManaCounters[color] - (Number.isSafeInteger(snowUsed) ? snowUsed : fallbackSnowUsed),
       )
     }
-    if (seat.firebendingManaCounters && Number.isSafeInteger(seat.firebendingManaCounters[color])) {
-      seat.firebendingManaCounters[color] = Math.max(0, seat.firebendingManaCounters[color] - normalUsed)
+    if (color === 'red' && seat.firebendingManaCounters && Number.isSafeInteger(seat.firebendingManaCounters.red)) {
+      seat.firebendingManaCounters.red = Math.max(0, fbBefore - fromFirebending)
     }
     const provenance = seat.landManaProvenance ?? []
     const consumeProvenance = (amountToConsume, restriction) => {

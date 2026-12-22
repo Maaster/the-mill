@@ -85,7 +85,7 @@ function startEntryCopyChoices(seats, turnState, events, entered) {
 // are asked immediately when each permanent enters rather than deferred until after the whole loop.
 let inlineEntrySeq = 0
 
-export function resetInlineEntrySeqForTests() {
+function resetInlineEntrySeqForTests() {
   inlineEntrySeq = 0
 }
 

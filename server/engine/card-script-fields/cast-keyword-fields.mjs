@@ -57,7 +57,7 @@ export default {
     escapeCost: plainManaCost,
     escapeExileCount: exileCount,
     awakenCost: plainManaCost,
-    awakenAmount: (amount, spell) => (Number.isSafeInteger(amount) && amount >= 1 && amount <= 10 && spell.awakenCost
+    awakenAmount: (amount, _path, spell) => (Number.isSafeInteger(amount) && amount >= 1 && amount <= 10 && spell.awakenCost
       ? null : 'expected 1-10, with an awaken cost'),
     recoverCost: plainManaCost,
     plotCost: plainManaCost,
@@ -85,7 +85,7 @@ export default {
     asCastMountCheck: boolTrue,
   },
   permanentSpell: {
-    prototype: (prototype, spell) => (spell.permanentType === 'creature' && prototype && typeof prototype === 'object'
+    prototype: (prototype, _path, spell) => (spell.permanentType === 'creature' && prototype && typeof prototype === 'object'
       && Object.keys(prototype).every((key) => ['cost', 'power', 'toughness', 'colors'].includes(key))
       && prototype.cost && typeof prototype.cost === 'object'
       && Object.entries(prototype.cost).every(([key, value]) => MANA_KEYS.includes(key) && Number.isSafeInteger(value) && value >= 0 && value <= 99)

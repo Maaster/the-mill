@@ -11,14 +11,24 @@ import { PERMANENT_MARKS } from './marks/permanent-marks.mjs'
 import { PLAYER_MARKS } from './marks/player-marks.mjs'
 import { CONTROLLER_GRANTS } from './marks/controller-grants.mjs'
 import { PROCEDURE_MARKS } from './marks/procedure-marks.mjs'
-import { ZONE_AND_COPY_MARKS } from './marks/zone-copy-marks.mjs'
-import { GRAVEYARD_AND_EXILE_MARKS } from './marks/graveyard-exile-marks.mjs'
+import { LIBRARY_MARKS } from './marks/library-marks.mjs'
+import { COPY_AND_IMPRINT_MARKS } from './marks/copy-and-imprint-marks.mjs'
+import { KEYWORD_AND_TOKEN_MARKS } from './marks/keyword-and-token-marks.mjs'
+import { EQUIPMENT_AND_CONTROL_MARKS } from './marks/equipment-and-control-marks.mjs'
+import { GRAVEYARD_ZONE_MARKS } from './marks/graveyard-marks.mjs'
+import { LINKED_EXILE_MARKS } from './marks/linked-exile-marks.mjs'
+import { HAND_AND_ENTRY_MARKS } from './marks/hand-and-entry-marks.mjs'
 export { libraryCardOntoBattlefield } from './marks/shared.mjs'
 
 const GRAVEYARD_MARKS = {
   ...PROCEDURE_MARKS,
-  ...ZONE_AND_COPY_MARKS,
-  ...GRAVEYARD_AND_EXILE_MARKS,
+  ...LIBRARY_MARKS,
+  ...COPY_AND_IMPRINT_MARKS,
+  ...KEYWORD_AND_TOKEN_MARKS,
+  ...EQUIPMENT_AND_CONTROL_MARKS,
+  ...GRAVEYARD_ZONE_MARKS,
+  ...LINKED_EXILE_MARKS,
+  ...HAND_AND_ENTRY_MARKS,
 }
 
 export const MARKS = [

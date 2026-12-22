@@ -5,7 +5,7 @@
 // availability tracking (CR 123.3), name-sticker text modification (CR 123.6),
 // vowel/letter counting (CR 123.6d-e), and hidden-zone cleanup (CR 123.5).
 
-import { randomInt } from 'node:crypto'
+import { randomInt } from './random.mjs'
 import { RAW_SHEETS } from './sticker-sheets-data.mjs'
 
 export const STICKER_KINDS = Object.freeze(['name', 'ability', 'pt', 'art'])
@@ -303,11 +303,13 @@ export function getAbilityStickerSpecsForCard(card, seats = [], { includeSharedS
     }
 
     // #407 (Solaflora, Intergalactic Icon): stickers on Solaflora affect other creatures you control.
-    if (/\bCreature\b/i.test(card.type_line ?? '')) {
-      const controllerSeat = seats.find((s) => (s.battlefieldCards ?? []).some((p) => p.id === card.id))
-      for (const perm of controllerSeat?.battlefieldCards ?? []) {
-        if (perm.id !== card.id && Array.isArray(perm.stickers) && perm.stickers.length > 0 && cardHasRule(perm, 'shareAttachmentsCountersStickers') === true) {
-          pushFromCard(perm)
+    const controllerSeat = seats.find((s) => (s.battlefieldCards ?? []).some((p) => p.id === card.id))
+    for (const perm of controllerSeat?.battlefieldCards ?? []) {
+      if (perm.id !== card.id && Array.isArray(perm.stickers) && perm.stickers.length > 0 && cardHasRule(perm, 'shareAttachmentsCountersStickers') === true) {
+        const beforeLen = specs.length
+        pushFromCard(perm)
+        for (let idx = beforeLen; idx < specs.length; idx += 1) {
+          specs[idx].sharedRequireCreature = true
         }
       }
     }

@@ -24,7 +24,8 @@ const ACTIVATED_FIELDS = new Set(['kind', 'cost', 'costParts', 'additionalPerman
   // P6.4E: hand reveal activation (Tetzimoc) & X fixed to linked exiled card MV (Elite Arcanist).
   'revealSource', 'activationXFromLinkedExiledMv',
   // P6.5B: Gogo ("This ability can't be copied").
-  'cantBeCopied'])
+  'cantBeCopied',
+  'maxPerTurn', 'onlyOncePerObject'])
 
 const MANA_COLORS = new Set(['white', 'blue', 'black', 'red', 'green', 'colorless'])
 
@@ -104,6 +105,9 @@ export function activatedError(path, ability) {
   }
   if (ability.oncePerTurn !== undefined && typeof ability.oncePerTurn !== 'boolean') {
     return `${path}.oncePerTurn: expected a boolean`
+  }
+  if (ability.onlyOncePerObject !== undefined && typeof ability.onlyOncePerObject !== 'boolean') {
+    return `${path}.onlyOncePerObject: expected a boolean`
   }
   if (ability.maxPerTurn !== undefined && (!Number.isSafeInteger(ability.maxPerTurn) || ability.maxPerTurn < 2 || ability.maxPerTurn > 10)) {
     return `${path}.maxPerTurn: expected an integer 2-10`

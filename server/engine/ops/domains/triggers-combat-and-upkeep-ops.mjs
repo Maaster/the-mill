@@ -5,12 +5,7 @@ import { deriveCardCharacteristics, findBattlefieldCard, isCreature } from '../.
 import { getManaPayment, spendManaPayment } from '../../../rules-mana.mjs'
 import { putPermanentCardOntoBattlefield } from '../../../rules-permanents.mjs'
 import { copySpellForRules, copyStackObjectForRules } from '../../../rules-stack/rules-stack-copies.mjs'
-import {
-  adjustPermanentCounterForRules,
-  exilePermanentForRules,
-  getRuntimeArray,
-  sacrificePermanentForRules,
-} from '../../../rules-state.mjs'
+import { adjustPermanentCounterForRules, getRuntimeArray, sacrificePermanentForRules } from '../../../rules-state.mjs'
 import { adjustPermanentCounter, getCounterAmount } from '../../../rules-state/rules-counters.mjs'
 import { createTokensForRules } from '../../../rules-state/rules-tokens.mjs'
 import { isLegalTarget } from '../../../rules-targeting.mjs'
@@ -18,14 +13,13 @@ import { moveCardToExile, moveCardToHand } from '../../../table/card-movement.mj
 import { createDelayedTrigger, createReflexiveTrigger } from '../../delayed.mjs'
 import { registerZevlorNextSpell } from '../../domains/choices-and-players.mjs'
 import { evaluateQuantity, QUANTITY } from '../../quantities.mjs'
-import { BINDING_NAME, PLAYER_REF, resolvePlayer } from '../../refs.mjs'
+import { BINDING_NAME } from '../../refs.mjs'
 import { runResumableDamageBatch } from '../../resumable-events.mjs'
 import { integer, literal, optional, string } from '../../schema.mjs'
 import { becomeCopy } from '../become-copy.mjs'
 import { defineOp } from '../define.mjs'
 import { parseStat, readBoundCardIds, seatTotalMana, typeHead } from './op-context-helpers.mjs'
-import { pushContinuous } from './op-continuous-helpers.mjs'
-import { cryptoShuffleLibrary, findExileCard, syncCounts } from './op-zone-helpers.mjs'
+import { pushContinuous, syncCounts } from './op-zone-helpers.mjs'
 import { randomUUID } from 'node:crypto'
 
 function playerCantLoseGame(ctx, seatId) {

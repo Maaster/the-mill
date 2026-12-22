@@ -30,7 +30,7 @@ export const CLIENT_CAST_OPTIONS = Object.freeze(['costs', 'useFreeCastStatic', 
   'awaken', 'awakenTargetCardId', 'harmonizeTapCardId', 'beamMeUpReturnCardId', 'casualtySacrificeCardId', 'conspireCardIds', 'warp', 'impending', 'webSlinging',
   'phyrexianLifePayments', 'hybridManaPayments', 'forgerFoundryExile', 'askTargetGroups', 'treasureOnlyAlternative'])
 
-export const CLIENT_CAST_TARGETS = Object.freeze(['stackObjectId', 'targetCardId', 'targetSeatId', 'secondTargetCardId', 'secondTargetSeatId',
+const CLIENT_CAST_TARGETS = Object.freeze(['stackObjectId', 'targetCardId', 'targetSeatId', 'secondTargetCardId', 'secondTargetSeatId',
   'thirdTargetCardId', 'thirdTargetSeatId', 'targetCardIds', 'targetSeatIds', 'secondTargetCardIds', 'divisions', 'targetGroups'])
 
 const pick = (payload, names) => Object.fromEntries(names.filter((name) => payload?.[name] !== undefined && payload[name] !== null)

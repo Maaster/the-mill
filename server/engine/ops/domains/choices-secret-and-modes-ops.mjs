@@ -1,8 +1,17 @@
 // Comprehensive Rules domain effect operations: choices-votes-naming.
 
 import { cardHasRule, getCardRuleDefinition } from '../../../card-rules.mjs'
-import { deriveCardCharacteristics, findBattlefieldCard, hasCreatureSubtype, isCreature } from '../../../rules-characteristics.mjs'
-import { adjustPermanentCounterForRules, canSacrificePermanentForRules, sacrificePermanentForRules } from '../../../rules-state.mjs'
+import {
+  deriveCardCharacteristics,
+  findBattlefieldCard,
+  hasCreatureSubtype,
+  isCreature,
+} from '../../../rules-characteristics.mjs'
+import {
+  adjustPermanentCounterForRules,
+  canSacrificePermanentForRules,
+  sacrificePermanentForRules,
+} from '../../../rules-state.mjs'
 import { putCardIntoGraveyard } from '../../../rules-state/graveyard-moves.mjs'
 import { addPlayerEffect } from '../../../rules-state/player-effects.mjs'
 import { phaseOutPermanent } from '../../../rules-state/rules-phasing.mjs'
@@ -14,16 +23,13 @@ import { runResumableDamageBatch, runResumableDrawBatch } from '../../resumable-
 import { arrayOf, literal, optional, string } from '../../schema.mjs'
 import { defineOp } from '../define.mjs'
 import {
-  adaptP64fDecision,
   apnapSeats,
   defineAdaptedOp,
   getEntryOrSourceCard,
   getSourceLki,
   liveSeatsInTurnOrder,
-  normalizeP64fAnswer,
 } from './op-context-helpers.mjs'
-import { pushContinuous } from './op-continuous-helpers.mjs'
-import { createP64fTokens, lookupCardAcrossZones, transferLastingControl } from './op-zone-helpers.mjs'
+import { createP64fTokens, pushContinuous, transferLastingControl } from './op-zone-helpers.mjs'
 
 // ---------------------------------------------------------------------------
 // 14. Stick Together (#36): each player chooses a party (Cleric/Rogue/Warrior/Wizard), sacrifices rest

@@ -2,16 +2,15 @@
 
 import { deriveCardCharacteristics, findBattlefieldCard, isCreature } from '../../../rules-characteristics.mjs'
 import { putFaceDownCardOntoBattlefield, putPermanentCardOntoBattlefield } from '../../../rules-permanents.mjs'
-import { putCardIntoGraveyard, returnCardToGraveyardUnmoved } from '../../../rules-state/graveyard-moves.mjs'
+import { putCardIntoGraveyard } from '../../../rules-state/graveyard-moves.mjs'
 import { adjustPermanentCounter } from '../../../rules-state/rules-counters.mjs'
 import { phaseOutPermanent } from '../../../rules-state/rules-phasing.mjs'
 import { evaluateQuantity, QUANTITY } from '../../quantities.mjs'
 import { BINDING_NAME, PLAYER_REF, resolvePlayer } from '../../refs.mjs'
 import { arrayOf, boolean, literal, optional, string } from '../../schema.mjs'
 import { defineOp } from '../define.mjs'
-import { isLandCard, readBoundCardIds, slotCardId, slotCardIds, slotVal } from './op-context-helpers.mjs'
-import { pushContinuous } from './op-continuous-helpers.mjs'
-import { findCardInZone, putOntoBattlefieldClean, removeFromGraveyard } from './op-zone-helpers.mjs'
+import { defineAdaptedOp, isLandCard, readBoundCardIds, slotCardIds } from './op-context-helpers.mjs'
+import { findCardInZone, pushContinuous } from './op-zone-helpers.mjs'
 
 // ---------------------------------------------------------------------------
 // 11. General Return-To-Battlefield Op (Rinoa #31, Otherworldly Escort #32, Nine-Lives Familiar #71, Senu #87).
@@ -403,9 +402,84 @@ export const putHandFaceDown = defineOp({
   describe: () => 'put hand cards onto the battlefield face down',
 })
 
+// ---------------------------------------------------------------------------
+// 20. Pair o' Dice Lost (#35): return any number of graveyard cards with total MV <= X
+// ---------------------------------------------------------------------------
+const p64fReturnGraveyardTotalMv = defineAdaptedOp({
+  op: 'p64fReturnGraveyardTotalMv',
+  decides: true,
+  fields: {
+    maxMv: QUANTITY,
+  },
+  execute(ctx, step, resume = {}) {
+    const controller = ctx.seats.find((s) => s.id === ctx.stackObject.controllerSeatId && !s.isEliminated)
+    if (!controller) return undefined
+
+    let state = resume.state ? { ...resume.state, chosenIds: [...resume.state.chosenIds] } : null
+    if (!state) {
+      const budget = Math.max(0, evaluateQuantity(ctx, step.maxMv))
+      state = { budget, spent: 0, chosenIds: [], done: false }
+    } else if (resume.stage === 'pickCard') {
+      const pickedIds = Array.isArray(resume.answer?.cardIds) ? resume.answer.cardIds : []
+      if (pickedIds.length === 0) {
+        state.done = true
+      } else {
+        const picked = (controller.graveyardCards ?? []).find((c) => c.id === pickedIds[0])
+        if (picked && !state.chosenIds.includes(picked.id)) {
+          const mv = Number.isSafeInteger(picked.cmc) ? Math.max(0, picked.cmc) : 0
+          if (state.spent + mv <= state.budget) {
+            state.chosenIds.push(picked.id)
+            state.spent += mv
+          }
+        }
+      }
+    }
+
+    if (!state.done) {
+      const remainingBudget = state.budget - state.spent
+      const eligible = (controller.graveyardCards ?? []).filter((c) => {
+        if (state.chosenIds.includes(c.id)) return false
+        const mv = Number.isSafeInteger(c.cmc) ? Math.max(0, c.cmc) : 0
+        return mv <= remainingBudget
+      })
+      if (eligible.length > 0) {
+        return {
+          suspend: {
+            stage: 'pickCard',
+            state,
+            decision: {
+              kind: 'chooseCards',
+              chooserSeatId: controller.id,
+              prompt: `Pair o' Dice Lost: choose a graveyard card to return to hand (remaining mana value budget: ${remainingBudget}, or decline to stop).`,
+              min: 0,
+              max: 1,
+              cards: eligible.map((c) => ({ cardId: c.id, name: c.name, typeLine: c.type_line, zone: 'graveyard', ownerSeatId: controller.id })),
+              optional: true,
+            },
+          },
+        }
+      }
+    }
+
+    controller.handCards ??= []
+    for (const id of state.chosenIds) {
+      const idx = (controller.graveyardCards ?? []).findIndex((c) => c.id === id)
+      if (idx === -1) continue
+      const [card] = controller.graveyardCards.splice(idx, 1)
+      controller.handCards.push(card)
+      ctx.events.push({ type: 'card-returned-from-graveyard', cardId: card.id, seatId: controller.id, destination: 'hand' })
+    }
+    controller.graveyardCount = (controller.graveyardCards ?? []).length
+    controller.handCount = controller.handCards.length
+    return undefined
+  },
+  describe: () => 'return any number of graveyard cards with total mana value <= X to hand',
+})
+
 export const ZONES_BOUNCE_BLINK_OPS = [
   p64aReturnCardToBattlefield,
   p64eChangeOfPlans,
+  p64fReturnGraveyardTotalMv,
   p65fReturnSelfTransformed,
   p65fTimeAndTide,
   putHandFaceDown,

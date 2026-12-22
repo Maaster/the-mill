@@ -16,23 +16,67 @@ const NONCREATURE_DESTROYED_BY_OPP_SYM = Symbol.for('mtg.p65b.noncreatureDestroy
 // 1. Mana symbol counting (Light from Within #12, Drought #5)
 // ---------------------------------------------------------------------------
 
-/** Parse a printed mana cost string like "{2}{U}{U}" into a rules-mana cost object. */
+export const PRINTED_MANA_HYBRID_SYM = Symbol.for('mtg.printedManaHybridSpec')
+
+/** Parse a printed mana cost string like "{2}{U}{U}", "{2/C}", "{C/P}", or "{1}{S}" into a rules-mana cost object. */
 export function parsePrintedManaCost(manaStr) {
   const cost = { generic: 0, white: 0, blue: 0, black: 0, red: 0, green: 0, colorless: 0 }
   if (typeof manaStr !== 'string') return cost
   const map = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green', C: 'colorless' }
+  const fixedBase = { generic: 0, white: 0, blue: 0, black: 0, red: 0, green: 0, colorless: 0 }
+  const hybrid = []
   for (const match of manaStr.matchAll(/\{([^}]+)\}/g)) {
-    const sym = match[1].toUpperCase()
-    if (/^\d+$/.test(sym)) cost.generic += Number.parseInt(sym, 10)
-    else if (map[sym]) cost[map[sym]] += 1
-    else if (sym === 'X' || sym === 'Y' || sym === 'Z') { /* X=0 for copy mana cost */ }
-    else if (sym.includes('/')) {
-      // Hybrid or Phyrexian: pick first colored symbol if present, else generic
+    const sym = match[1].trim().toUpperCase()
+    if (/^\d+$/.test(sym)) {
+      const n = Number.parseInt(sym, 10)
+      cost.generic += n
+      fixedBase.generic += n
+    } else if (map[sym]) {
+      cost[map[sym]] += 1
+      fixedBase[map[sym]] += 1
+    } else if (sym === 'S') {
+      cost.snow = (cost.snow ?? 0) + 1
+      fixedBase.snow = (fixedBase.snow ?? 0) + 1
+    } else if (sym === 'X' || sym === 'Y' || sym === 'Z') {
+      /* X=0 for copy/printed mana cost */
+    } else if (sym.includes('/')) {
       const parts = sym.split('/')
-      const col = parts.find((p) => map[p])
-      if (col) cost[map[col]] += 1
-      else if (/^\d+$/.test(parts[0])) cost.generic += Number.parseInt(parts[0], 10)
+      if (parts.length === 2 && /^\d+$/.test(parts[0]) && map[parts[1]]) {
+        // Twobrid: {2/W} .. {2/G} or {2/C} (CR 107.4e / 202.3f: mana value 2, payable with 1 colored/colorless or {2})
+        const genericAmt = Number.parseInt(parts[0], 10)
+        cost.generic += genericAmt
+        hybrid.push([map[parts[1]], genericAmt === 2 ? 'generic2' : map[parts[1]]])
+      } else if (parts.length === 2 && map[parts[0]] && parts[1] === 'P') {
+        // Phyrexian: {W/P} .. {G/P} or {C/P} (CR 107.4f: payable with 1 mana of that type or 2 life)
+        cost[map[parts[0]]] += 1
+        hybrid.push([map[parts[0]], 'life2'])
+      } else if (parts.length === 2 && map[parts[0]] && map[parts[1]]) {
+        // Hybrid: {W/U}, {C/W}, {W/C}, etc.
+        cost[map[parts[0]]] += 1
+        hybrid.push([map[parts[0]], map[parts[1]]])
+      } else if (parts.length === 3 && map[parts[0]] && map[parts[1]] && parts[2] === 'P') {
+        // Hybrid Phyrexian: {G/U/P}, etc.
+        cost[map[parts[0]]] += 1
+        hybrid.push([map[parts[0]], map[parts[1]], 'life2'])
+      } else {
+        const col = parts.find((p) => map[p])
+        if (col) {
+          cost[map[col]] += 1
+          fixedBase[map[col]] += 1
+        } else if (/^\d+$/.test(parts[0])) {
+          const n = Number.parseInt(parts[0], 10)
+          cost.generic += n
+          fixedBase.generic += n
+        }
+      }
     }
+  }
+  if (hybrid.length > 0) {
+    Object.defineProperty(cost, PRINTED_MANA_HYBRID_SYM, {
+      value: { fixed: fixedBase, hybrid },
+      enumerable: false,
+      configurable: true,
+    })
   }
   return cost
 }

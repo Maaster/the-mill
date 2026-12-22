@@ -1,6 +1,8 @@
 import { keywordCounterInstances, keywordInstances, lastKnownGrantedKeywordValue } from '../engine/keyword-counters.mjs'
 import { expandKeywordAbility } from '../engine/keyword-abilities.mjs'
 import { deriveCardCharacteristics, findBattlefieldCard, getKeywordValue, isCreature } from '../rules-characteristics.mjs'
+import { collectLifecycleKeywordTriggers } from './lifecycle-keyword-triggers.mjs'
+import { collectSpellKeywordTriggers } from './spell-keyword-triggers.mjs'
 import { hasPrintedKeyword, isPermanentActiveFaceUp } from './surfaces.mjs'
 import { addPlusOneCounterProgram, evolveProgram, flankingProgram } from './trigger-programs.mjs'
 
@@ -10,15 +12,12 @@ export function collectCombatKeywordTriggers({
   turnState,
   card,
   seatId,
-  zoneSeatId,
   sourceZone,
   deathEvent,
   ownAbilitiesLost,
   isOnBattlefield,
   battlefieldDerived,
-  keywords,
   hasKeyword,
-  hasKeywordWithEffects,
 }, abilities) {
   if (hasKeyword('Poisonous')) {
     const amount = getKeywordValue(card, 'Poisonous', seats, turnState)
@@ -30,17 +29,14 @@ export function collectCombatKeywordTriggers({
     }
   }
   if (hasKeyword('Renown') && card.isRenowned !== true) {
-    // RV42: each instance triggers separately with its own number; the second finds it renowned (702.112c).
     const amounts = sourceZone === undefined && findBattlefieldCard(seats, card.id)
       ? keywordInstances(card, 'Renown', seats, turnState, getKeywordValue(card, 'Renown')) : [getKeywordValue(card, 'Renown')]
     for (const amount of amounts) {
       if (amount === null) continue
-      const renown = expandKeywordAbility({ kind: 'keyword', keyword: 'Renown',
-        parameters: [String(amount)] }, card.id)
+      const renown = expandKeywordAbility({ kind: 'keyword', keyword: 'Renown', parameters: [String(amount)] }, card.id)
       if (renown?.kind === 'triggered') {
         const { kind, ...trigger } = renown
-        abilities.push({ ...trigger, sourceCardId: card.id,
-          controllerSeatId: seatId, label: `${card.name}'s renown` })
+        abilities.push({ ...trigger, sourceCardId: card.id, controllerSeatId: seatId, label: `${card.name}'s renown` })
       }
     }
   }
@@ -48,8 +44,7 @@ export function collectCombatKeywordTriggers({
     const ingest = expandKeywordAbility({ kind: 'keyword', keyword: 'Ingest' }, card.id)
     if (ingest?.kind === 'triggered') {
       const { kind, ...trigger } = ingest
-      abilities.push({ ...trigger, sourceCardId: card.id,
-        controllerSeatId: seatId, label: `${card.name}'s ingest` })
+      abilities.push({ ...trigger, sourceCardId: card.id, controllerSeatId: seatId, label: `${card.name}'s ingest` })
     }
   }
   if (hasKeyword('Frenzy')) {
@@ -62,15 +57,12 @@ export function collectCombatKeywordTriggers({
     }
   }
   if (hasKeyword('Afflict')) {
-    // A15: a granted afflict value too ("Sliver creatures you control have afflict 2").
     const amount = getKeywordValue(card, 'Afflict', seats, turnState)
     if (amount !== null && amount > 0) {
-      const afflict = expandKeywordAbility({ kind: 'keyword', keyword: 'Afflict',
-        parameters: [String(amount)] }, card.id)
+      const afflict = expandKeywordAbility({ kind: 'keyword', keyword: 'Afflict', parameters: [String(amount)] }, card.id)
       if (afflict?.kind === 'triggered') {
         const { kind, ...trigger } = afflict
-        abilities.push({ ...trigger, sourceCardId: card.id,
-          controllerSeatId: seatId, label: `${card.name}'s afflict` })
+        abilities.push({ ...trigger, sourceCardId: card.id, controllerSeatId: seatId, label: `${card.name}'s afflict` })
       }
     }
   }
@@ -82,8 +74,7 @@ export function collectCombatKeywordTriggers({
           parameters: [String(amount)] }, card.id, { type: eventType })
         if (bushido?.kind === 'triggered') {
           const { kind, ...trigger } = bushido
-          abilities.push({ ...trigger, sourceCardId: card.id,
-            controllerSeatId: seatId, label: `${card.name}'s bushido` })
+          abilities.push({ ...trigger, sourceCardId: card.id, controllerSeatId: seatId, label: `${card.name}'s bushido` })
         }
       }
     }
@@ -97,8 +88,7 @@ export function collectCombatKeywordTriggers({
         parameters: [String(amount)] }, card.id, event)
       if (rampage?.kind === 'triggered') {
         const { kind, ...trigger } = rampage
-        abilities.push({ ...trigger, sourceCardId: card.id,
-          controllerSeatId: seatId, label: `${card.name}'s rampage` })
+        abilities.push({ ...trigger, sourceCardId: card.id, controllerSeatId: seatId, label: `${card.name}'s rampage` })
       }
     }
   }
@@ -108,18 +98,8 @@ export function collectCombatKeywordTriggers({
       if (event.type !== 'permanent-entered' || event.seatId !== seatId || event.cardId === card.id) continue
       const entrant = findBattlefieldCard(seats, event.cardId)
       if (!source || !entrant) continue
-      const sourceCharacteristics = deriveCardCharacteristics(
-        source.card,
-        turnState.continuousEffects ?? [],
-        seats,
-        turnState,
-      )
-      const entrantCharacteristics = deriveCardCharacteristics(
-        entrant.card,
-        turnState.continuousEffects ?? [],
-        seats,
-        turnState,
-      )
+      const sourceCharacteristics = deriveCardCharacteristics(source.card, turnState.continuousEffects ?? [], seats, turnState)
+      const entrantCharacteristics = deriveCardCharacteristics(entrant.card, turnState.continuousEffects ?? [], seats, turnState)
       if (!isCreature(source.card, sourceCharacteristics) || !isCreature(entrant.card, entrantCharacteristics)) continue
       const greaterPower = sourceCharacteristics.power !== null
         && entrantCharacteristics.power !== null
@@ -135,7 +115,6 @@ export function collectCombatKeywordTriggers({
         sourceCardId: card.id,
         controllerSeatId: seatId,
         label: `${card.name}'s evolve`,
-        // Rechecked on resolution, with the entrant's last-known values if it left.
         instructions: [{ type: 'effectProgram', program: evolveProgram(card.id, entrant.card.id,
           entrantCharacteristics.power, entrantCharacteristics.toughness) }],
       })
@@ -157,12 +136,10 @@ export function collectCombatKeywordTriggers({
       abilities.push({ ...trigger, sourceCardId: card.id, controllerSeatId: seatId, label: `${card.name}'s persist` })
     }
   }
-  // RV42: "put into a graveyard from the battlefield" (702.135a): a permanent that isn't a creature too (a bestowed Aura).
   const afterlifeEvent = deathEvent ?? (hasKeyword('Afterlife') ? events.find((event) => event.cardId === card.id
     && ['permanent-destroyed', 'permanent-sacrificed', 'permanent-left-battlefield', 'aura-put-into-graveyard'].includes(event.type)
     && (event.destination === 'graveyard' || event.type === 'aura-put-into-graveyard')) : undefined)
   if (afterlifeEvent && hasKeyword('Afterlife')) {
-    // B16: a granted afterlife's number as the creature last existed (603.10a), added to a printed one.
     const granted = lastKnownGrantedKeywordValue(turnState, card.id, 'Afterlife')
     const amount = (getKeywordValue(card, 'Afterlife') ?? 0) + granted
     const spiritToken = granted > 0 || card.tokens?.find((token) => token.name === 'Spirit')
@@ -176,7 +153,6 @@ export function collectCombatKeywordTriggers({
       }
     }
   }
-  // Exalted (CR 702.83): use derived Layer 1/3/6 characteristics and gate on face-up / phased-in status.
   if (isPermanentActiveFaceUp(card)) {
     const exaltedCounters = sourceZone === undefined && isOnBattlefield && battlefieldDerived?.abilitiesRemoved !== true
       ? keywordCounterInstances(card, 'Exalted')
@@ -204,21 +180,17 @@ export function collectCombatKeywordTriggers({
       }
     }
   }
-  // A1C: a granted battle cry (Reckless Pyrosurfer) counts: the permanent's keywords as they currently are.
   if (hasKeyword('Battle cry')) {
     for (const event of events) {
       if (event.type !== 'creature-attacked' || event.cardId !== card.id) continue
       const battleCry = expandKeywordAbility({ kind: 'keyword', keyword: 'Battle cry' }, card.id, event)
       if (battleCry?.kind === 'triggered') {
         const { kind, ...trigger } = battleCry
-        abilities.push({ ...trigger, sourceCardId: card.id,
-          controllerSeatId: seatId, label: `${card.name}'s battle cry` })
+        abilities.push({ ...trigger, sourceCardId: card.id, controllerSeatId: seatId, label: `${card.name}'s battle cry` })
       }
     }
   }
-  // A1R: a granted flanking (Agility) counts: the permanent's keywords as they currently are.
   if (hasKeyword('Flanking')) {
-    // RV42: each instance triggers separately (702.25b).
     const instances = sourceZone === undefined ? Math.max(1, keywordInstances(card, 'Flanking', seats, turnState).length) : 1
     for (let index = 0; index < instances; index += 1) abilities.push({
       eventType: 'attacker-blocked',
@@ -229,7 +201,6 @@ export function collectCombatKeywordTriggers({
       instructions: [flankingProgram()],
     })
   }
-  // T2D: a granted training ("creature tokens you control have training") counts as the printed one; combat-rules.mjs already reads the granted keyword.
   if (hasKeyword('Training')) {
     abilities.push({
       eventType: 'training-triggered',
@@ -240,4 +211,92 @@ export function collectCombatKeywordTriggers({
       instructions: [addPlusOneCounterProgram({ targetCardId: 'eventCard' })],
     })
   }
+}
+
+export function collectKeywordTriggers({
+  seats,
+  events,
+  turnState,
+  storiedTriggerSeatIds,
+  card,
+  seatId,
+  zoneSeatId,
+  sourceZone,
+  definition,
+  deathEvent,
+  graveyardExitEvent,
+  reboundEvent,
+  suspendEvent,
+  hauntEvent,
+  ownAbilitiesLost,
+}) {
+  const abilities = []
+  collectLifecycleKeywordTriggers({
+    seats,
+    events,
+    turnState,
+    storiedTriggerSeatIds,
+    card,
+    seatId,
+    zoneSeatId,
+    sourceZone,
+    definition,
+    deathEvent,
+    graveyardExitEvent,
+    reboundEvent,
+    suspendEvent,
+    hauntEvent,
+    ownAbilitiesLost,
+  }, abilities)
+  const isOnBattlefield = sourceZone === undefined && Boolean(findBattlefieldCard(seats, card.id))
+  const battlefieldDerived = isOnBattlefield
+    ? deriveCardCharacteristics(card, turnState.continuousEffects ?? [], seats, turnState)
+    : null
+  const keywords = battlefieldDerived
+    ? battlefieldDerived.keywords
+    : [...(ownAbilitiesLost ? [] : card.keywords ?? []), ...(deathEvent?.cardId === card.id
+      ? (turnState.lastKnownInformation ?? []).findLast((entry) => entry.cardId === card.id)?.characteristics?.keywords ?? [] : [])]
+  const hasKeyword = (keyword) => keywords.some((candidate) =>
+    typeof candidate === 'string' && candidate.toLocaleLowerCase('en') === keyword.toLocaleLowerCase('en'))
+  const hasKeywordWithEffects = (keyword) => hasKeyword(keyword)
+    || (sourceZone === undefined && !isOnBattlefield
+      && deriveCardCharacteristics(
+        card,
+        turnState.continuousEffects ?? [],
+        seats,
+        turnState,
+      ).keywords.some((candidate) =>
+        candidate.toLocaleLowerCase('en') === keyword.toLocaleLowerCase('en')))
+  collectSpellKeywordTriggers({
+    seats,
+    events,
+    turnState,
+    card,
+    seatId,
+    sourceZone,
+    definition,
+    ownAbilitiesLost,
+    isOnBattlefield,
+    battlefieldDerived,
+    keywords,
+    hasKeyword,
+    hasKeywordWithEffects,
+  }, abilities)
+  collectCombatKeywordTriggers({
+    seats,
+    events,
+    turnState,
+    card,
+    seatId,
+    zoneSeatId,
+    sourceZone,
+    deathEvent,
+    ownAbilitiesLost,
+    isOnBattlefield,
+    battlefieldDerived,
+    keywords,
+    hasKeyword,
+    hasKeywordWithEffects,
+  }, abilities)
+  return abilities
 }

@@ -1,5 +1,6 @@
 // Entry replacement, copy-on-entry, entry counter, and entry choice fields.
 import { CONDITION, QUANTITY } from '../quantities.mjs'
+import { validateProgram } from '../interpreter.mjs'
 
 const TYPE_WORD = /^[A-Z][A-Za-z'-]{0,39}$/
 const COLORS = new Set(['W', 'U', 'B', 'R', 'G'])
@@ -105,15 +106,23 @@ export default {
   },
   permanentSpell: {
     entersAsCopy,
-    entryProgram: (value) => (value && typeof value === 'object' && !Array.isArray(value) && value.type === 'effectProgram'
-      && typeof value.label === 'string' && Array.isArray(value.program) && value.program.length >= 1 && value.program.length <= 20
-      && Object.keys(value).every((key) => ['type', 'label', 'program', 'alsoOnTurnFaceUp'].includes(key))
-      && (value.alsoOnTurnFaceUp === undefined || value.alsoOnTurnFaceUp === true)
-      ? null : 'expected an effectProgram instruction { type, label, program }'),
-    turnedFaceUpProgram: (value) => (value && typeof value === 'object' && !Array.isArray(value) && value.type === 'effectProgram'
-      && typeof value.label === 'string' && Array.isArray(value.program) && value.program.length >= 1 && value.program.length <= 20
-      && Object.keys(value).every((key) => ['type', 'label', 'program'].includes(key))
-      ? null : 'expected an effectProgram instruction { type, label, program }'),
+    entryProgram: (value) => {
+      if (!value || typeof value !== 'object' || Array.isArray(value) || value.type !== 'effectProgram'
+        || typeof value.label !== 'string' || !Array.isArray(value.program) || value.program.length < 1 || value.program.length > 20
+        || Object.keys(value).some((key) => !['type', 'label', 'program', 'alsoOnTurnFaceUp'].includes(key))
+        || (value.alsoOnTurnFaceUp !== undefined && value.alsoOnTurnFaceUp !== true)) {
+        return 'expected an effectProgram instruction { type, label, program }'
+      }
+      return validateProgram(value.program)
+    },
+    turnedFaceUpProgram: (value) => {
+      if (!value || typeof value !== 'object' || Array.isArray(value) || value.type !== 'effectProgram'
+        || typeof value.label !== 'string' || !Array.isArray(value.program) || value.program.length < 1 || value.program.length > 20
+        || Object.keys(value).some((key) => !['type', 'label', 'program'].includes(key))) {
+        return 'expected an effectProgram instruction { type, label, program }'
+      }
+      return validateProgram(value.program)
+    },
     entryCounterChoice,
     entryCardName,
     entryChoice,

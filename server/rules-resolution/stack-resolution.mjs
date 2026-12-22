@@ -50,8 +50,12 @@ import { countAbilityResolution, drawingSeatIds, endTurnExile, recordCreatureSub
 
 
 export function resolveTopOfStack(seats, turnState, triggerDefinitions = [], options = {}) {
+  const excludeKinds = [
+    ...(options?.resumingEffectDecision === true ? ['discover', 'cascade'] : ['discover']),
+    ...(options?.resolvingManaAbility === true ? ['madness'] : []),
+  ]
   const pendingBlockError = getBlockingPendingInteractionError(turnState, seats, 'resolving the stack', {
-    excludeKinds: options?.resumingEffectDecision === true ? ['discover', 'cascade'] : ['discover'],
+    excludeKinds,
     onlyKeywordCascade: true,
     onlyRulesInspection: true,
   })
@@ -385,8 +389,7 @@ export function resolveTopOfStack(seats, turnState, triggerDefinitions = [], opt
       })()
       const grantedBloodthirstBonus = Number.isSafeInteger(stackObject.grantedBloodthirstAmount) && stackObject.grantedBloodthirstAmount > 0
         && seats.some((s) => !s.isEliminated && s.id !== stackObject.controllerSeatId
-          && (Number(turnState?.damageTakenBySeatIdThisTurn?.[s.id] ?? 0) > 0
-            || (turnState?.damagedSeatIdsThisTurn ?? []).includes(s.id)))
+          && (turnState?.damagedSeatIdsThisTurn ?? []).includes(s.id))
         ? stackObject.grantedBloodthirstAmount : 0
       stackObject.entryPlusOneCounters = Math.min(999,
         (Number.isSafeInteger(stackObject.entryPlusOneCounters) ? stackObject.entryPlusOneCounters : 0)
@@ -790,9 +793,6 @@ export function resolveTopOfStack(seats, turnState, triggerDefinitions = [], opt
   } else if (turnState.pendingKeywordChoice
     || seats.some((seat) => seat.pendingLandcycling)
     || Number.isSafeInteger(turnState.pendingInspectionSeatId)) {
-    if (Number.isSafeInteger(turnState.pendingInspectionSeatId)) {
-      turnState.pendingInspectionReturnPrioritySeatId = activePlayers[0]?.id ?? null
-    }
     turnState.prioritySeatId = null
   } else if (turnState.endTurnCleanupPending === true) {
     turnState.prioritySeatId = null

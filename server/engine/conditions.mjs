@@ -15,7 +15,7 @@ import { hasSourceFlag, isAbilityDoneThisTurn, isBoundCardInExile } from './doma
 import { sourceInGraveyard, sourceMatchesSnapshot } from './source-object.mjs'
 import { hasCompletedDungeonNamed, monarchAsTurnBegan } from './cycling-and-designations.mjs'
 import { getManaPayment, hasUsedAllLandPlays } from '../rules-mana.mjs'
-import { OBJECT_FILTER, PLAYER_FILTER, collectBattlefield, matchesObject, matchesPlayer } from './filters.mjs'
+import { collectBattlefield, matchesObject, matchesPlayer } from './filters.mjs'
 import {
   deriveCardCharacteristics,
   findBattlefieldCard,
@@ -23,7 +23,7 @@ import {
   hasEveryCreatureType,
   isCreature,
 } from '../rules-characteristics.mjs'
-import { OBJECT_SET, PLAYER_REF, PLAYER_SET, resolveObjects, resolvePlayer, resolvePlayers } from './refs.mjs'
+import { resolveObjects, resolvePlayer, resolvePlayers } from './refs.mjs'
 import {
   hasCarpetManaAddedThisTurn,
   hasLandPlayedNotFromHandOrSpellNotFromHandThisTurn,
@@ -41,270 +41,17 @@ import {
   hadAnotherCreatureEnterLastTurn,
   hasCastOrActivatedFromGraveyardThisTurn,
 } from './domains/trigger-and-counter-statics.mjs'
-import {
-  LIST_SLOTS,
-  TARGET_SLOTS,
-  UNFILLED_PLACEHOLDERS,
-  arrayOf,
-  integer,
-  json,
-  lazy,
-  literal,
-  object,
-  optional,
-  string,
-  union,
-} from './schema.mjs'
+import { UNFILLED_PLACEHOLDERS } from './schema.mjs'
 import { isLegalTarget } from '../rules-targeting.mjs'
 import { getPlayerStatics, isLibrarySearchProhibited } from '../card-rules.mjs'
 import { hasPlayerEffect } from '../rules-state/player-effects.mjs'
 import { castDuringMainPhase } from './cast-history.mjs'
 import { stepsBeganThisTurn } from './turn-step-scheduling.mjs'
 import { cardAnywhere, cardColors, characteristicsOf, lastKnownInformation } from './aggregates.mjs'
-import { QUANTITY, evaluateQuantity } from './quantities.mjs'
+import { evaluateQuantity } from './quantities.mjs'
+import { CONDITION, CONDITION_SHAPE } from './condition-schema.mjs'
 
-const COMPARISON_OPERATOR = literal('eq', 'gte', 'lte', 'gt', 'lt')
-
-export const CONDITION = lazy(() => CONDITION_SHAPE)
-export const CONDITION_SHAPE = union(
-  object({ compare: lazy(() => QUANTITY), is: COMPARISON_OPERATOR, to: lazy(() => QUANTITY) }),
-  object({ exists: OBJECT_FILTER }),
-  // P6.2C: permanent flag on source (Huatli, Jin-Gitaxias) & "Do this only once each turn" guard (She-Hulk).
-  object({ sourceFlag: string({ maxLength: 64 }) }),
-  object({ abilityDoneThisTurn: literal(true) }),
-  // P6.3C: Rasputin Dreamweaver — "if Rasputin started the turn untapped".
-  object({ startedTurnUntapped: literal(true) }),
-  // P6.5D: Chrome Replicator / Mechanized Production — "control N or more [nonland nontoken / artifact] permanents with the same name".
-  object({
-    sameNamePermanents: object({
-      min: integer({ min: 2, max: 99 }),
-      nonland: optional(literal(true)),
-      nontoken: optional(literal(true)),
-      artifactOnly: optional(literal(true)),
-    }),
-  }),
-  // P6.3E: graveyard order checks ("with a creature card directly above it" / "three or more creature cards above it").
-  object({ graveyardDirectlyAboveSource: OBJECT_FILTER }),
-  object({ graveyardAboveSourceCount: object({ where: OBJECT_FILTER, min: integer({ min: 1, max: 99 }) }) }),
-  object({ playerExists: PLAYER_SET }),
-  // B15: a specific player matches a PLAYER_FILTER (Battle Angels of Tyr, Namor).
-  object({ playerMatches: object({ player: PLAYER_REF, where: PLAYER_FILTER }) }),
-  // The player's zone holds a card with the same name as the bound card.
-  object({ zoneHasSameName: object({ player: PLAYER_REF, zone: literal('graveyard', 'hand'), cardFrom: string({ maxLength: 40 }) }) }),
-  // Something happened earlier in this resolution: damage was dealt (to
-  // `card`), or a creature (`controller`: one you controlled) was destroyed.
-  object({ happened: object({ event: literal('damage', 'creatureDestroyed', 'creatureCardMilled'), card: optional(string({ maxLength: 64 })),
-    controller: optional(literal('you')) }) }),
-  // The player can pay this much generic mana right now.
-  object({ canPayGenericMana: object({ player: PLAYER_REF, amount: integer({ min: 0, max: 99 }) }) }),
-  // A permanent (or graveyard card, with zone 'graveyard') is a legal target
-  // for this chooseTarget template.
-  object({ targetExists: json({ maxLength: 2000 }) }),
-  // This target (a full target template) is legal for the resolving ability.
-  object({ legalTarget: json({ maxLength: 2000 }) }),
-  // At least one object in the set matches the filter.
-  object({ objects: OBJECT_SET, match: OBJECT_FILTER }),
-  // TC1: the permanent matches the filter as it is on the battlefield, or,
-  // once it left, as it last existed there (608.2h: "if that land was
-  // nonbasic" after destroying it).
-  object({ lastKnownObject: string({ maxLength: 64 }), match: OBJECT_FILTER }),
-  // TC4: a permanent sacrificed to pay the resolving object's costs matches
-  // the filter as it last existed on the battlefield ("if the sacrificed
-  // permanent was an artifact").
-  object({ sacrificedObject: literal(true), match: OBJECT_FILTER }),
-  // O14: a card discarded to pay a cost matches the filter, as it is now (in its owner's graveyard): "if the discarded card was a Zombie card".
-  object({ discardedObject: literal(true), match: OBJECT_FILTER }),
-  // TC3: the card matches the filter wherever it is now: as a permanent on
-  // the battlefield, or as a card in a graveyard, exile, a hand or a library
-  // ("Return target creature card ... If it's an Angel", "Exile target card
-  // from a graveyard. If it was a creature card").
-  // O22: `{ binding }`: the card a step or an event binding names ("if the drawn card is a creature card").
-  object({ cardAnywhere: union(string({ maxLength: 64 }), object({ binding: string({ maxLength: 40, pattern: /^[A-Za-z][A-Za-z0-9_]{0,39}$/ }) })), match: OBJECT_FILTER }),
-  // TC2: the spell (a stack object id) matches the filter as it is on the
-  // stack, or, once an earlier step countered it, as it last existed there;
-  // `costPaid`: an optional cost (kicker) was paid for it.
-  object({ spell: string({ maxLength: 64 }), match: optional(OBJECT_FILTER),
-    costPaid: optional(string({ maxLength: 40, pattern: /^[A-Za-z][A-Za-z0-9]{0,39}$/ })) }),
-  // A binding (for example from chooseObjects) holds at least one entry.
-  object({ bound: string({ maxLength: 40, pattern: /^[A-Za-z][A-Za-z0-9_]{0,39}$/ }) }),
-  // A chooseOption binding holds this value.
-  object({ chosen: string({ maxLength: 40, pattern: /^[A-Za-z][A-Za-z0-9_]{0,39}$/ }), value: string({ maxLength: 80 }) }),
-  // The player's hand has a card with the name bound by a chooseName step.
-  object({ handHasCardNamed: object({ player: PLAYER_REF, nameFrom: string({ maxLength: 40,
-    pattern: /^[A-Za-z][A-Za-z0-9_]{0,39}$/ }) }) }),
-  // The top card of the player's library has the name bound by a chooseName.
-  object({ libraryTopNamed: object({ player: PLAYER_REF, nameFrom: string({ maxLength: 40,
-    pattern: /^[A-Za-z][A-Za-z0-9_]{0,39}$/ }) }) }),
-  // O13J: the top card of the player's library matches a filter ("as long as the top card of your library is black").
-  object({ libraryTopMatches: object({ player: PLAYER_REF, where: lazy(() => OBJECT_FILTER) }) }),
-  // TRK P02: the exact bound card is still on top of the player's library ("If that card is still on top of your library").
-  object({ libraryTopIsCard: object({ player: PLAYER_REF, cardFrom: string({ maxLength: 40, pattern: /^[A-Za-z][A-Za-z0-9_]{0,39}$/ }) }) }),
-  // The card with this id (in any zone) has the name bound by a chooseName.
-  object({ cardNamed: object({ card: optional(string({ maxLength: 64 })), cardFrom: optional(string({ maxLength: 40 })), nameFrom: string({ maxLength: 40,
-    pattern: /^[A-Za-z][A-Za-z0-9_]{0,39}$/ }) }) }),
-  // ON1: the turn's step is one of these ('combat': any step of the combat phase).
-  object({ duringStep: union(string({ maxLength: 20 }), arrayOf(string({ maxLength: 20 }), { min: 1, max: 13 })) }),
-  // EY1: the name chosen as the source entered ("choose Khans or Dragons").
-  object({ sourceChose: string({ maxLength: 40 }) }),
-  // O6H: the player has the most life or is tied for the most life among the players still in the game.
-  object({ hasMostLife: PLAYER_REF }),
-  // A4B: "controls the most creatures or is tied for the most".
-  object({ hasMostCreatures: PLAYER_REF }),
-  // B20: the controller completed the dungeon with this name this game ("if you haven't completed Tomb of Annihilation").
-  object({ completedDungeonNamed: string({ maxLength: 80 }) }),
-  // P6.3F: Guardian Project intervening-if resolution guard.
-  object({ uniqueCreatureName: object({ cardFrom: string({ maxLength: 40 }) }) }),
-  // P6.4B: Avatar Aang all four bends this turn, Storm Elemental exiled top library cost match, Skyway Robber escaped source.
-  object({ allFourBendsThisTurn: PLAYER_REF }),
-  object({ paidExiledTopMatches: OBJECT_FILTER }),
-  object({ sourceEscaped: literal(true) }),
-  // P6.4D: Littjara Kinseekers, O-Kagachi, Breena, Suppressor Skyguard, Jin Sakai, Firkraag.
-  object({ controlsCreaturesSharingType: integer({ min: 2, max: 99 }) }),
-  object({ attackedYouLastTurn: PLAYER_REF }),
-  object({ opponentHasMoreLifeThanAnotherOpponent: PLAYER_REF }),
-  object({ attackerHasAnotherUnattackedOpponent: PLAYER_REF }),
-  object({ noOtherCreatureAttackingPlayer: object({ player: PLAYER_REF, attackerBinding: string({ maxLength: 40 }) }) }),
-  object({ wasForcedToAttackThisCombat: string({ maxLength: 40 }) }),
-  // Facts about the controller recorded by turn tracking.
-  // yourTurn: the controller is the active player; teamworkPaid: the
-  // resolving spell was cast paying its Teamwork cost.
-  // T7: 'sourceCastThisTurn': the source permanent was cast this turn (this visit to the battlefield, as a spell, not a copy; 400.7).
-  object({ fact: literal('landPlayedThisTurn', 'handEmptyAtTurnStart', 'handNonemptyAtTurnStart',
-    'hasCityBlessing', 'hasInitiative', 'yourTurn', 'teamworkPaid', 'librarySearchProhibited', 'sourceCastThisTurn', 'canPlayLand', 'castCheckMet',
-    // The turn's first combat phase is under way.
-    'firstCombatPhase',
-    // B23: the turn's first upkeep / end step is under way (additional ones come after it; engine/b23-control-turns.mjs).
-    'firstUpkeepOfTurn', 'firstUpkeepOfGame', 'firstEndStepOfTurn', 'facedDilemmaThisTurn', 'thisSpellIsFirstCastThisGame',
-    // O19: it is a step of a combat phase ("dies during combat").
-    'duringCombat',
-    // V8: it is your main phase (your turn, precombat or postcombat main); A6A: any main phase.
-    'yourMainPhase', 'mainPhase',
-    // P6.4C: Norn's Decree & Jabari's Influence.
-    'anyAttackedPlayerIsPoisoned', 'afterCombat',
-    // #405: Shahrazad and Sindbad trigger-time intervening-if (CR 603.4).
-    'noSubgamesPlayedThisMatch',
-    // #408: Now I Know My ABC's, Bloodletter, Checks and Balances.
-    'controlsAllAlphabetLetters', 'threeNonlandsShareStartingLetter', 'atLeastThreePlayersInGame',
-    // B28: the source card is in the command zone ('if Oloro is in the command zone'), or there or on the battlefield (eminence).
-    'sourceInCommandZone', 'sourceInCommandZoneOrOnBattlefield',
-    // RW3: no creature has attacked this turn (any player's).
-    'noCreatureAttackedThisTurn',
-    'notDealtCombatDamageSinceLastTurn',
-    'loyaltyAbilityActivatedThisTurn',
-    // O2B, S2A: Void (a nonland permanent left the battlefield this turn or a spell was warped this turn).
-    'voidThisTurn',
-    // An artifact entered the battlefield under the controller's control this turn.
-    'artifactEnteredThisTurn',
-    // Revolt: a permanent the controller controlled left the battlefield this turn (TN4).
-    'permanentLeftBattlefieldThisTurn',
-    // A1Q: the controller scried or surveilled this turn.
-    'scriedOrSurveilledThisTurn',
-    // P6.4E: Darkblade Agent (surveilled this turn) & Fractal Tender (controller put counter on source this turn).
-    'surveilledThisTurn',
-    'putCounterOnSourceThisTurn',
-    // TV3: the controller descended this turn (700.14).
-    'descendedThisTurn',
-    // W1D: the controller has an enduring story (Storied, `seat.hasEnduringStory`, marked at their end step by card-rules).
-    'enduringStory',
-    // MY1: the controller is the monarch (725); thereIsAMonarch: any live player is the monarch.
-    'isMonarch', 'thereIsAMonarch',
-    // B20: the controller was the monarch as the turn began (engine/b20-mechanics.mjs).
-    'wereMonarchAsTurnBegan',
-    // TT5: the controller committed a crime this turn (700.13).
-    'committedCrimeThisTurn',
-    // R1C: a card left the controller's graveyard this turn.
-    'cardLeftYourGraveyardThisTurn',
-    // A creature card was put into the controller's graveyard from anywhere this turn (event-based).
-    'creatureCardPutIntoYourGraveyardThisTurn',
-    // R1H: the controller (an opponent of the controller) lost life during the previous turn.
-    'youLostLifeLastTurn', 'opponentLostLifeLastTurn',
-    // R1J: the controller has completed a dungeon this game (309.7, completedDungeonSeatIds).
-    'completedDungeon',
-    // A4F: an opponent was dealt noncombat damage this turn (Grim Repriser); you played a card from exile this turn (Visions of Phyrexia).
-    'opponentDealtNoncombatDamageThisTurn', 'playedCardFromExileThisTurn',
-    // A5C: currently in an extra turn (Medomai the Ageless); TRK P12: controller has begun an extra turn this game (H.M.S. Bounty).
-    'isExtraTurn', 'begunExtraTurnThisGame',
-    // P6.4A: additive turn/source facts.
-    'opponentCreatureOrPlaneswalkerDealtExcessDamageThisTurn',
-    'opponentCastBlueOrBlackThisTurn',
-    'playedLandOrCastSpellNotFromHandThisTurn',
-    'carpetNotAddedManaThisTurn',
-    'attackedThisTurn',
-    'sourceNotSpiritLki',
-    'eventDiedWasExploitedBySource',
-    'eventLostPlayerAttackedByYourAssassinThisTurn',
-    // P6.5A: additive turn/board facts.
-    'opponentsControlNoCreatures',
-    'hadAnotherCreatureEnterLastTurn',
-    'castOrActivatedFromGraveyardThisTurn',
-    'noPermanentsLeftBattlefieldThisTurn',
-    'noCreaturesOnBattlefield',
-    'sourceExiledWithScreamCounter',
-    // P6.5B: additive turn/source facts.
-    'callToArmsColorNotStrictlyMostCommon',
-    'attackedByPlayerLastTurn',
-    'noncreatureDestroyedByOpponentThisTurn',
-    // P6.5E: Mindbreak Trap (opponent cast 3+ spells this turn).
-    'opponentCastThreeOrMoreSpellsThisTurn') }),
-  // The instruction's slot field holds a chosen object (an optional target,
-  // or the chosen damage source).
-  object({ filled: literal(...TARGET_SLOTS, ...LIST_SLOTS) }),
-  // The card is in this zone (of this player, when given) and matches the
-  // filter, read from the card's current characteristics.
-  // SU1: `source`: the ability's own card ("if this card is suspended").
-  object({ cardIn: object({ card: optional(string({ maxLength: 64 })), cardFrom: optional(string({ maxLength: 40 })), source: optional(literal(true)),
-    zone: literal('hand', 'graveyard', 'exile', 'library', 'battlefield'),
-    player: optional(PLAYER_REF), where: optional(OBJECT_FILTER) }) }),
-  // The card (in any zone, or a spell on the stack) shares a color with
-  // another card, or with the card imprinted on the source.
-  object({ sharesColor: object({ card: string({ maxLength: 64 }),
-    with: union(literal('sourceImprinted'), string({ maxLength: 64 })) }) }),
-  // The spell on the stack shares a color with any battlefield permanent matching `where`.
-  object({ sharesColorWith: object({ stackObject: string({ maxLength: 64 }), where: lazy(() => OBJECT_FILTER) }) }),
-  // The creature is currently declared as attacking a Battle permanent.
-  object({ attackingBattle: object({ card: union(string({ maxLength: 64 }), object({ binding: string({ maxLength: 40, pattern: /^[A-Za-z][A-Za-z0-9_]{0,39}$/ }) })) }) }),
-  // The card (in any zone) has the same name as the spell on the stack.
-  object({ sameName: object({ card: string({ maxLength: 64 }), stackObject: string({ maxLength: 64 }) }) }),
-  // An optional cost was paid for the resolving spell ("if this spell was
-  // kicked"), or for the source permanent as it was cast ("if it was kicked").
-  object({ costPaid: string({ maxLength: 40, pattern: /^[A-Za-z][A-Za-z0-9]{0,39}$/ }) }),
-  // P6.3A: whether this permanent's sneak cost was paid this turn (Karai, Future of the Foot).
-  object({ sneakCostPaidThisTurn: literal(true) }),
-  // P6.5C: Command the Stage — whether an opponent was dealt noncombat damage last turn.
-  object({ opponentDealtNoncombatDamageLastTurn: literal(true) }),
-  // EF4: the resolving spell was cast from this zone ("if this spell was cast
-  // from your hand", "from a graveyard"); a copy wasn't cast (707.10).
-  // 'notHand': it was cast, from anywhere other than your hand.
-  object({ castFrom: literal('hand', 'graveyard', 'notHand', 'exile', 'escape') }),
-  // V4: a spell cast this turn has this color as it was cast ("protection from each of that spell's colors"); `card`: its card id, or a binding such as the event's `eventCard`.
-  object({ spellHasColor: object({ card: union(string({ maxLength: 64 }), object({ binding: string({ maxLength: 40 }) })), color: literal('W', 'U', 'B', 'R', 'G') }) }),
-  // O9A: "if this spell was foretold": cast from exile for its foretell cost (the stack object's sourceZone).
-  object({ wasForetold: literal(true) }),
-  // AA1: Addendum — "if you cast this spell during your main phase" (a fact of the cast; false for a copy).
-  object({ castDuringYourMainPhase: literal(true) }),
-  // B9: whether `attacker` declared an attacker against `defender` this turn (Faramir, Prince of Ithilien).
-  object({ playerAttacked: object({ attacker: PLAYER_REF, defender: PLAYER_REF }) }),
-  // B3: "as long as you've rolled a 6 this turn" (server/engine/d20-tables.mjs): a die you rolled this turn showed the number.
-  object({ youRolledThisTurn: integer({ min: 1, max: 100 }) }),
-  // L9: "if it's night" / "if it's day" (726).
-  object({ dayNight: literal('day', 'night') }),
-  // V14: two or more cards in this binding share a card type ("two cards that share a card type").
-  object({ boundCardsShareCardType: string({ maxLength: 40, pattern: /^[A-Za-z][A-Za-z0-9_]{0,39}$/ }) }),
-  // B10: whether the source card dealt combat damage to a player this turn (works in graveyard too, Wave of Rats).
-  object({ sourceDealtCombatDamageToPlayerThisTurn: literal(true) }),
-  // RV45S: this ability's own card is still in the graveyard it went to ("you may exile it").
-  object({ sourceInGraveyard: literal(true) }),
-  // A10: whether any single source you controlled dealt at least N damage this turn (Dragon Cultist).
-  object({ anySourceYouControlledDealtAtLeast: integer({ min: 1, max: 100 }) }),
-  // P6.2D: whether the card held in a binding is currently in exile (Cosima, Uvilda).
-  object({ cardInExile: string({ maxLength: 40, pattern: /^[A-Za-z][A-Za-z0-9_]{0,39}$/ }) }),
-  // Stickers (#383): check sticker kind from triggering event or whether a bound putSticker placed a sticker.
-  object({ eventStickerKind: literal('name', 'ability', 'pt', 'art') }),
-  object({ boundStickerPlaced: string({ maxLength: 40, pattern: /^[A-Za-z][A-Za-z0-9_]{0,39}$/ }) }),
-  object({ not: CONDITION }),
-  object({ all: arrayOf(CONDITION, { min: 1, max: 8 }) }),
-  object({ any: arrayOf(CONDITION, { min: 1, max: 8 }) }),
-)
+export { CONDITION, CONDITION_SHAPE }
 
 const CARD_ZONE_FIELDS = Object.freeze({ hand: 'handCards', graveyard: 'graveyardCards', exile: 'exileCards',
   library: 'mainDeck', battlefield: 'battlefieldCards' })
@@ -693,15 +440,22 @@ export function evaluateCondition(ctx, condition) {
       const cardId = entry?.cardId
       if (typeof cardId !== 'string') continue
       let card = null
+      let onBattlefield = false
       for (const seat of ctx.seats) {
         for (const field of Object.values(CARD_ZONE_FIELDS)) {
           const found = (seat[field] ?? []).find((item) => item.id === cardId)
-          if (found) { card = found; break }
+          if (found) {
+            card = found
+            onBattlefield = field === 'battlefieldCards'
+            break
+          }
         }
         if (card) break
       }
-      const head = String(card?.type_line ?? lastKnownInformation(ctx, cardId)?.characteristics?.typeLine ?? '')
-        .split(/\s+[—-]/, 1)[0]
+      const typeLine = onBattlefield
+        ? deriveCardCharacteristics(card, ctx.turnState?.continuousEffects ?? [], ctx.seats, ctx.turnState)?.typeLine ?? card?.type_line
+        : card?.type_line ?? lastKnownInformation(ctx, cardId)?.characteristics?.typeLine
+      const head = String(typeLine ?? '').split(/\s+[—-]/, 1)[0]
       for (const word of head.split(/\s+/).map((w) => w.toLowerCase())) {
         if (!SHAREABLE_CARD_TYPES.has(word)) continue
         if (seen.has(word)) return true
@@ -854,6 +608,7 @@ export function evaluateCondition(ctx, condition) {
     if (condition.fact === 'afterCombat') {
       return ctx.turnState?.step === 'postcombatMain'
         || ctx.turnState?.step === 'end'
+        || ctx.turnState?.step === 'endStep'
         || ctx.turnState?.step === 'cleanup'
         || ctx.turnState?.combatOccurredThisTurn === true
     }
@@ -907,7 +662,11 @@ export function evaluateCondition(ctx, condition) {
       const seat = ctx.seats.find((s) => s.id === seatId)
       const letters = new Set()
       for (const perm of seat?.battlefieldCards ?? []) {
-        for (const ch of String(perm?.name ?? '').toLocaleLowerCase('en')) {
+        if (perm?.faceDown === true || perm?.isFaceDown === true || perm?.isMorphedFaceDown === true
+          || perm?.isDisguisedFaceDown === true || perm?.isManifestedFaceDown === true || perm?.isCloakedFaceDown === true) continue
+        const chars = deriveCardCharacteristics(perm, ctx.turnState?.continuousEffects ?? [], ctx.seats, ctx.turnState)
+        const name = chars?.name !== undefined ? String(chars.name ?? '') : String(perm?.name ?? '')
+        for (const ch of name.toLocaleLowerCase('en')) {
           if (ch >= 'a' && ch <= 'z') letters.add(ch)
         }
       }
@@ -986,9 +745,9 @@ export function evaluateCondition(ctx, condition) {
       return stamped(ctx.seats.flatMap((seat) => seat.battlefieldCards ?? []).find((card) => card.id === ctx.stackObject?.sourceCardId))
     }
     const handSize = ctx.turnState.handSizeAtTurnStartBySeatId?.[seatId]
-    return condition.fact === 'handEmptyAtTurnStart'
-      ? handSize === 0
-      : Number.isSafeInteger(handSize) && handSize > 0
+    if (condition.fact === 'handEmptyAtTurnStart') return handSize === 0
+    if (condition.fact === 'handNonemptyAtTurnStart') return Number.isSafeInteger(handSize) && handSize > 0
+    return false
   }
   if (condition.sourceInGraveyard === true) return sourceInGraveyard(ctx)
   if (condition.startedTurnUntapped === true) {

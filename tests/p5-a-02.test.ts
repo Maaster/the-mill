@@ -15,7 +15,7 @@ import { addSeat } from './support/table-helpers'
 import { getCounterAmount } from '../server/rules-state/rules-counters.mjs'
 import { costPartError } from '../server/engine/costs.mjs'
 import { getExtendedGoadingSeatIds } from '../server/engine/combat-restrictions.mjs'
-import { applyStaticControlEffects } from '../server/rules-state/rules-static-control.mjs'
+import { applyStaticControlEffects } from '../server/rules-state/control-effects.mjs'
 import { block as __imp_block_2, pass } from './support/combat-table'
 
 describe("a13a-no-piece", () => {

@@ -6,7 +6,7 @@
 const KINDS = ['white', 'blue', 'black', 'red', 'green', 'colorless']
 const COLORS = KINDS.slice(0, 5)
 // B4: `cave`, mana from a Cave spent.
-const RECORD_FIELDS = [...KINDS, 'snow', 'treasure', 'cave']
+const RECORD_FIELDS = [...KINDS, 'snow', 'treasure', 'cave', 'desert']
 
 // The record of a payment ({ white: 2, colorless: 1, ... }, plus optional `snow`, `treasure`).
 export function manaSpentRecord(payment) {

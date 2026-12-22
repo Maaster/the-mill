@@ -1,5 +1,5 @@
 import { recordPlayerBend } from '../domains/mana-rules.mjs'
-import { restoreSpellFaceCard } from '../../faces/spell-faces.mjs'
+import { restoreSpellFaceCard, setSpellCardColors } from '../../faces/spell-faces.mjs'
 import { addPlayerEffect, findPlayerEffects } from '../../rules-state/player-effects.mjs'
 import { getCardSpell, getPlayerStatics, cardHasRule } from '../../card-rules.mjs'
 import { findBattlefieldCard, hasLostAllAbilities } from '../../rules-characteristics.mjs'
@@ -556,4 +556,68 @@ export const landManaReplacementMark = defineOp({
     for (const { card } of resolveObjects(ctx, step.objects)) markLandManaReplacement(card, step.from, step.color)
     return undefined
   },
+})
+
+const ABILITY_KINDS = new Set(['activatedAbility', 'triggeredAbility'])
+export const sweepStack = defineOp({
+  op: 'sweepStack',
+  fields: {
+    action: literal('counter', 'exile'),
+    kind: literal('spells', 'abilities', 'spellsAndAbilities'),
+    controller: optional(literal('all', 'opponents', 'you')),
+    excludeSelf: optional(literal(true)),
+  },
+  execute(ctx, step) {
+    const stack = getRuntimeArray(ctx.turnState, 'stack')
+    const controllerFilter = step.controller ?? 'all'
+    const selfId = ctx.stackObject?.id
+    const selfController = ctx.stackObject?.controllerSeatId
+    const matching = [...stack].filter((item) => {
+      if (step.excludeSelf === true && item.id === selfId) return false
+      const isSpell = item.kind === 'spell'
+      const isAbility = ABILITY_KINDS.has(item.kind)
+      if (step.kind === 'spells' && !isSpell) return false
+      if (step.kind === 'abilities' && !isAbility) return false
+      if (step.kind === 'spellsAndAbilities' && !isSpell && !isAbility) return false
+      if (controllerFilter === 'opponents' && item.controllerSeatId === selfController) return false
+      if (controllerFilter === 'you' && item.controllerSeatId !== selfController) return false
+      return true
+    })
+    for (const item of matching) {
+      if (step.action === 'counter') {
+        counter.execute(ctx, { stackObject: item.id })
+      } else if (item.kind === 'spell') {
+        exileSpellFromStack.execute(ctx, { stackObject: item.id })
+      } else {
+        // Abilities cannot be exiled; remove them only if countering.
+        counter.execute(ctx, { stackObject: item.id })
+      }
+    }
+    return undefined
+  },
+  describe: (step) => `${step.action} all ${step.kind} on the stack`,
+})
+
+export const setStackSpellColors = defineOp({
+  op: 'setStackSpellColors',
+  fields: {
+    stackObject: string({ maxLength: 64 }),
+    colors: arrayOf(literal('W', 'U', 'B', 'R', 'G'), { min: 0, max: 5 }),
+    // B25: "until end of turn" (400.7a: the permanent the spell becomes keeps the color that long).
+    duration: optional(literal('untilEndOfTurn')),
+  },
+  execute(ctx, step) {
+    const stack = getRuntimeArray(ctx.turnState, 'stack')
+    const item = stack.find((entry) => entry.id === step.stackObject && entry.kind === 'spell')
+    if (!item) return undefined
+    const nextColors = [...step.colors]
+    item.colorOverride = nextColors
+    if (step.duration) item.colorOverrideDuration = step.duration
+    else delete item.colorOverrideDuration
+    // B25, RV45S: the card keeps its own colors, for the permanent it becomes (its color then comes from the effect, 400.7a).
+    if (item.cardSnapshot && typeof item.cardSnapshot === 'object') item.cardSnapshot = setSpellCardColors(item.cardSnapshot, nextColors)
+    ctx.events.push({ type: 'spell-colors-changed', stackObjectId: item.id, colors: nextColors })
+    return undefined
+  },
+  describe: (step) => `set stack spell colors to [${step.colors.join(', ')}]`,
 })

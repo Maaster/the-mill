@@ -58,12 +58,18 @@ const PUBLIC_FACE_DOWN_RUNTIME_KEYS = new Set([
   'loreCounters',
   'levelCounters',
   // Public face-down mechanism flags (CR 708.2, 708.6, 702.75a, 702.143a)
+  'isFaceDown',
   'isMorphedFaceDown',
+  'isMegamorphFaceDown',
   'isDisguisedFaceDown',
   'isManifestedFaceDown',
   'isCloakedFaceDown',
   'isIllusionaryMaskFaceDown',
+  'isArtifactCreature55FaceDown',
   'isCybershipCybermanFaceDown',
+  'isForestLandFaceDown',
+  'isHorrorFaceDown',
+  'isMagarFaceDown',
   'isForetoldFaceDown',
   'isHideawayFaceDown',
   'hideawaySourceCardId',
@@ -141,22 +147,7 @@ export function isCardFaceDown(card) {
 export function isPermanentActiveFaceUp(card) {
   if (!card || typeof card !== 'object') return false
   if (card.isPhasedOut === true) return false
-  if (card.isFlipped === true
-    || card.isFaceDown === true
-    || card.isMorphedFaceDown === true
-    || card.isDisguisedFaceDown === true
-    || card.isManifestedFaceDown === true
-    || card.isCloakedFaceDown === true
-    || card.isMegamorphFaceDown === true
-    || card.isIllusionaryMaskFaceDown === true
-    || card.isArtifactCreature55FaceDown === true
-    || card.isCybershipCybermanFaceDown === true
-    || card.isHorrorFaceDown === true
-    || card.isForestLandFaceDown === true
-    || card.isMagarFaceDown === true) {
-    return false
-  }
-  return true
+  return !isFaceDownPermanent(card)
 }
 
 // Shared predicate for whether a stack object represents a face-down spell or
@@ -191,21 +182,48 @@ export function hideFaceDownCardIdentity(card, faceDownKind = 'creature') {
       hiddenCard[key] = card[key]
     }
   }
-  const base = {
-    ...hiddenCard,
-    name: 'Face-down card',
-    type_line: faceDownKind === 'card' ? 'Card' : 'Creature',
-    scryfall_uri: '',
-    imageUrl: '/card-back.webp',
-  }
   if (faceDownKind === 'card') {
-    return base
+    return {
+      ...hiddenCard,
+      name: 'Face-down card',
+      type_line: 'Card',
+      scryfall_uri: '',
+      imageUrl: '/card-back.webp',
+    }
   }
+  if (card.isForestLandFaceDown === true) {
+    return {
+      ...hiddenCard,
+      name: 'Face-down card',
+      type_line: 'Land — Forest',
+      scryfall_uri: '',
+      imageUrl: '/card-back.webp',
+      colors: [],
+      keywords: [],
+    }
+  }
+  const isArtifact55 = card.isArtifactCreature55FaceDown === true
+  const isCyberman = card.isCybershipCybermanFaceDown === true
+  const isHorror = card.isHorrorFaceDown === true
+  const isMagar = card.isMagarFaceDown === true
+  const typeLine = isCyberman
+    ? 'Artifact Creature — Cyberman'
+    : isArtifact55
+      ? 'Artifact Creature'
+      : isHorror
+        ? 'Creature — Horror'
+        : 'Creature'
+  const power = isArtifact55 ? '5' : isMagar ? '3' : '2'
+  const toughness = isArtifact55 ? '5' : isMagar ? '3' : '2'
   const hasWardTwo = card.isCloakedFaceDown === true || card.isDisguisedFaceDown === true
   return {
-    ...base,
-    power: '2',
-    toughness: '2',
+    ...hiddenCard,
+    name: 'Face-down card',
+    type_line: typeLine,
+    scryfall_uri: '',
+    imageUrl: '/card-back.webp',
+    power,
+    toughness,
     colors: [],
     keywords: hasWardTwo ? ['Ward'] : [],
     ...(hasWardTwo ? { keywordValues: { Ward: 2 } } : {}),

@@ -11,29 +11,23 @@ import {
   sacrificePermanentForRules,
 } from '../../../rules-state.mjs'
 import { replacedCounterAmount } from '../../../rules-state/counter-replacements.mjs'
-import { adjustPermanentCounter, getCounterAmount, getPermanentCounterTypes } from '../../../rules-state/rules-counters.mjs'
+import {
+  adjustPermanentCounter,
+  getCounterAmount,
+  getPermanentCounterTypes,
+} from '../../../rules-state/rules-counters.mjs'
 import { destroyForRules } from '../../../rules-state/rules-destruction.mjs'
 import { moveCardToExile } from '../../../table/card-movement.mjs'
 import { triggeredAbility } from '../../ability-builders.mjs'
 import { wasBlockedByThisTurn } from '../../domains/choices-and-players.mjs'
-import { linkExiledCard } from '../../exile-and-escape-helpers.mjs'
 import { evaluateQuantity, QUANTITY } from '../../quantities.mjs'
-import { BINDING_NAME, OBJECT_SET, resolveObjects, resolvePlayer } from '../../refs.mjs'
+import { BINDING_NAME, OBJECT_SET, resolveObjects } from '../../refs.mjs'
 import { runResumableDrawBatch } from '../../resumable-events.mjs'
 import { arrayOf, boolean, integer, json, literal, optional, string } from '../../schema.mjs'
 import { defineOp } from '../define.mjs'
-import { changeExiledCardTimeCounters } from '../time-counters.mjs'
-import {
-  adaptP64fDecision,
-  apnapSeats,
-  defineAdaptedOp,
-  normalizeP64fAnswer,
-  pickedIds,
-  readBoundString,
-  readFirstCardId,
-} from './op-context-helpers.mjs'
-import { pushContinuous } from './op-continuous-helpers.mjs'
-import { lookupCardAcrossZones } from './op-zone-helpers.mjs'
+import { changeExiledCardTimeCounters } from '../counters.mjs'
+import { defineAdaptedOp, pickedIds, readBoundString, readFirstCardId } from './op-context-helpers.mjs'
+import { pushContinuous } from './op-zone-helpers.mjs'
 import { randomUUID } from 'node:crypto'
 
 function counterKindsOnTarget(found) {

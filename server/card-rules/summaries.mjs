@@ -1,40 +1,16 @@
-import { getGrantedBeamMeUp } from '../engine/damage-history.mjs'
 import { printedManaCost } from '../engine/object-characteristics.mjs'
-
-import { ruleOfActive, normalizeSpell } from '../engine/card-definition.mjs'
+import { ruleOfActive } from '../engine/card-definition.mjs'
 import {
   getGrantedEncoreSummary,
   parseKeywordManaFallback,
 } from '../engine/domains/ability-grants-and-emblems.mjs'
-import {
-  getGrantedEncoreP65a,
-  getGrantedHarmonizeCost,
-  getGrantedReplicateCostP65a,
-} from '../engine/domains/trigger-and-counter-statics.mjs'
+import { getGrantedEncoreP65a } from '../engine/domains/trigger-and-counter-statics.mjs'
 import { exhaustReusable, grantedNinjutsu, powerUpAvailable } from '../engine/keyword-action-costs.mjs'
-import { spellFaceKind, spellFaceView } from '../faces/spell-faces.mjs'
-import { isModalPermanentBack, modalBackCost, modalBackView } from '../faces/modal-faces.mjs'
 import { twoTypeCyclingSearch } from '../engine/player-and-venture-rules.mjs'
-import { describeCostPart, spellLifeCostOffers } from '../engine/cost-labels.mjs'
 import {
   isCreateTokensInstruction,
   isDealDamageToEachOpponentInstruction,
-  isDestroyCreatureInstruction,
-  isDestroyPermanentInstruction,
-  isExileCreatureInstruction,
-  isExilePermanentInstruction,
 } from '../../shared/program-inspect.ts'
-import { targetGroupDeclarations } from '../engine/target-groups.mjs'
-import { offersSpellOrPermanent } from '../engine/target-group-choice.mjs'
-import {
-  combinedClientTargetKind,
-  declaredStackKinds,
-  declaredTargetClientKind,
-  declaredTargetsOf,
-  modeTargetsOffered,
-  pairedTargetDeclarations,
-  spellTargetsOffered,
-} from '../rules-stack/declared-targets.mjs'
 import { matchesObject } from '../engine/filters.mjs'
 import {
   deriveCardCharacteristics,
@@ -48,11 +24,8 @@ import {
 } from '../rules-characteristics.mjs'
 import { craftKeywordAbility } from '../engine/craft.mjs'
 import { graveyardKeywordGrants } from '../rules-casting/graveyard-cast-statics.mjs'
-import { graveyardCastStatic } from '../rules-casting/graveyard-cast-statics.mjs'
-import { clientDivideAmount } from '../rules-targeting/target-inference.mjs'
 import {
   cardHasRule,
-  getCardAdventureSpellDefinition,
   getCardLandRulesDefinition,
   getCardRuleDefinition,
   getCardSpell,
@@ -60,367 +33,8 @@ import {
   parseFixedManaCost,
   textFactsOf,
 } from './surfaces.mjs'
-import { getBattlefieldContinuousEffects } from './statics.mjs'
 
-// The client's summary of a card's spell. A split card's summary is its
-// first half's, plus `splitFaces`: each half's own summary, which the cast
-// dialog switches to once the caster picks a half (choices.splitFaceIndex).
-export function getCardSpellSummary(card, seats = [], turnState = {}, controllerSeatId) {
-  const summary = spellSummaryFor(card, seats, turnState, controllerSeatId, 0)
-  // MF1: an Adventure's, Omen's, or Vengeance's spell face, cast instead of the permanent
-  // (choices.adventureFaceIndex). Vengeance faces are cast only from the graveyard.
-  const spellFace = summary ? normalizeSpell(getCardAdventureSpellDefinition(card, 1)) : null
-  const faceKind = spellFace ? spellFaceKind(card, 1) : null
-  if (spellFace && (faceKind || card.prepareCopy)) {
-    const view = spellFaceView(card, 1, spellFace)
-    const faceSummary = spellSummaryFor(view, seats, turnState, controllerSeatId, 0, spellFace)
-    return {
-      ...summary,
-      ...(faceKind === 'vengeance' && spellFace.cost?.mana ? { vengeanceCost: { ...spellFace.cost.mana } } : {}),
-      spellFaces: [null, {
-        name: view.name,
-        manaCostText: view.mana_cost,
-        ...(faceKind === 'vengeance' ? { vengeance: true } : {}),
-        ...faceSummary,
-      }],
-    }
-  }
-  // T2: a modal double-faced card's nonland permanent back face (choices.modalBackFace).
-  if (summary && isModalPermanentBack(card) && modalBackCost(card)) {
-    const view = modalBackView(card)
-    const backSpell = getCardSpell(view)
-    const frontSpell = getCardSpell(card, 0)
-    const mergedBack = backSpell ? { ...backSpell, castOptions: { ...backSpell.castOptions, ...frontSpell?.castOptions } } : null
-    const backSummary = spellSummaryFor(view, seats, turnState, controllerSeatId, 0, mergedBack)
-    if (backSummary) {
-      return { ...summary, modalBackFace: { name: card.card_faces?.[1]?.name ?? view.name, manaCostText: view.mana_cost, ...backSummary } }
-    }
-  }
-  if (!summary || getCardSpell(card, 0)?.face.split !== true) return summary
-  const splitFaces = [0, 1].map((index) => ({
-    name: card.card_faces?.[index]?.name ?? `Half ${index + 1}`,
-    ...spellSummaryFor(card, seats, turnState, controllerSeatId, index),
-  }))
-  // EK4: an Aftermath half is cast from the graveyard ("Cast with Aftermath").
-  const aftermathCost = splitFaces[1]?.aftermathCost
-  return { ...summary, ...(aftermathCost ? { aftermathCost } : {}), splitFaces }
-}
-
-function spellSummaryFor(card, seats, turnState, controllerSeatId, faceIndex, faceSpell = null) {
-  const spell = faceSpell ?? getCardSpell(card, faceIndex)
-  if (!spell) return null
-  const ruleDefinition = getCardRuleDefinition(card)
-  const ownerSeatId = Number.isSafeInteger(controllerSeatId)
-    ? controllerSeatId
-    : Number.isSafeInteger(card?.ownerSeatId)
-      ? card.ownerSeatId
-      : seats.find((seat) => [seat.handCards, seat.graveyardCards, seat.exileCards, seat.mainDeck]
-        .some((zone) => zone?.some((item) => item.id === card?.id)))?.id
-  const casterHasStatuary = seats.find((seat) => seat.id === ownerSeatId)?.battlefieldCards
-    ?.some((permanent) =>
-      cardHasRule(permanent, 'grantsImproviseToNonartifactSpells') === true) === true
-  const hasGrantedImprovise = casterHasStatuary
-    && !/\bArtifact\b/i.test(deriveCardCharacteristics(
-      card,
-      getBattlefieldContinuousEffects(seats),
-      seats,
-      turnState,
-    ).typeLine.split(/\s+[—-]/, 1)[0])
-  // RV43: the Defilers' optional life payments, with the name of the permanent that offers each.
-  const payer = seats.find((seat) => seat.id === ownerSeatId)
-  const lifeCostOffers = (payer?.battlefieldCards ?? []).some((permanent) => getCardRuleDefinition(permanent)?.spellLifeCosts)
-    ? spellLifeCostOffers(seats, ownerSeatId, deriveCardCharacteristics(card, getBattlefieldContinuousEffects(seats), seats, turnState),
-      (permanent) => hasLostAllAbilities(permanent, seats, turnState) ? null : getCardRuleDefinition(permanent))
-      .map((offer) => ({ ...offer, sourceName: payer.battlefieldCards.find((permanent) => permanent.id === offer.sourceCardId)?.name ?? '' }))
-    : []
-  const hasFlash = spell.permanent.type === 'creature'
-    && Array.isArray(card?.keywords)
-    && card.keywords.some((keyword) => keyword.toLocaleLowerCase('en') === 'flash')
-  const targetPermanentFilter = spell.effect
-    ?.find((instruction) =>
-      isDestroyPermanentInstruction(instruction) || isExilePermanentInstruction(instruction))?.targetFilter
-    // SN5: an Aura's "Enchant artifact [or creature]".
-    ?? spell.target.permanentFilter
-  const targetCreatureFilter = spell.effect
-    ?.find((instruction) =>
-      isDestroyCreatureInstruction(instruction) || isExileCreatureInstruction(instruction))?.targetFilter
-  const targetCreaturePower = spell.effect
-    ?.find((instruction) =>
-      isDestroyCreatureInstruction(instruction) || isExileCreatureInstruction(instruction))?.targetPower
-  // A spell whose effect programs declare its target (imported and authored
-  // definitions) has no legacy targetKind; the client picks by a derived one.
-  const modeTargetKinds = Array.isArray(spell.modes)
-    ? spell.modes.map((mode) => combinedClientTargetKind(declaredTargetsOf(mode.instructions).map((target) =>
-      spell.modeCount && target.zone === 'graveyard' ? 'graveyardCard' : declaredTargetClientKind(target))))
-    : []
-  const declaredClientKind = spell.target.kind !== undefined || spell.modeCount ? undefined
-    : combinedClientTargetKind([...declaredTargetsOf(spell.effect).map(declaredTargetClientKind),
-      ...modeTargetKinds.filter((kind) => kind !== undefined)])
-  const targetStackKinds = declaredClientKind === 'spell' ? declaredStackKinds(declaredTargetsOf(spell.effect)) : undefined
-  // "Up to N targets": the client asks for the cards as a list.
-  // TT1: a first and a second card target, each with its own requirements.
-  const declared = declaredTargetsOf(spell.effect)
-  // Target groups (engine/target-groups.mjs): the server offers each one as the spell is cast (engine/target-group-choice.mjs).
-  // So is a spell-or-permanent target, also a mode's.
-  const targetGroups = spell.target.kind === undefined && !spell.modeCount && (targetGroupDeclarations(declared) !== null
-    || offersSpellOrPermanent([declared, ...(spell.modes ?? []).map((mode) => declaredTargetsOf(mode.instructions))])) || spellTargetsOffered(spell)
-  const pairedDeclarations = !targetGroups && spell.target.kind === undefined && !spell.modeCount ? pairedTargetDeclarations(declared) : null
-  // TQ1: an optional second paired target isn't a counted target.
-  const modeHasGroups = (mode) => offersSpellOrPermanent([declaredTargetsOf(mode.instructions)])
-    || Boolean(spell.modeCount) && (modeTargetsOffered(mode) || targetGroupDeclarations(declaredTargetsOf(mode.instructions)) !== null)
-  const countedTarget = pairedDeclarations || targetGroups ? undefined
-    : declaredTargetsOf(spell.effect).find((target) => Number.isSafeInteger(target.maxTargets))
-  const divideAmount = clientDivideAmount(seats, turnState, controllerSeatId, card, countedTarget)
-  const pairedTargetRequirements = pairedDeclarations
-    ? pairedDeclarations.map((target) => ({
-      ...Object.fromEntries(Object.entries(target).filter(([key]) => key.startsWith('require') || key === 'where')),
-      // ST1: a target that may also be a player ("target player or
-      // planeswalker", "any target"): the client lists the players too;
-      // ST3: a player only ("target player"), only the players.
-      ...(target.seatId !== undefined ? { allowPlayers: true } : {}),
-      ...(target.cardId === undefined && target.stackObjectId === undefined ? { playersOnly: true } : {}),
-      // TQ1: "up to one target ...": the client offers to choose none.
-      ...(target.minTargets === 0 ? { optional: true } : {}),
-      // SV2: a target chosen only with (or only without) the kicker paid: the
-      // client offers to choose none, and the server checks which applies.
-      ...(target.kickedTargets === 1 ? { optional: true, onlyIfKicked: true } : {}),
-      ...(target.kickedTargets === 0 ? { optional: true, unlessKicked: true } : {}),
-      // GT1: a card in a graveyard: the client lists the graveyards' cards.
-      ...(target.zone === 'graveyard' ? { graveyard: true } : {}),
-      // SV6: a spell on the stack: the client lists the spells.
-      ...(target.stackObjectId !== undefined ? { stackSpell: true } : {}),
-    }))
-    : null
-  return {
-    speed: spell.speed,
-    targetKind: targetGroups ? undefined : countedTarget?.zone === 'graveyard' ? 'graveyardCard'
-      // ST3: two paired targets the client asks for one by one, whatever kinds they are.
-      : spell.target.kind ?? declaredClientKind ?? (pairedTargetRequirements ? 'creatureOrPlayer' : undefined),
-    // Casting costs beyond the mana cost, for the cast dialog.
-    ...(spell.cost.additional?.length ? { additionalCosts: spell.cost.additional.map(describeCostPart) } : {}),
-    // NK1: paid beside the flashback cost's mana.
-    ...(spell.castOptions.flashbackParts?.length ? { flashbackCosts: spell.castOptions.flashbackParts.map(describeCostPart) } : {}),
-    ...(spell.cost.additionalChoice?.length
-      ? { additionalCostChoices: spell.cost.additionalChoice.map((choice) => choice.map(describeCostPart)) } : {}),
-    // "You may pay ... rather than pay this spell's mana cost": each alternative's
-    // parts (whether its condition holds is checked when casting).
-    ...(spell.cost.alternatives?.length
-      ? { alternativeCosts: spell.cost.alternatives.map((alternative) => alternative.parts.map(describeCostPart)) } : {}),
-    // Optional costs ("Kicker {2}{R}"), each with its name.
-    ...(spell.cost.optional?.length
-      ? { optionalCosts: spell.cost.optional.map((cost) => ({ id: cost.id, parts: cost.parts.map(describeCostPart) })) } : {}),
-    ...(countedTarget ? {
-      // GT5: with the kicker paid, a larger count (the server checks which applies).
-      // RV45: an amount of 0 (or an X that may be 0) is divided among no targets.
-      targetCount: { min: divideAmount === 0 || divideAmount === 'X' ? 0 : Math.min(countedTarget.minTargets, countedTarget.kickedMinTargets ?? countedTarget.minTargets), max: divideAmount === 0 ? 0 : Math.max(countedTarget.maxTargets, countedTarget.kickedTargets ?? 0) },
-      targetRequirements: Object.fromEntries(Object.entries(countedTarget)
-        .filter(([key]) => key.startsWith('require') || key === 'where')),
-      ...(countedTarget.seatId === 'targetSeat' ? { targetCountPlayers: true } : {}),
-      // "X target ..." / "up to X target ...": the count is limited by X (XT1).
-      ...(countedTarget.xTargets ? { targetCountX: countedTarget.xTargets } : {}),
-      ...(divideAmount !== undefined ? { targetDivideAmount: divideAmount } : {}),
-      // GT3: "with total mana value 3 or less".
-      ...(Number.isSafeInteger(countedTarget.maxTotalManaValue) ? { targetMaxTotalManaValue: countedTarget.maxTotalManaValue } : {}),
-    } : {}),
-    ...(targetStackKinds ? { targetStackKinds } : {}),
-    ...(pairedTargetRequirements ? { pairedTargetRequirements } : {}),
-    // A single declared target's filter ("target nonland permanent with mana
-    // value 3 or less"), for the client's target list.
-    ...(targetGroups ? { targetGroups: true } : {}),
-    ...(!countedTarget && !targetGroups && declaredTargetsOf(spell.effect)[0]?.where && spell.traits?.kickerWidensStackTarget !== true
-      ? { targetWhere: structuredClone(declaredTargetsOf(spell.effect)[0].where) } : {}),
-    ...(spell.target.permanentWhere ? { targetWhere: structuredClone(spell.target.permanentWhere) } : {}),
-    ...(targetPermanentFilter && targetPermanentFilter !== 'nonlandPermanent'
-      ? { targetPermanentFilter }
-      : {}),
-    ...(targetCreatureFilter ? { targetCreatureFilter } : {}),
-    ...(Number.isSafeInteger(targetCreaturePower) ? { targetCreaturePower } : {}),
-    ...(spell.target.aftermathKind !== undefined
-      ? { aftermathTargetKind: spell.target.aftermathKind }
-      : {}),
-    ...(spell.target.controller ? { targetController: spell.target.controller } : {}),
-    ...(spell.permanent.aura === true ? { aura: true } : {}),
-    ...(spell.permanent.livingWeapon ? { livingWeapon: true } : {}),
-    ...(spell.castOptions.offspring ? { offspringCost: spell.castOptions.offspring } : {}),
-    ...(spell.castOptions.mayhem ? { mayhemCost: spell.castOptions.mayhem } : {}),
-    ...(spell.castOptions.freerunning ? { freerunningCost: spell.castOptions.freerunning } : {}),
-    ...(spell.castOptions.prowl ? { prowlCost: spell.castOptions.prowl } : {}),
-    ...(spell.castOptions.miracle ? { miracleCost: spell.castOptions.miracle } : {}),
-    ...(spell.castOptions.sneak ? { sneakCost: spell.castOptions.sneak } : {}),
-    ...(spell.readAhead === true ? { readAhead: true } : {}),
-    ...(spell.castOptions.impending
-      ? { impendingCost: spell.castOptions.impending, impendingAmount: spell.castOptions.impendingAmount }
-      : {}),
-    ...(spell.castOptions.webSlinging ? { webSlingingCost: spell.castOptions.webSlinging } : {}),
-    ...(spell.cost.compleated === true ? { compleated: true } : {}),
-    ...(spell.cipher === true ? { cipher: true } : {}),
-    ...(spell.cost.phyrexianMana ? { phyrexianManaSymbols: spell.cost.phyrexianMana } : {}),
-    ...(spell.readAheadFinalChapter
-      ? { readAheadFinalChapter: spell.readAheadFinalChapter }
-      : {}),
-    ...(spell.offering ? { offering: true } : {}),
-    ...(spell.offeringSubtype ? { offeringSubtype: spell.offeringSubtype } : {}),
-    ...(spell.prowlSubtype ? { prowlSubtype: spell.prowlSubtype } : {}),
-    ...(spell.prowlSubtypes ? { prowlSubtypes: spell.prowlSubtypes } : {}),
-    ...(spell.castOptions.prototype ? { prototypeCost: spell.castOptions.prototype } : {}),
-    ...(spell.castOptions.morph ? { morphCost: spell.castOptions.morph } : {}),
-    ...(spell.castOptions.bestow ? { bestowCost: spell.castOptions.bestow } : {}),
-    ...(spell.castOptions.harmonize || getGrantedHarmonizeCost(card, turnState, getCardSpell)
-      ? { harmonizeCost: spell.castOptions.harmonize ?? getGrantedHarmonizeCost(card, turnState, getCardSpell) } : {}),
-    ...(() => {
-      const granted = !spell.castOptions.beamMeUp
-        ? getGrantedBeamMeUp(seats, turnState, ownerSeatId, card, { getCardSpell, cardHasRule, hasLostAllAbilities })
-        : null
-      const cost = spell.castOptions.beamMeUp ?? granted?.manaCost
-      if (!cost) return {}
-      const ownerSeat = Array.isArray(seats) && Number.isSafeInteger(ownerSeatId)
-        ? seats.find((entry) => entry.id === ownerSeatId)
-        : null
-      const prohibitedIds = ownerSeat && turnState
-        ? (ownerSeat.battlefieldCards ?? [])
-          .filter((perm) => deriveCardCharacteristics(perm, turnState.continuousEffects ?? [], seats, turnState)?.cantBeBeamedUp === true)
-          .map((perm) => perm.id)
-        : []
-      const excludeCardIds = [...new Set([...(granted?.excludeCardIds ?? []), ...prohibitedIds])]
-      return {
-        beamMeUpCost: cost,
-        ...(excludeCardIds.length ? { beamMeUpExcludeCardIds: excludeCardIds } : {}),
-      }
-    })(),
-    ...(() => {
-      const granted = getGrantedReplicateCostP65a(seats, turnState, controllerSeatId, card, { cardHasRule, hasLostAllAbilities, getCardSpell, getCardRuleDefinition })
-      return granted ? { replicateCost: granted } : {}
-    })(),
-    ...(spell.castOptions.squad ? { squadCost: spell.castOptions.squad } : {}),
-    ...(spell.castOptions.disturb ? { disturbCost: spell.castOptions.disturb, disturb: true } : {}),
-    ...(spell.castOptions.moreThanMeetsTheEye
-      ? {
-        moreThanMeetsTheEyeCost: spell.castOptions.moreThanMeetsTheEye,
-        moreThanMeetsTheEye: true,
-      }
-      : {}),
-    ...(spell.castOptions.recover ? { recoverCost: spell.castOptions.recover } : {}),
-    ...(spell.spree ? { spree: true } : {}),
-    ...(spell.tiered ? { tiered: true } : {}),
-    ...(Number.isSafeInteger(spell.teamwork) ? { teamwork: spell.teamwork } : {}),
-    ...(spell.permanent.sunburst ? { sunburst: true } : {}),
-    ...(spell.castOptions.disguise ? { disguiseCost: spell.castOptions.disguise } : {}),
-    ...(spell.demonstrate ? { demonstrate: true } : {}),
-    ...(spell.epic ? { epic: true } : {}),
-    ...(spell.paradigm ? { paradigm: true } : {}),
-    ...(spell.castOptions.awaken ? { awakenCost: spell.castOptions.awaken } : {}),
-    ...(spell.castOptions.awakenAmount !== undefined ? { awakenAmount: spell.castOptions.awakenAmount } : {}),
-    ...(spell.casualty !== undefined ? { casualty: spell.casualty } : {}),
-    ...(spell.conspire ? { conspire: true } : {}),
-    ...(spell.castOptions.gift ? { gift: structuredClone(spell.castOptions.gift) } : {}),
-    ...(spell.castOptions.overload ? { overloadCost: spell.castOptions.overload } : {}),
-    ...(spell.castOptions.foretell ? { foretellCost: spell.castOptions.foretell } : {}),
-    // PO1: the cost for each target beyond the first; what the card may be spliced onto.
-    ...(spell.castOptions.strive ? { striveCost: spell.castOptions.strive } : {}),
-    ...(spell.castOptions.splice ? { splice: structuredClone(spell.castOptions.splice) } : {}),
-    ...(spell.cost.noMana === true ? { noManaCost: true } : {}),
-    ...(spell.cost.x ? { variableManaCost: true } : {}),
-    // RV43: "Kicker {X}": the cast dialog asks X while the kicker is checked.
-    ...(spell.traits?.kickerX ? { kickerX: true } : {}),
-    // RV43: the Defilers' life payments this spell may take, for the cast dialog.
-    ...(lifeCostOffers.length ? { lifeCostOffers } : {}),
-    ...(hasFlash ? { flash: true } : {}),
-    // KC5: castable at instant speed for {N} more.
-    ...(spell.traits?.flashCost ? { flashCost: structuredClone(spell.traits.flashCost) } : {}),
-    ...(spell.castOptions.kicker ? { kickerCost: spell.castOptions.kicker } : {}),
-    ...(spell.castOptions.buyback ? { buybackCost: spell.castOptions.buyback } : {}),
-    ...(spell.castOptions.blitz ? { blitzCost: spell.castOptions.blitz } : {}),
-    ...(spell.castOptions.blitzLifePayment ? { blitzLifePayment: spell.castOptions.blitzLifePayment } : {}),
-    ...(spell.castOptions.dash ? { dashCost: spell.castOptions.dash } : {}),
-    ...(spell.castOptions.spectacle ? { spectacleCost: spell.castOptions.spectacle } : {}),
-    ...(spell.castOptions.surge ? { surgeCost: spell.castOptions.surge } : {}),
-    ...(spell.modeCount ? { modeCount: { ...spell.modeCount } } : {}),
-    ...(Array.isArray(spell.modes)
-      ? {
-        modes: spell.modes.map((mode, index) => ({
-          label: mode.label,
-          ...(modeHasGroups(mode) ? { targetGroups: true } : {}),
-          ...(modeTargetKinds[index] && !modeHasGroups(mode) ? { targetKind: modeTargetKinds[index] } : {}),
-          ...(spell.modeCount && !modeHasGroups(mode) && declaredTargetsOf(mode.instructions)[0] ? {
-            targetRequirements: Object.fromEntries(Object.entries(declaredTargetsOf(mode.instructions)[0])
-              .filter(([key]) => key.startsWith('require') || key === 'where')),
-            // EB1: "up to two target ..." in a mode: the client asks for a list.
-            ...(Number.isSafeInteger(declaredTargetsOf(mode.instructions)[0].maxTargets) ? {
-              targetCount: { min: declaredTargetsOf(mode.instructions)[0].minTargets,
-                max: declaredTargetsOf(mode.instructions)[0].maxTargets },
-              ...(declaredTargetsOf(mode.instructions)[0].sameController === true ? { targetSameController: true } : {}),
-            } : {}),
-          } : {}),
-          ...(mode.cost ? { cost: structuredClone(mode.cost) } : {}),
-        })),
-      }
-      : {}),
-    ...(spell.castOptions.aftermath ? { aftermathCost: spell.castOptions.aftermath } : {}),
-    ...(spell.castOptions.entwine ? { entwineCost: spell.castOptions.entwine } : {}),
-    ...(spell.castOptions.escalate ? { escalateCost: spell.castOptions.escalate } : {}),
-    ...(spell.castOptions.fuse ? { fuseCost: spell.castOptions.fuse } : {}),
-    ...(spell.castOptions.cleave ? { cleaveCost: spell.castOptions.cleave } : {}),
-    ...(spell.traits.cantBeCountered ? { cantBeCountered: true } : {}),
-    ...(spell.traits.rebound ? { rebound: true } : {}),
-    ...(spell.permanent.riot ? { riot: true } : {}),
-    ...(spell.permanent.backup ? { backup: spell.permanent.backup } : {}),
-    ...(spell.permanent.amplify ? { amplify: spell.permanent.amplify } : {}),
-    ...(Array.isArray(spell.cost.hybridMana)
-      ? { hybridManaSymbols: structuredClone(spell.cost.hybridMana) }
-      : {}),
-    ...(spell.castOptions.buyback ? { buybackCost: spell.castOptions.buyback } : {}),
-    ...(spell.castOptions.blitz ? { blitzCost: spell.castOptions.blitz } : {}),
-    ...(spell.castOptions.blitzLifePayment ? { blitzLifePayment: spell.castOptions.blitzLifePayment } : {}),
-    ...(spell.castOptions.evoke ? { evokeCost: spell.castOptions.evoke } : {}),
-    ...(spell.castOptions.emerge ? { emergeCost: spell.castOptions.emerge } : {}),
-    ...(spell.castOptions.escape ? { escapeCost: spell.castOptions.escape } : {}),
-    ...(spell.castOptions.escapeExileCount ? { escapeExileCount: spell.castOptions.escapeExileCount } : {}),
-    // PZ2: escape a permanent grants: the card's mana cost and three other cards.
-    ...(!spell.castOptions.escape && graveyardKeywordGrants(seats, turnState, card, 'escape').length
-      ? { escapeCost: { ...(spell.cost.mana ?? { generic: 0 }) }, escapeExileCount: 3 } : {}),
-    ...(spell.castOptions.confessionDialEscape
-      ? { confessionDialEscapeCost: spell.castOptions.confessionDialEscape,
-        confessionDialEscapeExileCount: spell.castOptions.confessionDialEscapeExileCount } : {}),
-    ...(spell.castOptions.grimCaptainEscape
-      ? { grimCaptainEscapeCost: spell.castOptions.grimCaptainEscape,
-        grimCaptainEscapeExileCount: spell.castOptions.grimCaptainEscapeExileCount } : {}),
-    ...(spell.castOptions.jumpStart || graveyardKeywordGrants(seats, turnState, card, 'jumpStart').length ? { jumpStart: true } : {}),
-    // PZ2: also retrace a permanent grants to the card in your graveyard.
-    ...(spell.castOptions.retrace || graveyardKeywordGrants(seats, turnState, card, 'retrace').length ? { retrace: true } : {}),
-    ...(spell.castOptions.warp ? { warp: true, warpCost: spell.castOptions.warp } : {}),
-    ...(spell.castOptions.madnessX ? { madnessX: true } : {}),
-    ...(spell.castOptions.madnessLifePayment ? { madnessLifePayment: spell.castOptions.madnessLifePayment } : {}),
-    ...(spell.castOptions.cleaveX ? { cleaveX: true } : {}),
-    ...(spell.castOptions.freerunningX ? { freerunningX: true } : {}),
-    ...(spell.castOptions.freerunningParts?.length ? { freerunningCosts: spell.castOptions.freerunningParts.map(describeCostPart) } : {}),
-    ...(spell.castOptions.spliceParts?.length ? { spliceCosts: spell.castOptions.spliceParts.map(describeCostPart) } : {}),
-    ...(spell.traits?.treasureOnlyAlternativeMana ? { treasureOnlyAlternativeMana: spell.traits.treasureOnlyAlternativeMana } : {}),
-    ...(card?.keywords?.some((keyword) =>
-      typeof keyword === 'string' && keyword.toLocaleLowerCase('en') === 'bargain')
-      ? { bargain: true }
-      : {}),
-    ...(spell.cost.affinityFor ? { affinityFor: spell.cost.affinityFor } : {}),
-    ...(card?.keywords?.some((keyword) => keyword.toLocaleLowerCase('en') === 'devoid')
-      ? { devoid: true }
-      : {}),
-    ...(card?.keywords?.some((keyword) => keyword.toLocaleLowerCase('en') === 'convoke')
-      ? { convoke: true }
-      : {}),
-    ...(card?.keywords?.some((keyword) => keyword.toLocaleLowerCase('en') === 'delve')
-      ? { delve: true }
-      : {}),
-    ...(hasGrantedImprovise
-      || card?.keywords?.some((keyword) => keyword.toLocaleLowerCase('en') === 'improvise')
-      ? { improvise: true }
-      : {}),
-    // PZ3: a permanent's permission to cast it from your graveyard this turn.
-    ...(graveyardCastStatic(seats, turnState, card, controllerSeatId) ? { graveyardCastPermitted: true } : {}),
-    // PZ2: flashback a permanent grants to the card in your graveyard.
-    ...(ruleDefinition?.flashbackCost || graveyardKeywordGrants(seats, turnState, card, 'flashback').length
-      ? { flashback: true } : {}),
-    ...(ruleDefinition?.madnessCost ? { madness: true } : {}),
-  }
-}
+export { getCardSpellSummary } from './spell-summaries.mjs'
 
 export function getCardKeywordAbilitySummary(card, seats = [], turnState = undefined) {
   const ruleDefinition = getCardRuleDefinition(card)
@@ -522,9 +136,9 @@ export function getCardKeywordAbilitySummary(card, seats = [], turnState = undef
       }
     }
   }
-  // "Can be activated an additional time" (Wonder Man): used only when no activation is left.
-  if (summary.powerUp) summary.powerUp.used = !powerUpAvailable(seats, findBattlefieldCard(seats, card?.id)?.seat.id, card, ruleOfActive(seats, turnState, 'keywordActionCostRules'), turnState)
-  // B27: ninjutsu granted to the creature cards in a player's hand (Satoru Umezawa).
+  if (summary.powerUp) {
+    summary.powerUp.used = !powerUpAvailable(seats, findBattlefieldCard(seats, card?.id)?.seat.id, card, ruleOfActive(seats, turnState, 'keywordActionCostRules'), turnState)
+  }
   const granted = grantedNinjutsu(seats, card, ruleOfActive(seats, turnState, 'keywordActionCostRules'))
   if (granted && !summary.ninjutsu) summary.ninjutsu = granted
   else if (granted) {
@@ -595,13 +209,9 @@ export function getCardKeywordAbilitySummary(card, seats = [], turnState = undef
       }
     }
   }
-  // Foretell (702.143a): a card with Foretell may be exiled from its owner's
-  // hand face down for {2}; its spell definition carries the cost it is
-  // later cast for (an imported `foretellCost`, for example).
   if (!summary.foretell && hasKeyword(card, 'Foretell') && getCardSpell(card)?.castOptions.foretell) {
     summary.foretell = { keyword: 'Foretell', sourceZone: 'hand', manaCost: { generic: 2 } }
   }
-  // PO1: Plot (702.170a): exiled face up from its owner's hand for its plot cost.
   if (!summary.plot && hasKeyword(card, 'Plot') && getCardSpell(card)?.castOptions.plot) {
     summary.plot = { keyword: 'Plot', sourceZone: 'hand', manaCost: { ...getCardSpell(card).castOptions.plot }, sorcerySpeed: true }
   }
@@ -615,7 +225,6 @@ export function getCardKeywordAbilitySummary(card, seats = [], turnState = undef
     }
   }
   const forecast = ruleDefinition?.forecast
-  // B27: an authored Forecast (keywordAbilities.forecast, with its cost) comes before the legacy one.
   if (hasKeyword(card, 'Forecast') && Array.isArray(forecast?.instructions) && !(summary.forecast && definitions.forecast)) {
     summary.forecast = {
       keyword: 'Forecast',
@@ -656,7 +265,6 @@ export function getCardKeywordAbilitySummary(card, seats = [], turnState = undef
     const cyclingSearch = cyclingSearches.get(keyword.toLocaleLowerCase('en'))
     if (!cyclingSearch) continue
     const ability0 = cyclingSearch[0]
-    // A13: "Artifact landcycling" (the catalog keyword is "Landcycling"): a search for a card with both types.
     const [ability, searchKind, searchValue, searchLabel] = ability0 === 'landcycling' && twoTypeCyclingSearch(card)
       ? [ability0, ...Object.values(twoTypeCyclingSearch(card))] : cyclingSearch
     if (summary[ability]) continue
@@ -729,7 +337,6 @@ export function getCardKeywordAbilitySummary(card, seats = [], turnState = undef
     const usedIndexes = Array.isArray(card.exhaustUsedAbilityIndexes)
       ? card.exhaustUsedAbilityIndexes
       : []
-    // RV46R: "you may activate exhaust abilities as though they haven't been activated" (Elvish Refueler): offered again while that holds.
     const reusable = usedIndexes.length > 0 && turnState !== undefined
       && exhaustReusable(seats, turnState, findBattlefieldCard(seats, card.id)?.seat.id, ruleOfActive(seats, turnState, 'keywordActionCostRules'))
     summary.exhaust = exhaustDefinitions.flatMap((definition, abilityIndex) => {
@@ -817,14 +424,10 @@ export function getCardKeywordAbilitySummary(card, seats = [], turnState = undef
   }
   if (hasKeyword(card, 'Suspend')) {
     const printed = textFactsOf(card).suspend
-    // KW6: the whole cost of the Oracle line "Suspend N—{1}{R}" (the stored
-    // text facts kept only its first symbol).
     const line = /(?:^|\n)Suspend (\d+)—((?:\{[^}]+\})+)/.exec(String(card.oracle_text ?? ''))
     const lineCost = line ? parseFixedManaCost(line[2]) : null
     const manaCost = card.keywordCosts?.Suspend ?? lineCost ?? printed?.manaCost
     const amount = getKeywordValue(card, 'Suspend') ?? printed?.amount ?? (line ? Number(line[1]) : null)
-    // SU1: "Suspend X—{X}{3}{U}. X can't be 0." (702.62a): the card is exiled
-    // with X time counters; X (at least 1) is added to the cost.
     const xLine = /(?:^|\n)Suspend X—\{X\}((?:\{[^}]+\})+)\. X can't be 0\./.exec(String(card.oracle_text ?? ''))
     const xCost = xLine ? parseFixedManaCost(xLine[1]) : null
     if (xCost) {
@@ -836,8 +439,6 @@ export function getCardKeywordAbilitySummary(card, seats = [], turnState = undef
         sourceZone: 'hand',
         manaCost: { ...manaCost },
         amount,
-        // SU1: whenever you could begin to cast it (702.62a): an instant or a
-        // card with flash is suspended at instant speed.
         sorcerySpeed: !/\bInstant\b/i.test(String(card.type_line ?? '').split('//', 1)[0]) && !hasKeyword(card, 'Flash'),
       }
     }
@@ -855,25 +456,22 @@ export function getCardKeywordAbilitySummary(card, seats = [], turnState = undef
       }
     }
   }
-  // B2: Craft as printed on an authored two-faced card (engine/craft.mjs).
   const craftAbility = summary.craft ? null : craftKeywordAbility(card, textFactsOf(card).craft)
   if (craftAbility) summary.craft = craftAbility
   if (hasSlivercyclingGrant && hasSliverSubtype) summary.slivercycling = grantDefinition
-  // PZ2: "each <kind> card in your graveyard has unearth {N}".
   if (!summary.unearth) {
-    const [grant] = graveyardKeywordGrants(seats, {}, card, 'unearth')
+    const [grant] = graveyardKeywordGrants(seats, turnState ?? {}, card, 'unearth')
     if (grant) summary.unearth = { keyword: 'Unearth', sourceZone: 'graveyard', manaCost: { ...grant.manaCost }, sorcerySpeed: true }
   }
   // P6.4D (Varolz, the Scar-Striped): "Each creature card in your graveyard has scavenge. The scavenge cost is equal to its mana cost."
   if (!summary.scavenge) {
     const [grant] = graveyardKeywordGrants(seats, turnState ?? {}, card, 'scavenge')
     if (grant) {
-      const mc = printedManaCost(card)
+      const mc = parseFixedManaCost(printedManaCost(card))
       const amount = typeof card.power === 'string' && /^-?\d+$/.test(card.power) ? Number(card.power) : (Number.isSafeInteger(card.power) ? card.power : 0)
       if (mc) summary.scavenge = { keyword: 'Scavenge', sourceZone: 'graveyard', manaCost: { ...mc }, sorcerySpeed: true, amount: Math.max(0, amount) }
     }
   }
-  // P6.4D (Zareth San, the Trickster): hand activation returning an unblocked attacking Rogue.
   if (!summary.ninjutsu && ruleDefinition?.rogueNinjutsuCost) {
     summary.ninjutsu = {
       keyword: 'Ninjutsu',

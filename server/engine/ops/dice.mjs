@@ -6,6 +6,7 @@ import { hasLostAllAbilities } from '../../rules-characteristics.mjs'
 import { getManaPayment, spendManaPayment } from '../../rules-mana.mjs'
 import { adjustPermanentCounter, getCounterAmount } from '../../rules-state/rules-counters.mjs'
 import { payableLife } from '../spell-cast-helpers.mjs'
+import { randomInt } from '../random.mjs'
 import { QUANTITY, evaluateQuantity } from '../quantities.mjs'
 import { BINDING_NAME, PLAYER_REF, resolvePlayer } from '../refs.mjs'
 import { integer, literal, optional } from '../schema.mjs'
@@ -19,7 +20,7 @@ import { hasUsedNightShiftThisTurn, markNightShiftUsedThisTurn } from '../domain
 // the extra dice are rolled and the lowest results are ignored: the kept results are returned.
 function rollDice(ctx, sides, count) {
   const extra = count >= 1 ? Math.min(20, getPlayerStatics(ctx.seats, ctx.turnState, ctx.stackObject.controllerSeatId).rollsExtraDice ?? 0) : 0
-  const rolled = Array.from({ length: count + extra }, () => Math.floor(Math.random() * sides) + 1)
+  const rolled = Array.from({ length: count + extra }, () => randomInt(sides) + 1)
   for (let ignored = 0; ignored < extra; ignored += 1) rolled.splice(rolled.indexOf(Math.min(...rolled)), 1)
   return rolled
 }
@@ -212,13 +213,13 @@ export const rollDie = defineOp({
       const card = (seat?.battlefieldCards ?? []).find((c) => c.id === cardId)
       if (kind === 'clam' && seat && step.sides === 6 && getPlayerStatics(ctx.seats, ctx.turnState, seat.id).clamRerollThree === true
         && Number.isSafeInteger(idx) && idx >= 0 && idx < state.results.length && state.results[idx] === 3) {
-        state.results[idx] = Math.floor(Math.random() * step.sides) + 1
+        state.results[idx] = randomInt(step.sides) + 1
       } else if (card && seat && kind === 'reroll' && Number.isSafeInteger(idx) && idx >= 0 && idx < state.results.length) {
         const payment = getManaPayment(seat, { generic: 1 }, undefined, false, false, ctx.seats)
         if (payment && card.dieRerollUsedTurnNumber !== (ctx.turnState?.turnNumber ?? 0)) {
           spendManaPayment(seat, payment)
           card.dieRerollUsedTurnNumber = ctx.turnState?.turnNumber ?? 0
-          state.results[idx] = Math.floor(Math.random() * step.sides) + 1
+          state.results[idx] = randomInt(step.sides) + 1
         }
       } else if (card && seat && (delta === 1 || delta === -1) && Number.isSafeInteger(idx) && idx >= 0 && idx < state.results.length) {
         if (kind === 'night' && !hasUsedNightShiftThisTurn(ctx.turnState, card) && payableLife(ctx.seats, ctx.turnState, seat) >= 1) {

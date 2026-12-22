@@ -40,7 +40,7 @@ export function optionalPairedTarget(target) {
 // maxTargets: 1, kickedTargets: 0 } only when it isn't ("Exile target artifact
 // or enchantment. If this spell was kicked, exile target nonland permanent
 // instead").
-export function kickedPairedTarget(target) {
+function kickedPairedTarget(target) {
   return target?.minTargets === target?.maxTargets && (target.minTargets === 0 || target.minTargets === 1)
     && (target.kickedTargets === 0 || target.kickedTargets === 1) && target.kickedMinTargets === undefined && target.minTargets !== target.kickedTargets
     && target.divideAmount === undefined && target.xTargets === undefined && target.onePerController === undefined
@@ -54,7 +54,7 @@ export function pairedSlotRequired(target, kickerPaid) {
 // GT1: or a card in a graveyard ("Destroy target creature. Return up to one
 // target creature card from your graveyard to your hand"): a card slot only,
 // never a player.
-export function graveyardPairedTarget(target) {
+function graveyardPairedTarget(target) {
   return target?.zone === 'graveyard' && target.cardId !== undefined && target.seatId === undefined
 }
 // SV1: or three ("1 damage to any target, 2 damage to another target, and 3
@@ -62,16 +62,16 @@ export function graveyardPairedTarget(target) {
 // `thirdTargetSeat`. An optional slot is followed only by optional ones
 // (601.2c: "target creature, up to one other target creature and up to one
 // other target creature").
-export const PAIRED_TARGET_SLOTS = Object.freeze([['targetCard', 'targetSeat'], ['secondTargetCard', 'secondTargetSeat'],
+const PAIRED_TARGET_SLOTS = Object.freeze([['targetCard', 'targetSeat'], ['secondTargetCard', 'secondTargetSeat'],
   ['thirdTargetCard', 'thirdTargetSeat']])
 // SV6: or a spell on the stack as the first target ("Counter target spell.
 // Return target permanent to its owner's hand."): `targetStackObjectId`, chosen
 // as `targets.stackObjectId`, beside card targets. It is never optional.
-export function stackPairedTarget(target) {
+function stackPairedTarget(target) {
   return target?.stackObjectId === 'targetStackObjectId' && target.zone === 'stack' && target.cardId === undefined
     && target.seatId === undefined && target.minTargets === undefined && target.maxTargets === undefined
 }
-export function stackOrPermanentPairedTarget(target) {
+function stackOrPermanentPairedTarget(target) {
   return target?.stackObjectId === 'targetStackObjectId' && target.cardId === 'targetCard' && target.orSpell !== undefined
     && target.seatId === undefined && target.minTargets === undefined && target.maxTargets === undefined
 }

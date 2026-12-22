@@ -4,6 +4,7 @@ import { getDamageEventsThisTurn } from '../damage-history.mjs'
 import { isExiledWithObject } from '../exile-and-escape-helpers.mjs'
 import { getRoomDoorFaces, getUnlockedRoomDoors, controlledUnlockedRoomDoorNames, cardSharesNameWithControlledRoom } from '../../faces/room-rules.mjs'
 import { deriveCardCharacteristics, findBattlefieldCard, hasLostAllAbilities } from '../../rules-characteristics.mjs'
+import { getCounterAmount } from '../../rules-state/rules-counters.mjs'
 import { matchesObject } from '../filters.mjs'
 import { printedColors } from '../object-characteristics.mjs'
 
@@ -271,8 +272,7 @@ export function countDistinctManaValuesInExile(seats, seatId, { counterType, non
       if (ownerId !== seatId) continue
       if (nonland && /\bLand\b/i.test(String(card.card_faces?.[0]?.type_line ?? card.type_line ?? ''))) continue
       if (typeof counterType === 'string' && counterType.length > 0) {
-        const amount = Number.isSafeInteger(card.counters?.[counterType]) ? card.counters[counterType] : 0
-        if (amount <= 0) continue
+        if (getCounterAmount(card, counterType) <= 0) continue
       }
       const mv = Number.isSafeInteger(card.cmc) ? card.cmc : Number.isFinite(card.mana_value) ? card.mana_value : 0
       values.add(mv)
@@ -323,7 +323,7 @@ export function countersOnBoundExiledCard(ctx, bindingName, counterType) {
   if (typeof cardId !== 'string' || !cardId) return 0
   for (const seat of ctx.seats ?? []) {
     const card = (seat.exileCards ?? []).find((item) => item.id === cardId)
-    if (card) return Number.isSafeInteger(card.counters?.[counterType]) ? card.counters[counterType] : 0
+    if (card) return getCounterAmount(card, counterType)
   }
   return 0
 }

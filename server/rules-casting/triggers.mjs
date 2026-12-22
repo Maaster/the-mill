@@ -15,7 +15,7 @@ import { deriveCardCharacteristics, findBattlefieldCard, getSeatCommanders, hasC
 import { targetsAreCrime } from '../rules-state/random-events.mjs'
 import { grantCantBeCountered } from '../rules-stack/rules-stack-copies.mjs'
 import { putObjectOnStack, queueTriggeredAbilities } from '../rules-stack.mjs'
-import { startSpliceTargetChoice } from './targets.mjs'
+import { startSpliceTargetChoice } from './splice-targets.mjs'
 
 // A land's "when that mana is spent on a spell" rider, applied to the spell
 // (the stackObjectId slot, filled from 'targetSpell').

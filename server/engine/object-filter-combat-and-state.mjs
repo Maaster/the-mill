@@ -386,9 +386,8 @@ export const OBJECT_FILTER_COMBAT_AND_STATE_MATCHERS = {
     // P6.4F (Biomancer's Familiar): next time target creature adapts this turn, it adapts as though it had no +1/+1 counters on it.
     if (value.type === '+1/+1' && cnt > 0
       && card.adaptAsNoPlusOneUses > 0 && card.adaptAsNoPlusOneTurnNumber === ctx.turnState?.turnNumber
-      && /\bAdapt\b/i.test(String(ctx.stackObject?.instructions?.[0]?.label ?? ctx.stackObject?.label ?? ''))) {
+      && /\bAdapt\b/i.test(String(ctx.legacyInstruction?.label ?? ctx.stackObject?.instructions?.[0]?.label ?? ctx.stackObject?.label ?? ''))) {
       cnt = 0
-      card.adaptAsNoPlusOneUses -= 1
     }
     return compareNumber(cnt, value.count)
   },
@@ -524,10 +523,13 @@ export const OBJECT_FILTER_COMBAT_AND_STATE_MATCHERS = {
     )
     return didPut === value
   },
-  hasName(_ctx, card, _seat, value) {
-    const faceDown = card.isMorphedFaceDown === true || card.isDisguisedFaceDown === true
+  hasName(_ctx, card, _seat, value, state) {
+    const faceDown = card.faceDown === true || card.isFaceDown === true
+      || card.isMorphedFaceDown === true || card.isDisguisedFaceDown === true
       || card.isCloakedFaceDown === true || card.isManifestedFaceDown === true
-    const named = !faceDown && typeof card.name === 'string' && card.name.trim().length > 0
+    const derivedName = state?.getChars()?.name
+    const rawName = derivedName !== undefined ? derivedName : card.name
+    const named = !faceDown && card.hasNoName !== true && typeof rawName === 'string' && rawName.trim().length > 0
     return named === value
   },
   blockedThisTurn: (ctx, card, _seat, value) => ((ctx.turnState.blockers ?? []).some((block) => block.blockerCardId === card.id)

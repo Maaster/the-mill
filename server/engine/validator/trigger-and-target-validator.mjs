@@ -253,8 +253,7 @@ function validTargetRequirement(key, value) {
   if (key === 'maxTotalManaValueCount') return QUANTITY.check(value, key) === null
   if (key === 'requireChooserCondition') return value !== null && typeof value === 'object' && !Array.isArray(value) && CONDITION.check(value, key) === null
   // ZC20: "exile target card from defending player's / that player's graveyard"
-  // on an attack or combat-damage trigger (the instruction field filled from the event).
-  if (key === 'requireGraveyardOwnerSeatId') return value === 'defendingSeatId'
+  // on an attack or combat-damage trigger (handled in requireGraveyardOwnerSeatId above).
   // "Counter target spell that targets ..." (rules-targeting SPELL_TARGETING_FORMS).
   if (key === 'requireSpellTargeting') return SPELL_TARGETING.has(value)
   // B17: what a spell or ability (activated or triggered too) targets (rules-targeting.mjs SPELL_TARGETING_FORMS).
@@ -334,6 +333,10 @@ export function modesError(path, ability) {
     const modePath = `${path}.modes[${index}]`
     if (!mode || Object.keys(mode).some((key) => !['label', 'targets', 'effect', ...(ability.kind === 'triggered' ? ['condition'] : []), ...(ability.spree || ability.tiered ? ['cost'] : []), ...(ability.pawprintBudget !== undefined ? ['pawprintCost', 'pawprints'] : [])].includes(key))
       || typeof mode.label !== 'string' || !mode.label || mode.label.length > 300) return `${modePath}: invalid mode`
+    if (mode.condition !== undefined) {
+      const condError = CONDITION.check(mode.condition, `${modePath}.condition`)
+      if (condError) return condError
+    }
     if (Array.isArray(mode.targets) && mode.targets.length > 2) return `${modePath}.targets: at most two targets`
     const problem = targetsError(modePath, mode.targets) ?? effectError(modePath, mode.effect)
     if (problem) return problem

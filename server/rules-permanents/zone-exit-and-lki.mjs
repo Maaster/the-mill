@@ -2,7 +2,7 @@ import { isDynamicNonAura } from '../engine/domains/layers-and-text.mjs'
 import { needsLandEquilibriumSacrifice } from '../engine/domains/mana-rules.mjs'
 import { hasLostAllAbilities, deriveCardCharacteristics } from '../rules-characteristics.mjs'
 import { placePrintedEntryCounters } from '../engine/entry-counters.mjs'
-import { cardHasRule, getCardRuleDefinition, isBattlefieldEntryProhibitedFromZone, isHistoricCard } from '../card-rules.mjs'
+import { cardHasRule, getCardRuleDefinition, isBattlefieldEntryProhibitedFromZone } from '../card-rules.mjs'
 import { getLandEntryTapped, hasSubtype } from '../rules-mana.mjs'
 import { applyShelteredValleyEntryReplacement } from '../rules-state.mjs'
 import { hasLandsCantEnterBattlefield } from '../engine/domains/combat-and-damage-shields.mjs'
@@ -163,28 +163,6 @@ export function putFaceDownCardOntoBattlefield(seat, card, kind, turnState) {
   seat.battlefieldCards.push(card)
   seat.deckCount = seat.mainDeck.length
   return card
-}
-
-export function matchesHandPermanentFilter(card, filter, chosenCreatureType) {
-  const typeLine = card.type_line ?? ''
-  const types = typeLine.split('—', 1)[0]
-  const subtypes = typeLine.split('—', 2)[1] ?? ''
-  const permanent = /\b(?:Artifact|Battle|Creature|Enchantment|Land|Planeswalker)\b/i.test(types)
-  const creature = /\bCreature\b/i.test(types)
-  const hasSubtype = (subtype) => typeof subtype === 'string'
-    && (` ${subtypes.toLocaleLowerCase('en')} `)
-      .includes(` ${subtype.toLocaleLowerCase('en')} `)
-  if (filter === 'any') return true
-  if (filter === 'creature') return creature
-  if (filter === 'multicoloredCreature') {
-    return creature && Array.isArray(card.colors) && card.colors.length > 1
-  }
-  if (filter === 'chosenCreatureType') {
-    return creature && hasSubtype(chosenCreatureType)
-  }
-  if (filter === 'minotaurPermanent') return permanent && hasSubtype('Minotaur')
-  if (filter === 'historicPermanent') return permanent && isHistoricCard(card)
-  return false
 }
 
 // RV43 (303.4g): whether an Aura card put onto the battlefield without being cast has nothing it can legally enchant: it stays

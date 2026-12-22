@@ -27,8 +27,10 @@ import { shuffleCards, shuffleLibraryForEffect } from '../../../table/library-ac
 import { crewedThisTurn, noteCrewedBy, noteSaddledBy } from '../../damage-history.mjs'
 import { recordPlayerBend } from '../../domains/mana-rules.mjs'
 import { evaluateQuantity } from '../../quantities.mjs'
+import { randomInt } from '../../random.mjs'
 import { sourceMatchesSnapshot } from '../../source-object.mjs'
 import { payableLife } from '../../spell-cast-helpers.mjs'
+import { isLinkedToSourceExile, unlinkExiledCard } from './shared.mjs'
 import { randomUUID } from 'node:crypto'
 
 export const PROCEDURE_CLONE_AND_CAST_MARKS = {
@@ -147,14 +149,22 @@ export const PROCEDURE_CLONE_AND_CAST_MARKS = {
         ...(sourceAttack.defenderSeatId !== undefined ? { defenderSeatId: sourceAttack.defenderSeatId } : {}),
         ...(sourceAttack.defenderCardId !== undefined ? { defenderCardId: sourceAttack.defenderCardId } : {}) }
       turnState.attackers.push(attack)
-      ctx.events.push({ type: 'creature-attacks', cardId: creature.id, seatId: seat.id, ...attack })
     }
     const controlsSubtype = (subtype) => (seat.battlefieldCards ?? []).some((permanent) =>
       hasCreatureSubtype(permanent, subtype, deriveCardCharacteristics(permanent, turnState.continuousEffects ?? [], seats, turnState)))
     for (const [subtype, keyword] of [['Dwarf', 'Trample'], ['Elf', 'Hexproof']]) {
       if (controlsSubtype(subtype)) {
-        getRuntimeArray(turnState, 'continuousEffects').push({ targetCardId: creature.id, controllerSeatId: seat.id,
-          duration: 'untilControllerNextTurn', layer: 'ability', operation: { type: 'addKeyword', keyword } })
+        const timestamp = Number.isSafeInteger(turnState.nextEffectTimestamp) ? turnState.nextEffectTimestamp : 1
+        turnState.nextEffectTimestamp = timestamp + 1
+        getRuntimeArray(turnState, 'continuousEffects').push({
+          id: randomUUID(),
+          timestamp,
+          targetCardId: creature.id,
+          controllerSeatId: seat.id,
+          duration: 'untilControllerNextTurn',
+          layer: 'ability',
+          operation: { type: 'addKeyword', keyword },
+        })
       }
     }
     return undefined
@@ -205,6 +215,7 @@ export const PROCEDURE_CLONE_AND_CAST_MARKS = {
     discarder.graveyardCount = discarder.graveyardCards.length
     const owner = ctx.seats.find((seat) => seat.id === (discarded.ownerSeatId ?? discarder.id)) ?? discarder
     discarded.exiledWithCardId = source.card.id
+    discarded.exiledWithSourceExits = source.card.battlefieldExits ?? 0
     owner.exileCards ??= []
     owner.exileCards.push(discarded)
     owner.exileCount = owner.exileCards.length
@@ -217,12 +228,12 @@ export const PROCEDURE_CLONE_AND_CAST_MARKS = {
     const source = findBattlefieldCard(ctx.seats, ctx.stackObject.sourceCardId)
     if (!source) return undefined
     const exileOwner = ctx.seats.find((seat) => seat.exileCards?.some((card) => card.id === step.card
-      && card.exiledWithCardId === source.card.id))
+      && isLinkedToSourceExile(ctx, card, source.card.id, source.card)))
     const selected = exileOwner?.exileCards?.find((card) => card.id === step.card)
     if (!exileOwner || !selected) return undefined
     exileOwner.exileCards.splice(exileOwner.exileCards.indexOf(selected), 1)
     exileOwner.exileCount = exileOwner.exileCards.length
-    delete selected.exiledWithCardId
+    unlinkExiledCard(selected)
     const owner = ctx.seats.find((seat) => seat.id === (selected.ownerSeatId ?? exileOwner.id)) ?? exileOwner
     putCardIntoGraveyard(owner, selected, { from: 'exile', seats: ctx.seats, turnState: ctx.turnState })
     return undefined
@@ -504,7 +515,7 @@ export const PROCEDURE_CLONE_AND_CAST_MARKS = {
     const { seats, turnState, stackObject } = ctx
     const controller = seats.find((seat) => seat.id === stackObject.controllerSeatId && !seat.isEliminated)
     const exiled = seats.flatMap((seat) => seat.exileCards ?? [])
-      .filter((card) => card.exiledWithCardId === stackObject.sourceCardId && ['Eye of Vecna', 'Hand of Vecna'].includes(card.name))
+      .filter((card) => isLinkedToSourceExile(ctx, card, stackObject.sourceCardId) && ['Eye of Vecna', 'Hand of Vecna'].includes(card.name))
     if (!controller || new Set(exiled.map((card) => card.name)).size !== 2) return undefined
     const token = { id: randomUUID(), name: 'Vecna', type_line: 'Token Legendary Creature — Zombie God',
       colors: ['B'], power: 8, toughness: 8, keywords: ['Indestructible'], isToken: true, ownerSeatId: controller.id,
@@ -534,7 +545,7 @@ export const PROCEDURE_CLONE_AND_CAST_MARKS = {
     }
     const creatureIndexes = topCards.flatMap((card, index) => /\bCreature\b/i.test((card.type_line ?? '').split('//', 1)[0])
       && !isBattlefieldEntryProhibitedFromZone(seats, card, 'library') ? [index] : [])
-    const chosenIndex = creatureIndexes.length > 0 ? creatureIndexes[Math.floor(Math.random() * creatureIndexes.length)] : -1
+    const chosenIndex = creatureIndexes.length > 0 ? creatureIndexes[randomInt(creatureIndexes.length)] : -1
     if (chosenIndex >= 0 && !isBattlefieldEntryProhibitedFromZone(seats, topCards[chosenIndex], 'library')) {
       const [creature] = topCards.splice(chosenIndex, 1)
       creature.ownerSeatId ??= seat.id

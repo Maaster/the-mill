@@ -328,7 +328,7 @@ export function parsePrintedManaCost(text) {
     else if (PRINTED_MANA_COLORS[value]) add(PRINTED_MANA_COLORS[value])
     else if (value === 'S') add('snow')
     else if (/^[WUBRGC]\/[WUBRGC]$/.test(value)) mana.hybrid = [...(mana.hybrid ?? []), [PRINTED_MANA_COLORS[value[0]], PRINTED_MANA_COLORS[value[2]]]]
-    else if (/^2\/[WUBRG]$/.test(value)) mana.hybrid = [...(mana.hybrid ?? []), [PRINTED_MANA_COLORS[value[2]], 'generic2']]
+    else if (/^2\/[WUBRGC]$/.test(value)) mana.hybrid = [...(mana.hybrid ?? []), [PRINTED_MANA_COLORS[value[2]], 'generic2']]
     else if (/^[WUBRGC]\/P$/.test(value)) mana.hybrid = [...(mana.hybrid ?? []), [PRINTED_MANA_COLORS[value[0]], 'life2']]
     else if (/^[WUBRG]\/[WUBRG]\/P$/.test(value)) mana.hybrid = [...(mana.hybrid ?? []), [PRINTED_MANA_COLORS[value[0]], PRINTED_MANA_COLORS[value[2]], 'life2']]
     else return null

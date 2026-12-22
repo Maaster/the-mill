@@ -13,6 +13,7 @@ import { getCounterAmount, getCounterProperty } from '../rules-state/rules-count
 import { activationRestrictionFailure } from '../engine/activation-restrictions.mjs'
 import { canActivateLoyaltyAtInstantSpeed, maxLoyaltyActivationsPerTurn } from '../engine/domains/planeswalkers-and-loyalty.mjs'
 import { hasPlayerEffect } from '../rules-state/player-effects.mjs'
+import { validateEarlyActivationConditions } from './activation-conditions.mjs'
 
 export function matchesLandGraveyardFilter(card, filter) {
   if (!card || card.isToken === true) return false
@@ -786,65 +787,8 @@ export function validateActivationPhase1And2(seats, turnState, request, setup) {
   if (ability.restrictions.controllerTurn === true && turnState.activeSeatId !== actorSeatId) {
     return { ok: false, error: 'That ability can only be activated during your turn.' }
   }
-  if (ability.sourceControlledSinceTurnStart === true
-    && (turnState.cardsEnteredOrChangedControlThisTurn ?? []).includes(card.id)) {
-    return { ok: false, error: 'That ability requires you to have controlled its source continuously since the beginning of the turn.' }
-  }
-  if (ability.restrictions.controlledSinceTurnStart === true
-    && (turnState.cardsEnteredOrChangedControlSinceOwnTurnStartBySeatId?.[actorSeatId] ?? [])
-      .includes(card.id)) {
-    return { ok: false, error: 'That ability requires you to have controlled its source continuously since the beginning of your most recent turn.' }
-  }
-  if (ability.restrictions.noncreatureSpellCastThisTurn === true
-    && !turnState.noncreatureSpellCastSeatIdsThisTurn?.includes(actorSeatId)) {
-    return { ok: false, error: 'That ability requires you to have cast a noncreature spell this turn.' }
-  }
-  if (ability.restrictions.condition?.type === 'notYourTurn'
-    && turnState.activeSeatId === actorSeatId) {
-    return { ok: false, error: 'That land ability can only be activated during another player’s turn.' }
-  }
-  if (ability.restrictions.condition?.type === 'sourceIsCreature'
-    && !isCreature(card, deriveCardCharacteristics(
-      card, turnState.continuousEffects ?? [], seats, turnState,
-    ))) {
-    return { ok: false, error: 'That ability can only be activated while its source is a creature.' }
-  }
-  if (ability.restrictions.condition?.type === 'controlledCreatureFoughtThisTurn'
-    && !seat.battlefieldCards.some((permanent) =>
-      permanent.foughtTurnNumber === turnState.turnNumber
-        && isCreature(permanent, deriveCardCharacteristics(
-          permanent, turnState.continuousEffects ?? [], seats, turnState,
-        )))) {
-    return { ok: false, error: 'You need to control a creature that fought this turn.' }
-  }
-  if (ability.restrictions.condition?.type === 'sacrificedArtifactThisTurn'
-    && turnState.artifactsSacrificedThisTurnBySeatId?.[actorSeatId] !== turnState.turnNumber) {
-    return { ok: false, error: 'You need to have sacrificed an artifact this turn.' }
-  }
-  if (ability.restrictions.condition?.type === 'oilCounterChangedThisTurn'
-    && turnState.oilCounterChangedThisTurn !== turnState.turnNumber) {
-    return { ok: false, error: 'An oil counter must have been removed, or a permanent with an oil counter put into a graveyard, this turn.' }
-  }
-  if (ability.restrictions.condition?.type === 'cardLeftOwnGraveyardThisTurn'
-    && turnState.cardLeftOwnGraveyardThisTurnBySeatId?.[actorSeatId] !== turnState.turnNumber) {
-    return { ok: false, error: 'A card must have left your graveyard this turn.' }
-  }
-  if (ability.restrictions.condition?.type === 'tokenCreatedThisTurn'
-    && turnState.tokensCreatedThisTurnBySeatId?.[actorSeatId] !== turnState.turnNumber) {
-    return { ok: false, error: 'You must have created a token this turn.' }
-  }
-  if (ability.restrictions.condition?.type === 'creatureCardsInGraveyardAtLeast'
-    && (seat.graveyardCards ?? []).filter((item) => item.isToken !== true
-      && /\bCreature\b/i.test((item.type_line ?? '').split('//', 1)[0])).length
-      < ability.restrictions.condition.minimum) {
-    return { ok: false, error: 'You need six or more creature cards in your graveyard.' }
-  }
-  if (ability.restrictions.upkeepOnly === true && turnState.step !== 'upkeep') {
-    return { ok: false, error: 'That land ability can only be activated during an upkeep step.' }
-  }
-  if (ability.endOfCombatOnly === true && turnState.step !== 'endOfCombat') {
-    return { ok: false, error: 'That land ability can only be activated during the end of combat step.' }
-  }
+  const earlyConditionCheck = validateEarlyActivationConditions(seats, turnState, actorSeatId, seat, card, ability)
+  if (!earlyConditionCheck.ok) return earlyConditionCheck
   return {
     ok: true,
     isManaAbility,

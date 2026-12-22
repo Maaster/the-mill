@@ -4,12 +4,7 @@ import { getPlayerStatics } from '../../../card-rules.mjs'
 import { findBattlefieldCard } from '../../../rules-characteristics.mjs'
 import { getManaPayment, spendManaPayment } from '../../../rules-mana.mjs'
 import { putPermanentCardOntoBattlefield } from '../../../rules-permanents.mjs'
-import {
-  adjustPermanentCounterForRules,
-  canSacrificePermanentForRules,
-  getRuntimeArray,
-  sacrificePermanentForRules,
-} from '../../../rules-state.mjs'
+import { adjustPermanentCounterForRules, getRuntimeArray } from '../../../rules-state.mjs'
 import { putCardIntoGraveyard } from '../../../rules-state/graveyard-moves.mjs'
 import { adjustPermanentCounter, getCounterAmount } from '../../../rules-state/rules-counters.mjs'
 import { toReplacementEffects } from '../../abilities.mjs'
@@ -19,8 +14,8 @@ import { incrementAbilityResolutionCountThisTurn } from '../../domains/turn-even
 import { BINDING_NAME, liveSourceEntry, PLAYER_REF, resolvePlayer } from '../../refs.mjs'
 import { arrayOf, boolean, integer, literal, optional, string } from '../../schema.mjs'
 import { defineOp } from '../define.mjs'
-import { getSourceExits, getSourceLki, readBoundCardIds } from './op-context-helpers.mjs'
-import { pushContinuous } from './op-continuous-helpers.mjs'
+import { getSourceExits } from './op-context-helpers.mjs'
+import { pushContinuous } from './op-zone-helpers.mjs'
 import { randomUUID } from 'node:crypto'
 
 function nextLifeAssignment(ctx, state) {
@@ -247,7 +242,7 @@ const p65fBindTargetOpponents = defineOp({
   },
   execute(ctx, step) {
     const rawIds = Array.isArray(step.seatIds) ? step.seatIds
-      : Array.isArray(ctx.instruction?.targetSeatIds) ? ctx.instruction.targetSeatIds
+      : Array.isArray(ctx.legacyInstruction?.targetSeatIds) ? ctx.legacyInstruction.targetSeatIds
         : (Array.isArray(ctx.stackObject?.targets)
           ? ctx.stackObject.targets.map((t) => t?.seatId).filter((id) => Number.isSafeInteger(id))
           : [])
@@ -327,7 +322,7 @@ export const wintersChillPayment = defineOp({
     let state = resume.state
     if (!state) {
       const ids = [...new Set([
-        ...(Array.isArray(ctx.instruction?.targetCardIds) ? ctx.instruction.targetCardIds : []),
+        ...(Array.isArray(ctx.legacyInstruction?.targetCardIds) ? ctx.legacyInstruction.targetCardIds : []),
         ...(Array.isArray(ctx.stackObject.targetCardIds) ? ctx.stackObject.targetCardIds : []),
         ...(ctx.stackObject.targets ?? []).map((t) => t?.cardId),
       ].filter((id) => typeof id === 'string'))]

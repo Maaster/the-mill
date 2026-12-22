@@ -4,8 +4,9 @@ import { getManaPayment, spendManaPayment } from '../../rules-mana.mjs'
 import { addManaForRules } from '../../rules-mana/rules-mana-production.mjs'
 import { MANA_COST } from '../decisions.mjs'
 import { QUANTITY, evaluateQuantity } from '../quantities.mjs'
-import { BINDING_NAME, PLAYER_REF, resolvePlayer } from '../refs.mjs'
-import { boolean, json, literal, optional, string } from '../schema.mjs'
+import { getRuntimeArray } from '../../rules-state.mjs'
+import { BINDING_NAME, PLAYER_REF, PLAYER_SET, resolvePlayer, resolvePlayers } from '../refs.mjs'
+import { boolean, integer, json, literal, optional, string } from '../schema.mjs'
 import { defineOp } from './define.mjs'
 
 const COLOR = literal('white', 'blue', 'black', 'red', 'green', 'colorless')
@@ -117,7 +118,7 @@ export const addMana = defineOp({
         ...(step.spellRestriction ? { spellRestriction: step.spellRestriction } : {}),
         ...(step.spendEffect ? { spendEffect: structuredClone(step.spendEffect) } : {}),
         ...(step.persistsUntilEndOfTurn ? { persistsUntilEndOfTurn: true } : {}),
-        ...(step.firebending === false ? { firebending: false } : {}),
+        ...(typeof step.firebending === 'boolean' ? { firebending: step.firebending } : {}),
       }
     if (!spec || !spec.color) return step.error ?? 'The mana description is missing.'
     const deferredDamages = []
@@ -141,4 +142,52 @@ export const payMana = defineOp({
     return undefined
   },
   describe: () => 'pay mana',
+})
+
+const MANA_KEYS = ['white', 'blue', 'black', 'red', 'green', 'colorless']
+
+export const emptyManaPool = defineOp({
+  op: 'emptyManaPool',
+  fields: {
+    players: PLAYER_SET,
+  },
+  execute(ctx, step) {
+    for (const seat of resolvePlayers(ctx, step.players)) {
+      if (seat.manaCounters && typeof seat.manaCounters === 'object') {
+        for (const key of MANA_KEYS) {
+          if (typeof seat.manaCounters[key] === 'number') seat.manaCounters[key] = 0
+        }
+      }
+      if (Array.isArray(seat.restrictedMana)) seat.restrictedMana = []
+      if (Array.isArray(seat.conditionalMana)) seat.conditionalMana = []
+      if (Array.isArray(seat.manaPool)) seat.manaPool = []
+      ctx.events.push({ type: 'mana-pool-emptied', seatId: seat.id })
+    }
+    return undefined
+  },
+  describe: () => 'empty mana pool',
+})
+
+export const payManaPlusX = defineOp({
+  op: 'payManaPlusX',
+  decides: true,
+  fields: { payer: PLAYER_REF, mana: json({ maxLength: 400 }), plusGeneric: QUANTITY, prompt: string({ maxLength: 200 }), bind: BINDING_NAME },
+  execute(ctx, step, resume = {}) {
+    const payer = resolvePlayer(ctx, step.payer)
+    ctx.bindings[step.bind] = { value: 0 }
+    if (!payer) return undefined
+    const extra = Math.max(0, Math.min(99, evaluateQuantity(ctx, step.plusGeneric)))
+    const mana = { ...step.mana, generic: (Number.isSafeInteger(step.mana?.generic) ? step.mana.generic : 0) + extra }
+    const payment = getManaPayment(payer, mana, undefined, false, false, ctx.seats)
+    if (resume.state) {
+      if (resume.answer?.value === 'pay' && payment) {
+        spendManaPayment(payer, payment)
+        ctx.bindings[step.bind] = { value: 1 }
+      }
+      return undefined
+    }
+    return { decision: { type: 'payCost', chooserSeatId: payer.id, prompt: step.prompt, mana, canPay: Boolean(payment),
+      payLabel: 'Pay', declineLabel: 'Decline' }, state: { payManaPlusX: true } }
+  },
+  describe: () => 'pay mana plus X',
 })

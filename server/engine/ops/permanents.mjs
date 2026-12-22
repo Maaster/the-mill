@@ -3,10 +3,8 @@ import { applyRegenerationControl, drainRegenerationEvents } from '../regenerati
 // Room doors.
 
 import { noteTemporaryControl } from '../../rules-state/control-effects.mjs'
-import { setClassLevel } from '../../../shared/class-level.ts'
-import { blockRequirementExits, currentBlockRequirements, removePermanentFromCombat } from '../combat-restrictions.mjs'
+import { removePermanentFromCombat } from '../combat-restrictions.mjs'
 import { randomUUID } from 'node:crypto'
-import { getRoomDoorFaces, getUnlockedRoomDoors, isRoomCard, setRoomDoorUnlocked } from '../../faces/room-rules.mjs'
 import { deriveCardCharacteristics, findBattlefieldCard, hasKeyword, isCreature } from '../../rules-characteristics.mjs'
 import { destroyCreatureForRules, destroyForRules } from '../../rules-state/rules-destruction.mjs'
 import { getCardRuleDefinition, cardHasRule } from '../../card-rules.mjs'
@@ -42,6 +40,7 @@ import { boolean, integer, literal, optional, string } from '../schema.mjs'
 import { QUANTITY, evaluateQuantity } from '../quantities.mjs'
 import { recordPlayerBend } from '../domains/mana-rules.mjs'
 import { defineOp } from './define.mjs'
+
 
 // Only an untapped permanent can become tapped; tapping a permanent that is
 // already turned (tapped or otherwise rotated) does nothing.
@@ -458,119 +457,6 @@ export const suspect = defineOp({
   describe: (step) => step.end ? 'is no longer suspected' : 'suspect',
 })
 
-// Designations a permanent can gain: monstrous (rule 701.37b), prepared, and
-// a Vehicle that stays a creature. Each is stored as a card flag that stays
-// until the permanent leaves the battlefield.
-const DESIGNATION_FLAGS = {
-  monstrous: 'isMonstrous',
-  prepared: 'prepared',
-  permanentlyAnimatedVehicle: 'isPermanentlyAnimatedVehicle',
-}
-
-export const designate = defineOp({
-  op: 'designate',
-  fields: {
-    objects: OBJECT_SET,
-    designation: literal('monstrous', 'prepared', 'permanentlyAnimatedVehicle'),
-    // UX1: Monstrosity X's X, reported with the event ("up to X target creatures").
-    eventX: optional(QUANTITY),
-  },
-  execute(ctx, step) {
-    for (const { card, seat } of resolveObjects(ctx, step.objects)) {
-      const already = card[DESIGNATION_FLAGS[step.designation]] === true
-      card[DESIGNATION_FLAGS[step.designation]] = true
-      // "When this becomes monstrous" (M1).
-      if (step.designation === 'monstrous' && !already) {
-        const x = step.eventX === undefined ? undefined : evaluateQuantity(ctx, step.eventX)
-        ctx.events.push({ type: 'permanent-became-monstrous', cardId: card.id, seatId: seat.id,
-          ...(Number.isSafeInteger(x) && x >= 0 ? { xValue: Math.min(999, x) } : {}) })
-      }
-    }
-    return undefined
-  },
-  describe: (step) => `become ${step.designation}`,
-})
-
-// R45: "{cost}: Level N" (716.2a): the Class's level becomes N.
-export const gainClassLevel = defineOp({
-  op: 'gainClassLevel',
-  fields: { objects: OBJECT_SET, level: integer({ min: 2, max: 20 }) },
-  execute(ctx, step) {
-    for (const { card, seat } of resolveObjects(ctx, step.objects)) {
-      if (setClassLevel(card, step.level)) ctx.events.push({ type: 'class-level-gained', cardId: card.id, seatId: seat.id, level: step.level })
-    }
-    return undefined
-  },
-  describe: (step) => `becomes level ${step.level}`,
-})
-
-// Unlock one door of a Room (rule 709.5). A door that is already unlocked,
-// or a permanent that is not a Room, is unchanged.
-export const unlockDoor = defineOp({
-  op: 'unlockDoor',
-  fields: {
-    objects: OBJECT_SET,
-    door: integer({ min: 0, max: 1 }),
-  },
-  execute(ctx, step) {
-    for (const { card, seat } of resolveObjects(ctx, step.objects)) {
-      if (!isRoomCard(card) || step.door >= getRoomDoorFaces(card).length) continue
-      if (getUnlockedRoomDoors(card).includes(step.door) || !setRoomDoorUnlocked(card, step.door, true)) continue
-      ctx.events.push({ type: 'room-door-unlocked', cardId: card.id, seatId: seat.id, doorIndex: step.door })
-    }
-    return undefined
-  },
-  describe: () => 'unlock a door',
-})
-
-// Each permanent doesn't untap during its controller's next untap step.
-export const preventUntap = defineOp({
-  op: 'preventUntap',
-  fields: {
-    objects: OBJECT_SET,
-    // Instead: it doesn't untap for as long as the source stays on the
-    // battlefield (nothing happens if the source is already gone).
-    whileSourceOnBattlefield: optional(boolean()),
-    // Or for as long as the source remains tapped, or as long as you control
-    // the source (UT1; nothing happens if that is already over).
-    whileSourceTapped: optional(literal(true)),
-    whileYouControlSource: optional(literal(true)),
-    // P6.3E: Telekinesis ("doesn't untap during its controller's next two untap steps").
-    untapSteps: optional(integer({ min: 1, max: 10 })),
-  },
-  execute(ctx, step) {
-    const sourceId = ctx.stackObject.sourceCardId
-    const source = findBattlefieldCard(ctx.seats, sourceId)
-    if ((step.whileSourceOnBattlefield || step.whileSourceTapped || step.whileYouControlSource) && !source) return undefined
-    if (step.whileSourceTapped && source.card.rotation !== 90) return undefined
-    if (step.whileYouControlSource && source.seat.id !== ctx.stackObject.controllerSeatId) return undefined
-    for (const { card } of resolveObjects(ctx, step.objects)) {
-      if (step.whileSourceTapped) {
-        card.doesNotUntapWhileSourceTappedCardIds = [...new Set([...(card.doesNotUntapWhileSourceTappedCardIds ?? []), sourceId])]
-        continue
-      }
-      if (step.whileYouControlSource) {
-        const locks = (card.doesNotUntapWhileSourceControlled ?? []).filter((lock) => lock.cardId !== sourceId)
-        card.doesNotUntapWhileSourceControlled = [...locks, { cardId: sourceId, seatId: source.seat.id }]
-        continue
-      }
-      if (!step.whileSourceOnBattlefield) {
-        if (Number.isSafeInteger(step.untapSteps) && step.untapSteps > 1) {
-          card.doesNotUntapNextUntapSteps = Math.max(Number.isSafeInteger(card.doesNotUntapNextUntapSteps) ? card.doesNotUntapNextUntapSteps : 0, step.untapSteps)
-        } else {
-          card.doesNotUntapNextTurn = true
-        }
-        continue
-      }
-      card.doesNotUntapWhileSourceOnBattlefieldCardIds ??= []
-      if (!card.doesNotUntapWhileSourceOnBattlefieldCardIds.includes(sourceId)) {
-        card.doesNotUntapWhileSourceOnBattlefieldCardIds.push(sourceId)
-      }
-    }
-    return undefined
-  },
-  describe: () => "doesn't untap",
-})
 
 // Phase out each permanent with everything attached to it (rule 702.26).
 // The group phases back in during its controller's next untap step, or only
@@ -657,170 +543,6 @@ export const scheduleAtEndStep = defineOp({
   describe: (step) => `${step.action} at the next end step`,
 })
 
-// Combat requirements on creatures this turn: must attack, must block ("blocks
-// this turn if able"), must block one attacker ("blocks <this creature> this
-// turn / this combat if able", MK1: `attacker`, and `duration` 'untilEndOfCombat'
-// for "this combat"), goaded by the controller, or a blocking restriction by
-// creature type. KA2: `detain` (701.35a): until the controller's next turn the
-// permanent can't attack or block and its activated abilities can't be
-// activated (the restriction Edifice of Authority's mark records).
-export const combatRequirement = defineOp({
-  op: 'combatRequirement',
-  fields: {
-    objects: OBJECT_SET,
-    requirement: literal('mustAttack', 'mustBlock', 'goad', 'ungoad', 'blockOnlySubtype', 'blockNotSubtype', 'mustBlockAttacker', 'detain',
-      'cantAttackOrBlockUntilNextTurn', 'mustAttackPlayer', 'mustBeBlocked',
-      'mustAttackNextCombat', 'cantAttackControllerWhileCounter', 'mustBlockAllAttackers', 'cantBeSacrificed', 'cantActivateUntilNextTurn',
-      'setDirectionLeft', 'setDirectionRight',
-      // A12: "that creature can't attack during its controller's next turn" (combat-rules.mjs; it may still block).
-      'cantAttackDuringControllerNextTurn',
-      // P6.2B: "attacks [permanent] during its controller's next turn if able" (Gideon, Battle-Forged).
-      'mustAttackPermanent'),
-    subtype: optional(string({ maxLength: 40 })),
-    counterType: optional(string({ maxLength: 40 })),
-    // AR1: the player a 'mustAttackPlayer' creature attacks this turn if able.
-    player: optional(PLAYER_REF),
-    attacker: optional(OBJECT_SET),
-    // A14: 'whileCurrentControllerControls' (goad): "it's goaded for as long as they control it" (engine/combat-restrictions.mjs).
-    duration: optional(literal('untilEndOfTurn', 'untilEndOfCombat', 'untilYourNextTurn', 'untilEndOfYourNextTurn', 'forTheGame', 'whileSourceOnBattlefield',
-      'whileCurrentControllerControls', 'whileYouControlSource')),
-    // RV36 (611.2c): "each creature blocks this turn if able" also covers creatures that enter or come under a player's control later
-    // this turn: the requirement is kept on the turn, not only on the permanents present at resolution. For 'mustBlock'.
-    includeLaterCreatures: optional(literal(true)),
-  },
-  execute(ctx, step) {
-    const { turnState, stackObject } = ctx
-    if (step.requirement === 'mustBlock' && step.includeLaterCreatures === true) turnState.mustBlockAllCreaturesTurnNumber = turnState.turnNumber
-    if (step.requirement === 'mustBlockAttacker') {
-      if (!step.attacker) return step.error ?? 'A block requirement needs the attacker to block.'
-      // The requirement applies while its controller is the defending player
-      // (509.1c); "this turn" keeps it through every combat of the turn.
-      const requirements = getRuntimeArray(turnState, 'provokeBlockRequirements')
-      for (const { card: attacker } of resolveObjects(ctx, step.attacker)) {
-        for (const { card, seat } of resolveObjects(ctx, step.objects)) {
-          if (card.id === attacker.id || !seat) continue
-          if (currentBlockRequirements(ctx.seats, turnState).some((item) => item.attackerCardId === attacker.id && item.blockerCardId === card.id
-            && item.defendingSeatId === seat.id)) continue
-          requirements.push({ attackerCardId: attacker.id, blockerCardId: card.id, defendingSeatId: seat.id, ...blockRequirementExits(attacker, card),
-            ...(step.duration === 'untilEndOfCombat' ? {} : { turnNumber: turnState.turnNumber }) })
-        }
-      }
-      return undefined
-    }
-    if (step.requirement === 'mustAttackPlayer') {
-      const player = step.player === undefined ? null : resolvePlayer(ctx, step.player)
-      if (!player) return undefined
-      for (const { card } of resolveObjects(ctx, step.objects)) {
-        card.mustAttackPlayer = step.duration === 'untilEndOfYourNextTurn'
-          ? { seatId: player.id, untilEndOfControllerNextTurn: true, controllerSeatId: stackObject.controllerSeatId, createdTurnNumber: turnState.turnNumber }
-          : { seatId: player.id, turnNumber: turnState.turnNumber }
-      }
-      return undefined
-    }
-    if (step.requirement === 'mustAttackPermanent') {
-      const targetEntry = (step.attacker ? resolveObjects(ctx, step.attacker) : resolveObjects(ctx, { source: true }))[0]
-      if (!targetEntry) return undefined
-      for (const { card, seat } of resolveObjects(ctx, step.objects)) {
-        card.mustAttackPermanent = {
-          cardId: targetEntry.card.id,
-          exits: targetEntry.card.battlefieldExits ?? 0,
-          untilEndOfControllerNextTurn: true,
-          controllerSeatId: seat.id,
-          createdTurnNumber: turnState.turnNumber,
-        }
-      }
-      return undefined
-    }
-    for (const { card } of resolveObjects(ctx, step.objects)) {
-      if (step.requirement === 'mustAttack') {
-        if (step.duration === 'untilEndOfCombat') card.mustAttackCombat = true
-        else card.mustAttackTurnNumber = turnState.turnNumber
-      } else if (step.requirement === 'mustAttackNextCombat') {
-        card.mustAttackNextCombat = true
-      } else if (step.requirement === 'mustBlock') {
-        if (step.duration === 'untilEndOfCombat') card.mustBlockCombat = true
-        else card.mustBlockTurnNumber = turnState.turnNumber
-      } else if (step.requirement === 'mustBlockAllAttackers') {
-        card.mustBlockAllAttackersTurnNumber = turnState.turnNumber
-      } else if (step.requirement === 'cantBeSacrificed') {
-        // B23: "for the rest of the game" / "until the end of your next turn" (engine/b23-control-turns.mjs ends the latter).
-        if (step.duration === 'forTheGame') card.cantBeSacrificedForGame = true
-        else if (step.duration === 'untilEndOfYourNextTurn') card.cantBeSacrificedUntil = { seatId: ctx.stackObject.controllerSeatId, turnNumber: turnState.turnNumber }
-        else card.cantBeSacrificedThisTurn = true
-      } else if (step.requirement === 'setDirectionLeft' || step.requirement === 'setDirectionRight') {
-        card.chosenDirection = step.requirement === 'setDirectionLeft' ? 'left' : 'right'
-      } else if (step.requirement === 'cantAttackControllerWhileCounter') {
-        const counterType = step.counterType ?? 'vow'
-        const list = Array.isArray(card.cantAttackSeatWhileCounter) ? card.cantAttackSeatWhileCounter : []
-        if (!list.some((item) => item.seatId === stackObject.controllerSeatId && item.counterType === counterType)) {
-          card.cantAttackSeatWhileCounter = [...list, { seatId: stackObject.controllerSeatId, counterType }]
-        }
-      } else if (step.requirement === 'mustBeBlocked') {
-        // O20H: "must be blocked this turn if able" (combat-rules.mjs reads it as blockers are declared).
-        card.mustBeBlockedThisTurnTurnNumber = turnState.turnNumber
-      } else if (step.requirement === 'cantActivateUntilNextTurn') {
-        card.activatedAbilitiesDisabledUntilNextTurn = { controllerSeatId: stackObject.controllerSeatId, turnNumber: turnState.turnNumber }
-      } else if (step.requirement === 'detain') {
-        const restriction = { controllerSeatId: stackObject.controllerSeatId, turnNumber: turnState.turnNumber }
-        card.cantAttackBlockUntilNextTurn = restriction
-        card.activatedAbilitiesDisabledUntilNextTurn = { ...restriction }
-      } else if (step.requirement === 'cantAttackDuringControllerNextTurn') {
-        const controllerSeatId = ctx.seats.find((seat) => seat.battlefieldCards?.includes(card))?.id
-        if (Number.isSafeInteger(controllerSeatId)) {
-          card.cantAttackDuringControllerNextTurn = { controllerSeatId, createdTurnNumber: turnState.turnNumber, exits: card.battlefieldExits ?? 0 }
-        }
-      } else if (step.requirement === 'cantAttackOrBlockUntilNextTurn') {
-        card.cantAttackBlockUntilNextTurn = { controllerSeatId: stackObject.controllerSeatId, turnNumber: turnState.turnNumber }
-      } else if (step.requirement === 'ungoad') {
-        delete card.goadedWhileControlledBy
-        delete card.goadedBySeatIds
-        delete card.goadedForeverBySeatIds
-        delete card.goadedWhileSourceOnBattlefield
-      } else if (step.requirement === 'goad') {
-        if (step.duration === 'forTheGame') {
-          const goaders = Array.isArray(card.goadedForeverBySeatIds) ? card.goadedForeverBySeatIds : []
-          if (!goaders.includes(stackObject.controllerSeatId)) {
-            card.goadedForeverBySeatIds = [...goaders, stackObject.controllerSeatId]
-          }
-        } else if (step.duration === 'whileCurrentControllerControls') {
-          // A14: goaded by you for as long as its present controller controls it (and it stays this object: cleared as it leaves).
-          const controllerSeatId = ctx.seats.find((seat) => seat.battlefieldCards?.includes(card))?.id
-          if (Number.isSafeInteger(controllerSeatId)) {
-            card.goadedWhileControlledBy = [...(card.goadedWhileControlledBy ?? []), { seatId: stackObject.controllerSeatId, controllerSeatId }]
-          }
-        } else if ((step.duration === 'whileSourceOnBattlefield' || step.duration === 'whileYouControlSource') && typeof stackObject.sourceCardId === 'string') {
-          const list = Array.isArray(card.goadedWhileSourceOnBattlefield) ? card.goadedWhileSourceOnBattlefield : []
-          const source = liveSourceEntry(ctx)
-          const exits = source?.card.battlefieldExits ?? 0
-          const requireControl = step.duration === 'whileYouControlSource'
-          if (source && (!requireControl || source.seat?.id === stackObject.controllerSeatId)
-            && !list.some((entry) => entry.seatId === stackObject.controllerSeatId && entry.sourceCardId === source.card.id && entry.sourceExits === exits && Boolean(entry.whileYouControlSource) === requireControl)) {
-            card.goadedWhileSourceOnBattlefield = [...list, {
-              seatId: stackObject.controllerSeatId,
-              sourceCardId: source.card.id,
-              sourceExits: exits,
-              ...(requireControl ? { whileYouControlSource: true } : {}),
-            }]
-          }
-        } else {
-          const goaders = Array.isArray(card.goadedBySeatIds) ? card.goadedBySeatIds : []
-          if (!goaders.includes(stackObject.controllerSeatId)) {
-            card.goadedBySeatIds = [...goaders, stackObject.controllerSeatId]
-          }
-        }
-      } else {
-        card.blockingRestrictionUntilTurn = {
-          turnNumber: turnState.turnNumber,
-          restriction: step.requirement === 'blockOnlySubtype' ? 'onlySubtype' : 'notSubtype',
-          subtype: step.subtype,
-        }
-      }
-    }
-    return undefined
-  },
-  describe: () => 'combat requirement',
-})
-
 // The controller gains control of each permanent until end of turn (or until the end of your next turn).
 export const gainControlUntilEndOfTurn = defineOp({
   op: 'gainControlUntilEndOfTurn',
@@ -834,6 +556,7 @@ export const gainControlUntilEndOfTurn = defineOp({
       if (seat.id === gainerSeatId) continue
       // A target player no longer legal gains nothing (608.2b).
       if (!controller) return step.to !== undefined ? undefined : step.error ?? 'The player gaining control is no longer in the game.'
+      if (deriveCardCharacteristics(card, turnState.continuousEffects ?? [], seats, turnState).cantChangeControl === true) continue
       noteTemporaryControl(card, seat.id, controller.id, turnState.turnNumber,
         step.duration === 'untilEndOfYourNextTurn' ? stackObject.controllerSeatId : undefined)
       seat.battlefieldCards.splice(seat.battlefieldCards.indexOf(card), 1)
@@ -850,17 +573,6 @@ export const gainControlUntilEndOfTurn = defineOp({
     return undefined
   },
   describe: () => 'gain control until end of turn',
-})
-
-// Remove each creature from combat (it stops attacking or blocking).
-export const removeFromCombat = defineOp({
-  op: 'removeFromCombat',
-  fields: { objects: OBJECT_SET },
-  execute(ctx, step) {
-    for (const { card } of resolveObjects(ctx, step.objects)) removePermanentFromCombat(ctx.turnState, card.id)
-    return undefined
-  },
-  describe: () => 'remove from combat',
 })
 
 // Return the Auras attached to each permanent to their owners' hands (only

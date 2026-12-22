@@ -7,12 +7,20 @@ import {
   getCardRuleStatics,
   getCardTriggers,
 } from '../../../card-rules.mjs'
-import { addCopyLayer, getSculptingSteelOriginalCharacteristics, SCULPTING_STEEL_COPY_FIELDS } from '../../../card-rules/card-copy.mjs'
-import { deriveCardCharacteristics, findBattlefieldCard, isCreature, isProtectedFromCard } from '../../../rules-characteristics.mjs'
+import {
+  addCopyLayer,
+  getSculptingSteelOriginalCharacteristics,
+  SCULPTING_STEEL_COPY_FIELDS,
+} from '../../../card-rules/card-copy.mjs'
+import {
+  deriveCardCharacteristics,
+  findBattlefieldCard,
+  isCreature,
+  isProtectedFromCard,
+} from '../../../rules-characteristics.mjs'
 import { canAuraEnchantCreature, putPermanentCardOntoBattlefield } from '../../../rules-permanents.mjs'
 import {
   canSacrificePermanentForRules,
-  destroyPermanentForRules,
   exilePermanentForRules,
   sacrificePermanentForRules,
 } from '../../../rules-state.mjs'
@@ -28,22 +36,10 @@ import { randomInt } from '../../random.mjs'
 import { BINDING_NAME, liveSourceEntry, OBJECT_SET, resolveObjects } from '../../refs.mjs'
 import { boolean, integer, json, literal, optional, string } from '../../schema.mjs'
 import { defineOp } from '../define.mjs'
+import { defineAdaptedOp, isPermanentCard, readBoundCardIds, slotSeatId, typeHead } from './op-context-helpers.mjs'
 import {
-  adaptP64fDecision,
-  defineAdaptedOp,
-  isPermanentCard,
-  normalizeP64fAnswer,
-  readBoundCardIds,
-  slotSeatId,
-  slotVal,
-  typeHead,
-} from './op-context-helpers.mjs'
-import { pushContinuous } from './op-continuous-helpers.mjs'
-import {
-  destroyP65eCard,
   findGraveyardCard,
-  lookupCardAcrossZones,
-  putCardInExile,
+  pushContinuous,
   putOntoBattlefieldClean,
   shuffleCardsCopy,
   syncCounts,

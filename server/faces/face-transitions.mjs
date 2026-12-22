@@ -2,17 +2,16 @@
 
 import { getCardAdventureSpellDefinition, getCardSpell } from '../card-rules.mjs'
 import { normalizeSpell } from '../engine/card-definition.mjs'
+import { isFaceDownPermanent } from './face-down-identity.mjs'
 import { isFlipCard } from './face-facts.mjs'
 import { isTransformingCard, setTransformed, transformedView } from './transform.mjs'
 
 export { isFlipCard }
 
-const FACE_DOWN_FIELDS = ['isMorphedFaceDown', 'isDisguisedFaceDown', 'isCloakedFaceDown', 'isManifestedFaceDown']
-
 // TF2C: flip cards (710). Flip a permanent. False when it can't: it isn't a flip card,
 // it is face down or a copy of something else, or it is flipped already.
 export function flipPermanent(card) {
-  if (!isFlipCard(card) || card.isTransformed === true || FACE_DOWN_FIELDS.some((field) => card[field] === true)
+  if (!isFlipCard(card) || card.isTransformed === true || isFaceDownPermanent(card)
     || card.sculptingSteelCopied === true) return false
   setTransformed(card, true)
   return true

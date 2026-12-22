@@ -11,8 +11,6 @@ import {
   markAbilityTriggeredOnceForObject,
   recordTriggerTurnUse,
 } from '../engine/domains/turn-event-tracking.mjs'
-import { combatDamagePlayerTriggerBonus } from '../engine/domains/combat-runtime.mjs'
-import { getSanctumOfAllExtraTriggers } from '../engine/domains/choices-and-players.mjs'
 import { createBatchDoublers } from '../engine/draw-replacements.mjs'
 import { hostLeftAfterDamage, isOwnNoncreatureDeath } from '../engine/trigger-events.mjs'
 import { withDealtDamageBatch } from '../engine/dealt-damage-batches.mjs'
@@ -25,18 +23,17 @@ import {
   applyTriggerTargetChoice,
   applyTriggerTargetsChoice,
 } from './targets.mjs'
-import { normalizeTrigger, activeRuleList } from '../engine/card-definition.mjs'
+import { normalizeTrigger } from '../engine/card-definition.mjs'
 import { graveyardObjectField } from '../engine/object-characteristics.mjs'
 import {
   deriveCardCharacteristics,
-  effectSourceEntry,
   evaluateSourceCondition,
   findBattlefieldCard,
-  hasLostAllAbilities,
   isCreature,
 } from '../rules-characteristics.mjs'
+import { isFaceDownPermanent } from '../faces/face-down-identity.mjs'
 import { getRuntimeArray, matchesEnteringCard } from '../rules-state.mjs'
-import { cardHasRule, getCardEquipAbility, oncePerTurnKey } from '../card-rules.mjs'
+import { cardHasRule, oncePerTurnKey } from '../card-rules.mjs'
 import { isValidRuleInstruction } from '../rules-instructions.mjs'
 import { isCreateTokensInstruction, isGainLifeInstruction } from '../../shared/program-inspect.ts'
 import { targetsWithEventX } from '../engine/player-and-venture-rules.mjs'
@@ -61,8 +58,8 @@ import { resolveEventBindings, resolveInstructionTemplate } from './templates.mj
 import { applyTriggerTargetGroup, startNextTriggeredTargetChoice } from './choices.mjs'
 import { preprocessAndTrackEvents } from './history.mjs'
 import {
-  additionalTriggerApplies,
   collectDelayedAndSpecialTriggers,
+  computeTriggerDoublerKeys,
   dyingTriggerDisabled,
   enteringTriggerDisabled,
 } from './delayed.mjs'
@@ -197,12 +194,7 @@ export function queueTriggeredAbilities(seats, turnState, rawEvents, definitions
       // RV38 (CR 708.8 / 603.10a): a permanent that left the battlefield face down had no printed abilities when it died/left.
       if (event.cardId === definition.sourceCardId
         && (LOOK_BACK_EVENT_TYPES.has(event.type) || event.leftBattlefield === true)
-        && event.cardSnapshot
-        && (event.cardSnapshot.isMorphedFaceDown === true
-          || event.cardSnapshot.isDisguisedFaceDown === true
-          || event.cardSnapshot.isCloakedFaceDown === true
-          || event.cardSnapshot.isManifestedFaceDown === true
-          || event.cardSnapshot.isIllusionaryMaskFaceDown === true)) continue
+        && isFaceDownPermanent(event.cardSnapshot)) continue
       if (definition.sourceCardId
         && !findBattlefieldCard(seats, definition.sourceCardId)
         && definition.sourceZone !== 'graveyard'
@@ -524,96 +516,14 @@ export function queueTriggeredAbilities(seats, turnState, rawEvents, definitions
           markAbilityTriggeredOnceForObject(turnState, sourceCard.id, sourceCard.battlefieldExits ?? 0, oncePerTurnKey(definition))
         }
       }
-      const triggerDoublers = seats.flatMap((seat) => seat.battlefieldCards ?? [])
-        .filter((permanent) => {
-          const equipAbility = getCardEquipAbility(permanent)
-          const permanentController = findBattlefieldCard(seats, permanent.id)?.seat.id
-          const enteredCard = event.type === 'permanent-entered'
-            ? eventPermanentEntry(seats, turnState, event)
-            : null
-          const enteredCharacteristics = enteredCard
-            ? enteredCard.characteristics ?? deriveCardCharacteristics(
-              enteredCard.card,
-              turnState.continuousEffects ?? [],
-              seats,
-              turnState,
-            )
-            : null
-          // RV47: whoever controls the artifact or creature that enters (Panharmonicon).
-          const doublesArtifactOrCreatureEntry = event.type === 'permanent-entered'
-            && permanentController === definition.controllerSeatId
-            && cardHasRule(permanent, 'doublesArtifactOrCreatureEntryTriggers', seats, turnState)
-            && (/\bArtifact\b/i.test(enteredCharacteristics?.typeLine
-              .split(/\s+[—-]/, 1)[0] ?? '')
-              || enteredCard && isCreature(enteredCard.card, enteredCharacteristics))
-          const wasAttachedToDyingCreature = event.cardId === definition.sourceCardId
-            && Array.isArray(event.attachedEquipmentCardIds)
-            && event.attachedEquipmentCardIds.includes(permanent.id)
-          const doublesAttachedTrigger = equipAbility?.attached.doublesAttachedCreatureTriggers === true
-            && (permanent.attachedToCardId === definition.sourceCardId
-              || definition.grantedToAttachedCreature === true
-                && findBattlefieldCard(seats, definition.sourceCardId)?.card.attachedToCardId
-                  === permanent.attachedToCardId
-              || wasAttachedToDyingCreature)
-          const doublesCreatureDeathTrigger = event.type === 'creature-died'
-            && equipAbility?.attached.doublesCreatureDeathTriggers === true
-            && (typeof definition.sourceCardId === 'string'
-              ? permanent.attachedToCardId === definition.sourceCardId
-                || wasAttachedToDyingCreature
-              : definition.sourceKind === 'emblem'
-                && findBattlefieldCard(seats, permanent.attachedToCardId)?.seat.id
-                  === definition.controllerSeatId)
-          const doublesFaceUpTrigger = event.type === 'permanent-turned-face-up'
-            && permanentController === definition.controllerSeatId
-            && cardHasRule(permanent, 'doublesFaceUpTriggers', seats, turnState)
-          return doublesArtifactOrCreatureEntry
-            || doublesAttachedTrigger || doublesCreatureDeathTrigger || doublesFaceUpTrigger
-        })
-      // EB4: each imported "triggers an additional time" static that applies.
-      const felixBonus = combatDamagePlayerTriggerBonus(seats, turnState, event, definition)
-      // P6.4A (Dungeon Delver): each commander creature owned by the dungeon's owner adds +1 room trigger if they control Dungeon Delver.
-      const dungeonDelverBonus = event.type === 'dungeon-room-entered' && Number.isSafeInteger(event.seatId)
-        ? (() => {
-          const ownerSeat = seats.find((s) => s.id === event.seatId)
-          if (!ownerSeat) return 0
-          const delverCount = (ownerSeat.battlefieldCards ?? []).filter((p) =>
-            cardHasRule(p, 'dungeonDelverBackground', seats, turnState) === true).length
-          if (delverCount === 0) return 0
-          const ownedCommanders = (ownerSeat.battlefieldCards ?? []).filter((p) =>
-            p.isCommander === true || p.id === ownerSeat.commanderCardId || p.id === ownerSeat.partnerCommanderCardId).length
-          return delverCount * ownedCommanders
-        })()
-        : 0
-      const perCardExtraCopies = Number.isSafeInteger(event.p64aExtraCopies) && event.p64aExtraCopies > 0 ? event.p64aExtraCopies : 0
-      // P6.5D (Sanctum of All): another Shrine you control triggers an additional time while you control 6+ Shrines.
-      const sanctumOfAllBonus = getSanctumOfAllExtraTriggers(
-        findBattlefieldCard(seats, definition.sourceCardId)?.card ?? definition.sourceCardSnapshot,
-        definition.controllerSeatId, seats, turnState, cardHasRule, hasLostAllAbilities, deriveCardCharacteristics,
+      const doublerKeys = computeTriggerDoublerKeys(
+        seats,
+        turnState,
+        definition,
+        event,
+        leftTogetherCardIds,
+        leftTogetherEntries,
       )
-      const doublerKeys = [...triggerDoublers.map((permanent) => `${permanent.id}:rule`),
-        ...Array.from({ length: felixBonus }, (_, i) => `p63b-felix:${i}`),
-        ...Array.from({ length: dungeonDelverBonus }, (_, i) => `p64a-delver:${i}`),
-        ...Array.from({ length: perCardExtraCopies }, (_, i) => `p64a-percard:${i}`),
-        ...Array.from({ length: sanctumOfAllBonus }, (_, i) => `p65d-sanctum:${i}`),
-        ...seats.flatMap((seat) => (seat.battlefieldCards ?? []).flatMap((permanent) =>
-          activeRuleList(seats, turnState, permanent, 'additionalTriggers').flatMap((entry, index) =>
-            additionalTriggerApplies(seats, turnState, permanent, seat.id, entry, definition, event, leftTogetherCardIds) ? [`${permanent.id}:${index}`] : []))),
-        ...((LOOK_BACK_EVENT_TYPES.has(event.type) || event.leftBattlefield === true)
-          ? leftTogetherEntries.flatMap(({ card: permanent, seat, characteristics }) =>
-            characteristics?.abilitiesRemoved === true
-              ? []
-              : activeRuleList(seats, turnState, permanent, 'additionalTriggers').flatMap((entry, index) =>
-                additionalTriggerApplies(seats, turnState, permanent, seat.id, entry, definition, event, leftTogetherCardIds) ? [`${permanent.id}:${index}`] : []))
-          : []),
-        ...(turnState.continuousEffects ?? []).flatMap((effect, index) => {
-          if (effect?.operation?.type !== 'additionalTriggers' || effect.targetCardId !== definition.sourceCardId) return []
-          if (effect.duration === 'whileSourceTapped' && effectSourceEntry(seats, effect)?.card.rotation !== 90) return []
-          if (effect.duration === 'whileSourceOnBattlefield' && !effectSourceEntry(seats, effect)) return []
-          if (effect.duration === 'whileYouControlSource' && effectSourceEntry(seats, effect)?.seat.id !== effect.sourceControllerSeatId) return []
-          const liveTarget = findBattlefieldCard(seats, effect.targetCardId)?.card
-          if (Number.isSafeInteger(effect.targetExits) && liveTarget && (liveTarget.battlefieldExits ?? 0) !== effect.targetExits) return []
-          return [`ce-additional-triggers:${effect.id ?? index}`]
-        })]
       let currentBatchKey = null
       if (definition.event.oncePerBatch === true || definition.event.oncePerBatch === 'all' || definition.event.oncePerBatch === 'sourceController'
         || definition.event.oncePerPlayerBatch === true) {

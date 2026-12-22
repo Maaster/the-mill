@@ -1,6 +1,11 @@
 // Comprehensive Rules domain effect operations: combat-damage-phase.
 
-import { deriveCardCharacteristics, findBattlefieldCard, hasKeyword, isCreature } from '../../../rules-characteristics.mjs'
+import {
+  deriveCardCharacteristics,
+  findBattlefieldCard,
+  hasKeyword,
+  isCreature,
+} from '../../../rules-characteristics.mjs'
 import { addManaForRules } from '../../../rules-mana/rules-mana-production.mjs'
 import {
   canSacrificePermanentForRules,
@@ -11,29 +16,23 @@ import {
 import { putCardIntoGraveyard } from '../../../rules-state/graveyard-moves.mjs'
 import { addPlayerEffect } from '../../../rules-state/player-effects.mjs'
 import { destroyForRules } from '../../../rules-state/rules-destruction.mjs'
-import { activatedAbility } from '../../ability-builders.mjs'
 import { getDamageEventsThisTurn } from '../../damage-history.mjs'
-import { getSorcerySpellsCastBySeatThisTurn } from '../../domains/casting-and-spells.mjs'
 import { recordCustomDamage } from '../../domains/combat-runtime.mjs'
 import { queueNextExtraCombatAttackerFilter } from '../../domains/combat-statics.mjs'
-import { markAssignsNoCombatDamageThisTurn } from '../../domains/mana-rules.mjs'
-import { evaluateQuantity, QUANTITY } from '../../quantities.mjs'
-import { BINDING_NAME, OBJECT_SET, resolveObjects } from '../../refs.mjs'
+import { BINDING_NAME } from '../../refs.mjs'
 import { runResumableDamageBatch } from '../../resumable-events.mjs'
-import { arrayOf, boolean, integer, json, optional, string } from '../../schema.mjs'
+import { boolean, integer, json, optional, string } from '../../schema.mjs'
 import { defineOp } from '../define.mjs'
 import {
   getEffectiveCardPower,
   getEffectiveCardToughness,
   getSourceExits,
-  getSourceLki,
   isCreatureCard,
   slotCardId,
   slotSeatId,
   slotVal,
 } from './op-context-helpers.mjs'
-import { pushContinuous } from './op-continuous-helpers.mjs'
-import { putOntoBattlefieldClean } from './op-zone-helpers.mjs'
+import { pushContinuous, putOntoBattlefieldClean } from './op-zone-helpers.mjs'
 import { randomUUID } from 'node:crypto'
 
 function addCustomAssignment(list, encoded, amount) {
@@ -135,60 +134,6 @@ function slotSecondCardId(ctx) {
   const v = slotVal(ctx, 'secondTargetCardId') ?? slotVal(ctx, 'secondaryTargetCardId')
   return typeof v === 'string' && v !== 'secondTargetCard' ? v : undefined
 }
-
-// #60 Backdraft: Choose a player who cast a sorcery this turn; deal half the damage dealt by one of those sorceries, rounded down.
-export const backdraftDamage = defineOp({
-  op: 'backdraftDamage',
-  decides: true,
-  fields: {},
-  execute(ctx, step, resume = {}) {
-    const controllerSeatId = ctx.stackObject.controllerSeatId
-    if (!resume.state) {
-      const eligible = (ctx.seats ?? []).filter((s) => !s.isEliminated && getSorcerySpellsCastBySeatThisTurn(ctx.turnState, s.id).castCount > 0)
-      if (eligible.length === 0) return undefined
-      return {
-        decision: {
-          type: 'chooseOption',
-          chooserSeatId: controllerSeatId,
-          prompt: 'Choose a player who cast a sorcery spell this turn.',
-          options: eligible.map((s) => ({ value: String(s.id), label: s.playerName || `Seat ${s.id}` })),
-        },
-        state: { stage: 'player' },
-      }
-    }
-    if (resume.state.stage === 'player') {
-      const seatId = Number(resume.answer?.value)
-      const seat = ctx.seats.find((s) => s.id === seatId && !s.isEliminated)
-      if (!seat) return undefined
-      const { damageEntries } = getSorcerySpellsCastBySeatThisTurn(ctx.turnState, seatId)
-      if (damageEntries.length === 0) return undefined
-      if (damageEntries.length === 1) {
-        const half = Math.floor(damageEntries[0].damage / 2)
-        if (half > 0) return { branch: [{ op: 'dealDamage', targetSeatId: seat.id, amount: half }] }
-        return undefined
-      }
-      return {
-        decision: {
-          type: 'chooseOption',
-          chooserSeatId: controllerSeatId,
-          prompt: 'Choose one of those sorcery spells.',
-          options: damageEntries.map((e, idx) => ({ value: String(idx), label: `${e.name} (${e.damage} damage)` })),
-        },
-        state: { stage: 'spell', seatId, damageEntries },
-      }
-    }
-    if (resume.state.stage === 'spell') {
-      const seat = ctx.seats.find((s) => s.id === resume.state.seatId && !s.isEliminated)
-      const chosen = resume.state.damageEntries[Number(resume.answer?.value)]
-      if (!seat || !chosen) return undefined
-      const half = Math.floor(chosen.damage / 2)
-      if (half > 0) return { branch: [{ op: 'dealDamage', targetSeatId: seat.id, amount: half }] }
-      return undefined
-    }
-    return undefined
-  },
-  describe: () => 'deal half a sorcery spell\'s damage this turn to a chosen player',
-})
 
 export const chooseCustomCombatDamage = defineOp({
   op: 'chooseCustomCombatDamage',
@@ -307,153 +252,6 @@ export const chooseCustomCombatDamage = defineOp({
     return undefined
   },
   describe: () => 'choose custom combat damage assignment',
-})
-
-// #46 Fireball: deals X damage divided evenly, rounded down, among any number of targets.
-export const fireballDividedDamage = defineOp({
-  op: 'fireballDividedDamage',
-  fields: {
-    amount: QUANTITY,
-    targetCardIds: optional(arrayOf(string({ maxLength: 64 }), { min: 0, max: 100 })),
-    targetSeatIds: optional(arrayOf(integer(), { min: 0, max: 100 })),
-  },
-  execute(ctx, step) {
-    const x = Math.max(0, evaluateQuantity(ctx, step.amount))
-    const cardIds = step.targetCardIds ?? []
-    const seatIds = step.targetSeatIds ?? []
-    const originalCount = Math.max(ctx.stackObject?.targets?.length ?? 0, cardIds.length + seatIds.length)
-    if (originalCount <= 0 || x <= 0) return undefined
-    const share = Math.floor(x / originalCount)
-    if (share <= 0) return undefined
-    const source = ctx.stackObject.cardSnapshot
-    const steps = []
-    for (const cardId of cardIds) {
-      const found = findBattlefieldCard(ctx.seats, cardId)
-      if (!found) continue
-      steps.push({
-        op: 'dealDamage',
-        ...(typeof ctx.stackObject.sourceCardId === 'string' ? { sourceCardId: ctx.stackObject.sourceCardId } : {}),
-        ...(source ? { sourceCardSnapshot: source } : {}),
-        sourceControllerSeatId: ctx.stackObject.controllerSeatId,
-        targetCardId: cardId,
-        amount: share,
-      })
-    }
-    for (const seatId of seatIds) {
-      const targetSeat = ctx.seats.find((s) => s.id === seatId && !s.isEliminated)
-      if (!targetSeat) continue
-      steps.push({
-        op: 'dealDamage',
-        ...(typeof ctx.stackObject.sourceCardId === 'string' ? { sourceCardId: ctx.stackObject.sourceCardId } : {}),
-        ...(source ? { sourceCardSnapshot: source } : {}),
-        sourceControllerSeatId: ctx.stackObject.controllerSeatId,
-        targetSeatId: seatId,
-        amount: share,
-      })
-    }
-    return steps.length > 0 ? { branch: steps } : undefined
-  },
-  describe: () => 'deal X damage divided evenly rounded down among targets',
-})
-
-// #45 Graceful Takedown: each creature in group1 + optional group2 deals damage equal to its power to target creature.
-export const gracefulTakedownDamage = defineOp({
-  op: 'gracefulTakedownDamage',
-  fields: {
-    group1CardIds: optional(arrayOf(string({ maxLength: 64 }), { min: 0, max: 100 })),
-    group2CardId: optional(string({ maxLength: 64 })),
-    defenderCardId: string({ maxLength: 64 }),
-  },
-  execute(ctx, step) {
-    const defender = findBattlefieldCard(ctx.seats, step.defenderCardId)
-    if (!defender) return undefined
-    const attackerIds = [
-      ...(step.group1CardIds ?? []),
-      ...(typeof step.group2CardId === 'string' && step.group2CardId !== 'illegal-target' ? [step.group2CardId] : []),
-    ]
-    const steps = []
-    for (const attackerId of [...new Set(attackerIds)]) {
-      const attacker = findBattlefieldCard(ctx.seats, attackerId)
-      if (!attacker) continue
-      const chars = deriveCardCharacteristics(attacker.card, ctx.turnState.continuousEffects ?? [], ctx.seats, ctx.turnState)
-      const power = Number.isSafeInteger(chars.power) ? chars.power : 0
-      if (power <= 0) continue
-      steps.push({
-        op: 'dealDamage',
-        sourceCardId: attacker.card.id,
-        sourceCardSnapshot: attacker.card,
-        sourceControllerSeatId: attacker.seat.id,
-        targetCardId: defender.card.id,
-        amount: power,
-      })
-    }
-    return steps.length > 0 ? { branch: steps } : undefined
-  },
-  describe: () => 'each targeted creature deals damage equal to its power to target opponent creature',
-})
-
-// ---------------------------------------------------------------------------
-// 14. Martyrdom: grant activated damage-redirect ability only controller may activate
-// ---------------------------------------------------------------------------
-export const grantMartyrdomAbility = defineOp({
-  op: 'grantMartyrdomAbility',
-  fields: {
-    objects: OBJECT_SET,
-  },
-  execute(ctx, step) {
-    const granterSeatId = ctx.stackObject.controllerSeatId
-    const anyTarget = [{ cardId: 'targetCard', seatId: 'targetSeat', requirePermanent: true, requireAnyDamageTarget: true }]
-    const redirectAbility = activatedAbility({
-      kind: 'activated',
-      cost: { manaCost: { generic: 0 } },
-      targets: anyTarget,
-      effect: [{
-        type: 'effectProgram',
-        label: 'The next 1 damage that would be dealt to target creature, planeswalker, or player this turn is dealt to this creature instead.',
-        targets: anyTarget,
-        targetCardId: 'targetCard',
-        targetSeatId: 'targetSeat',
-        program: [{
-          op: 'addReplacement',
-          effect: {
-            eventType: 'damage',
-            targetCardId: { slot: 'targetCardId' },
-            targetSeatId: { slot: 'targetSeatId' },
-            duration: 'untilEndOfTurn',
-            operation: { type: 'redirect', cardId: 'sourceCard', amount: 1 },
-          },
-        }],
-      }],
-    })
-    for (const { card } of resolveObjects(ctx, step.objects)) {
-      card.p63dInheritedActivated ??= []
-      card.p63dInheritedActivated.push({
-        exitsAtGrant: card.battlefieldExits ?? 0,
-        untilTurnNumber: ctx.turnState.turnNumber,
-        onlyActivatorSeatId: granterSeatId,
-        abilities: [{ ...structuredClone(redirectAbility), onlyActivatorSeatId: granterSeatId }],
-      })
-    }
-    return undefined
-  },
-  describe: () => 'grant controller-only damage redirection activated ability until end of turn',
-})
-
-// ============================================================================
-// 4. Mark creature assigns no combat damage this turn (#28 Pygmy Hippo)
-// ============================================================================
-export const markNoCombatDamageThisTurn = defineOp({
-  op: 'markNoCombatDamageThisTurn',
-  fields: {
-    objects: OBJECT_SET,
-  },
-  execute(ctx, step) {
-    for (const { card } of resolveObjects(ctx, step.objects)) {
-      markAssignsNoCombatDamageThisTurn(ctx.turnState, card)
-    }
-    return undefined
-  },
-  describe: () => 'creature assigns no combat damage this turn',
 })
 
 // ---------------------------------------------------------------------------
@@ -880,12 +678,7 @@ const p64eLastAgniKai = defineOp({
 })
 
 export const COMBAT_DAMAGE_PREVENTION_AND_FIGHT_OPS = [
-  backdraftDamage,
   chooseCustomCombatDamage,
-  fireballDividedDamage,
-  gracefulTakedownDamage,
-  grantMartyrdomAbility,
-  markNoCombatDamageThisTurn,
   p64aDestroyDamageDealersUnlessPayLife,
   p64aGrantSpellEnterFight,
   p64aOpponentsSacrificeCombatDamager,

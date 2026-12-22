@@ -4,8 +4,14 @@ import {
   withDerivationCache,
 } from '../rules-characteristics.mjs'
 import { currentBlockRequirements, attackerFinalizationError, canProbeAttackAnyOpponent } from '../engine/combat-restrictions.mjs'
-import { defenderAllowsAttack, someDefenderAllowsAttack } from './defender-conditions.mjs'
-import { creatureCombatPayment } from './payments.mjs'
+import {
+  BLOCKS_EACH_COMBAT_IF_ABLE,
+  CANT_ATTACK_ALONE,
+  CAN_ONLY_ATTACK_ALONE,
+  creatureCombatPayment,
+  defenderAllowsAttack,
+  someDefenderAllowsAttack,
+} from './restrictions-and-costs.mjs'
 import { hasPlayerEffect } from '../rules-state/player-effects.mjs'
 import { getBrutalHordechiefCombatEffect } from '../engine/domains/combat-statics.mjs'
 import {
@@ -17,8 +23,6 @@ import {
   getCardEquipAbility,
 } from '../card-rules.mjs'
 import { landHasRule } from '../engine/card-definition.mjs'
-import { canBlockAttacker } from './legality.mjs'
-import { BLOCKS_EACH_COMBAT_IF_ABLE, CANT_ATTACK_ALONE, CAN_ONLY_ATTACK_ALONE } from './block-requirements.mjs'
 import { deriveCardCharacteristics } from '../rules-engine.mjs'
 import { restoreControlLinkedPermanents } from '../rules-state.mjs'
 import { getCounterAmount } from '../rules-state/rules-counters.mjs'
@@ -199,7 +203,17 @@ function validateDeclareAttackersStepUncached(seats, turnState) {
     // "creatures can't attack this turn", "no more than N creatures can attack you").
     if (eligibleDefenders.length > 0
       && canProbeAttackAnyOpponent(seats, turnState, activeSeat.id, card.id, declareAttacker)) {
-      return { ok: false, error: `${card.name} must attack this combat if able.` }
+      const isThisTurnOnly = (card.mustAttackTurnNumber === turnState.turnNumber
+        || card.mustAttackThisTurnTurnNumber === turnState.turnNumber)
+        && goaders.length === 0
+        && !requiredByEquipment
+        && !requiredByStaticAbility
+        && !requiredByMagneticWeb
+        && card.mustAttackCombat !== true
+        && !(activeSeat && hasPlayerEffect(turnState, 'creaturesMustAttackThisTurn', activeSeat.id))
+        && !(activeExtraCombatSpec(turnState)?.mustAttackCardIds ?? []).includes(card.id)
+        && !(activeSeat && isOracleEnVecMustAttack(turnState, activeSeat.id, card))
+      return { ok: false, error: `${card.name} must attack ${isThisTurnOnly ? 'this turn' : 'this combat'} if able.` }
     }
   }
   // Encore (702.141a): a token that "attacks that opponent this turn if able"
@@ -239,7 +253,8 @@ function validateDeclareBlockersStepUncached(seats, turnState) {
       const maximumBlocks = maximumBlockCount(getCharacteristics(blocker, seats, turnState))
       if (assignments.length >= maximumBlocks
         || assignments.some((entry) => entry.attackerId === attackerCardId)
-        || !canBlockAttacker(seats, turnState, blocker, attacker.card, defendingSeat)) continue
+        || wouldBlockAlone(seats, turnState, blocker.id)
+        || !couldDeclareBlock(seats, turnState, defendingSeat.id, blocker.id, attacker.card.id)) continue
       return {
         ok: false,
         error: `${blocker.name} must block ${attacker.card.name} if able.`,
@@ -259,7 +274,8 @@ function validateDeclareBlockersStepUncached(seats, turnState) {
       const assignedCount = getBlockers(turnState).filter((entry) => entry.cardId === blocker.id).length
       const maximumBlocks = maximumBlockCount(getCharacteristics(blocker, seats, turnState))
       if (assignedCount >= maximumBlocks
-        || !canBlockAttacker(seats, turnState, blocker, attacker.card, defendingSeat)) continue
+        || wouldBlockAlone(seats, turnState, blocker.id)
+        || !couldDeclareBlock(seats, turnState, defendingSeat.id, blocker.id, attacker.card.id)) continue
       if (!getBlockers(turnState).some((entry) =>
         entry.cardId === blocker.id && entry.attackerId === attacker.card.id)) {
         return { ok: false, error: `${blocker.name} must block ${attacker.card.name} if able.`, blockerCorrectionSeatId: defendingSeat.id }
@@ -281,7 +297,7 @@ function validateDeclareBlockersStepUncached(seats, turnState) {
       const ableTo = !wouldBlockAlone(seats, turnState, blocker.id) && getAttackers(turnState).some((attack) => {
         const attacker = findBattlefieldCard(seats, attack.cardId)
         return attacker && attack.defenderSeatId === seat.id
-          && canBlockAttacker(seats, turnState, blocker, attacker.card, seat)
+          && couldDeclareBlock(seats, turnState, seat.id, blocker.id, attacker.card.id)
       })
       if (ableTo) {
         return { ok: false, error: `${blocker.name} must block this turn if able.`, blockerCorrectionSeatId: seat.id }

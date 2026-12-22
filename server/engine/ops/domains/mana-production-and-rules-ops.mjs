@@ -1,15 +1,11 @@
 // Comprehensive Rules domain effect operations: mana-and-costs.
 
 import { getCardLandRulesDefinitions } from '../../../card-rules.mjs'
-import { isFaceDownPermanent } from '../../../faces/face-down-identity.mjs'
-import { deriveCardCharacteristics, findBattlefieldCard, isCreature } from '../../../rules-characteristics.mjs'
-import { getManaPayment, spendManaPayment, tapBasicLandForMana } from '../../../rules-mana.mjs'
+import { deriveCardCharacteristics, findBattlefieldCard } from '../../../rules-characteristics.mjs'
+import { tapBasicLandForMana } from '../../../rules-mana.mjs'
 import { addManaForRules } from '../../../rules-mana/rules-mana-production.mjs'
 import { getRuntimeArray } from '../../../rules-state.mjs'
 import { addPlayerEffect } from '../../../rules-state/player-effects.mjs'
-import { destroyCreatureForRules } from '../../../rules-state/rules-destruction.mjs'
-import { discardFromHandForRules } from '../../../rules-state/rules-discard.mjs'
-import { moveCardToExile } from '../../../table/card-movement.mjs'
 import {
   getControlledLandsProducibleManaTypes,
   getLandProducibleManaTypes,
@@ -18,33 +14,11 @@ import {
 } from '../../domains/mana-rules.mjs'
 import { recordTemporaryTapManaAddition } from '../../domains/multiface-and-rooms.mjs'
 import { markCarpetManaAddedThisTurn } from '../../domains/turn-event-tracking.mjs'
-import { setChaosMoonModeThisTurn } from '../../domains/zone-and-target-rules.mjs'
-import { recordAbeyanceLock } from '../../domains/zone-statics-and-locks.mjs'
 import { evaluateQuantity, QUANTITY } from '../../quantities.mjs'
-import { randomInt } from '../../random.mjs'
 import { BINDING_NAME, OBJECT_SET, PLAYER_REF, resolveObjects, resolvePlayer } from '../../refs.mjs'
-import { runResumableDamageBatch } from '../../resumable-events.mjs'
 import { boolean, literal, optional, string } from '../../schema.mjs'
 import { defineOp } from '../define.mjs'
-import {
-  adaptP64fDecision,
-  apnapSeats,
-  cardManaValue,
-  COLOR_NAME_OPTIONS,
-  defineAdaptedOp,
-  getSourceExits,
-  getSourceLki,
-  isCreatureCard,
-  MANA_COLORS,
-  normalizeP64fAnswer,
-  seatTotalMana,
-  slotCardId,
-  slotCardIds,
-  slotSeatId,
-  slotVal,
-} from './op-context-helpers.mjs'
-import { pushContinuous } from './op-continuous-helpers.mjs'
-import { createCustomTokens, lookupCardAcrossZones } from './op-zone-helpers.mjs'
+import { COLOR_NAME_OPTIONS, getSourceExits, MANA_COLORS } from './op-context-helpers.mjs'
 
 const COLOR_LETTER_TO_MANA = Object.freeze({ W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' })
 
@@ -108,19 +82,6 @@ export const ROGUE_2_2_B = {
   power: 2,
   toughness: 2,
   colors: ['B'],
-  keywords: [],
-}
-
-// ---------------------------------------------------------------------------
-// 12. Liege of the Hollows (#19): Each player (APNAP) may pay any amount of
-//     mana. Then each player creates that many 1/1 green Squirrel tokens.
-// ---------------------------------------------------------------------------
-const SQUIRREL_1_1_G = {
-  name: 'Squirrel',
-  typeLine: 'Token Creature — Squirrel',
-  power: 1,
-  toughness: 1,
-  colors: ['G'],
   keywords: [],
 }
 
@@ -512,326 +473,6 @@ const p64aCarpetOfFlowersMana = defineOp({
   },
 })
 
-// ---------------------------------------------------------------------------
-// 39. Chaos Moon (#77): Count all permanents; odd -> red creatures +1/+1 &
-//     tapping Mountain adds extra {R} until EOT; even -> red creatures -1/-1 &
-//     tapping Mountain produces {C} instead until EOT.
-// ---------------------------------------------------------------------------
-const p64eChaosMoon = defineOp({
-  op: 'p64eChaosMoon',
-  fields: {},
-  execute(ctx) {
-    const totalPermanents = ctx.seats.reduce((sum, s) => sum + (s.isEliminated ? 0 : (s.battlefieldCards ?? []).length), 0)
-    const isOdd = totalPermanents % 2 === 1
-    const mode = isOdd ? 'odd' : 'even'
-    setChaosMoonModeThisTurn(ctx.turnState, mode)
-    const delta = isOdd ? 1 : -1
-    const redCreatureIds = []
-    for (const s of ctx.seats) {
-      if (s.isEliminated) continue
-      for (const p of s.battlefieldCards ?? []) {
-        const ch = deriveCardCharacteristics(p, ctx.turnState.continuousEffects ?? [], ctx.seats, ctx.turnState)
-        if (isCreature(p, ch) && (ch.colors ?? []).includes('R')) {
-          redCreatureIds.push(p.id)
-        }
-      }
-    }
-    if (redCreatureIds.length > 0) {
-      pushContinuous(ctx, {
-        sourceCardId: ctx.stackObject.sourceCardId,
-        controllerSeatId: ctx.stackObject.controllerSeatId,
-        duration: 'endOfTurn',
-        affectedCardIds: redCreatureIds,
-        layer: 'powerToughnessModify',
-        operation: { type: 'modifyPowerToughness', power: delta, toughness: delta },
-      })
-    }
-    return undefined
-  },
-  describe: () => 'Chaos Moon count permanents and apply odd/even P/T and Mountain mana rules until EOT',
-})
-
-const p64eLiegeOfTheHollows = defineOp({
-  op: 'p64eLiegeOfTheHollows',
-  decides: true,
-  fields: {},
-  execute(ctx, _step, resume = {}) {
-    const state = resume?.state ?? {
-      order: apnapSeats(ctx).map((s) => s.id),
-      index: 0,
-      paidBySeat: {},
-    }
-    if (resume?.state) {
-      const seatId = state.order[state.index]
-      const seat = ctx.seats.find((s) => s.id === seatId && !s.isEliminated)
-      const chosen = Number.parseInt(resume.answer?.value ?? resume.answer?.selectedValues?.[0] ?? '0', 10)
-      if (seat && Number.isSafeInteger(chosen) && chosen > 0) {
-        const pay = getManaPayment(seat, { generic: chosen })
-        if (pay) {
-          spendManaPayment(seat, pay)
-          state.paidBySeat[seatId] = chosen
-        }
-      }
-      state.index += 1
-    }
-    while (state.index < state.order.length) {
-      const seatId = state.order[state.index]
-      const seat = ctx.seats.find((s) => s.id === seatId && !s.isEliminated)
-      const maxMana = seat ? Math.min(20, seatTotalMana(seat)) : 0
-      if (seat && maxMana > 0) {
-        const options = Array.from({ length: maxMana + 1 }, (_, n) => ({
-          value: String(n),
-          label: n === 0 ? 'Pay 0' : `Pay {${n}}`,
-        }))
-        return {
-          decision: {
-            type: 'chooseOption',
-            chooserSeatId: seat.id,
-            prompt: 'Liege of the Hollows: choose how much mana to pay for Squirrel tokens.',
-            options,
-          },
-          state,
-        }
-      }
-      state.index += 1
-    }
-    for (const seatId of state.order) {
-      const amt = state.paidBySeat[seatId] ?? 0
-      if (amt <= 0) continue
-      const seat = ctx.seats.find((s) => s.id === seatId && !s.isEliminated)
-      if (!seat) continue
-      createCustomTokens(ctx, seat.id, amt, SQUIRREL_1_1_G)
-    }
-    return undefined
-  },
-  describe: () => 'Liege of the Hollows each player pays any mana for Squirrels',
-})
-
-// ---------------------------------------------------------------------------
-// 46. Rakdos, the Muscle (#23): Exile top N cards of target player's library;
-//     until your next end step you may play them and spend mana of any type.
-// ---------------------------------------------------------------------------
-const p64eRakdosExileTopPlay = defineOp({
-  op: 'p64eRakdosExileTopPlay',
-  fields: { amount: QUANTITY },
-  execute(ctx, step) {
-    const controller = ctx.seats.find((s) => s.id === ctx.stackObject.controllerSeatId && !s.isEliminated)
-    const targetSeat = ctx.seats.find((s) => s.id === slotSeatId(ctx) && !s.isEliminated)
-    if (!controller || !targetSeat) return undefined
-    const count = Math.max(0, Math.min(99, evaluateQuantity(ctx, step.amount)))
-    for (let i = 0; i < count && (targetSeat.mainDeck ?? []).length > 0; i += 1) {
-      const card = targetSeat.mainDeck.pop()
-      targetSeat.deckCount = targetSeat.mainDeck.length
-      card.impulsePlayable = {
-        controllerSeatId: controller.id,
-        untilControllerNextEndStep: true,
-        createdTurnNumber: ctx.turnState.turnNumber ?? 1,
-        createdStep: ctx.turnState.step,
-        allowLandPlay: true,
-        anyTypeMana: true,
-      }
-      targetSeat.exileCards.push(card)
-      targetSeat.exileCount = targetSeat.exileCards.length
-    }
-    return undefined
-  },
-  describe: () => 'Rakdos exile top N cards playable until your next end step with any type mana',
-})
-
-// ---------------------------------------------------------------------------
-// 20. Pair o' Dice Lost (#35): return any number of graveyard cards with total MV <= X
-// ---------------------------------------------------------------------------
-const p64fReturnGraveyardTotalMv = defineAdaptedOp({
-  op: 'p64fReturnGraveyardTotalMv',
-  decides: true,
-  fields: {
-    maxMv: QUANTITY,
-  },
-  execute(ctx, step, resume = {}) {
-    const controller = ctx.seats.find((s) => s.id === ctx.stackObject.controllerSeatId && !s.isEliminated)
-    if (!controller) return undefined
-
-    let state = resume.state ? { ...resume.state, chosenIds: [...resume.state.chosenIds] } : null
-    if (!state) {
-      const budget = Math.max(0, evaluateQuantity(ctx, step.maxMv))
-      state = { budget, spent: 0, chosenIds: [], done: false }
-    } else if (resume.stage === 'pickCard') {
-      const pickedIds = Array.isArray(resume.answer?.cardIds) ? resume.answer.cardIds : []
-      if (pickedIds.length === 0) {
-        state.done = true
-      } else {
-        const picked = (controller.graveyardCards ?? []).find((c) => c.id === pickedIds[0])
-        if (picked && !state.chosenIds.includes(picked.id)) {
-          const mv = Number.isSafeInteger(picked.cmc) ? Math.max(0, picked.cmc) : 0
-          if (state.spent + mv <= state.budget) {
-            state.chosenIds.push(picked.id)
-            state.spent += mv
-          }
-        }
-      }
-    }
-
-    if (!state.done) {
-      const remainingBudget = state.budget - state.spent
-      const eligible = (controller.graveyardCards ?? []).filter((c) => {
-        if (state.chosenIds.includes(c.id)) return false
-        const mv = Number.isSafeInteger(c.cmc) ? Math.max(0, c.cmc) : 0
-        return mv <= remainingBudget
-      })
-      if (eligible.length > 0) {
-        return {
-          suspend: {
-            stage: 'pickCard',
-            state,
-            decision: {
-              kind: 'chooseCards',
-              chooserSeatId: controller.id,
-              prompt: `Pair o' Dice Lost: choose a graveyard card to return to hand (remaining mana value budget: ${remainingBudget}, or decline to stop).`,
-              min: 0,
-              max: 1,
-              cards: eligible.map((c) => ({ cardId: c.id, name: c.name, typeLine: c.type_line, zone: 'graveyard', ownerSeatId: controller.id })),
-              optional: true,
-            },
-          },
-        }
-      }
-    }
-
-    controller.handCards ??= []
-    for (const id of state.chosenIds) {
-      const idx = (controller.graveyardCards ?? []).findIndex((c) => c.id === id)
-      if (idx === -1) continue
-      const [card] = controller.graveyardCards.splice(idx, 1)
-      controller.handCards.push(card)
-      ctx.events.push({ type: 'card-returned-from-graveyard', cardId: card.id, seatId: controller.id, destination: 'hand' })
-    }
-    controller.graveyardCount = (controller.graveyardCards ?? []).length
-    controller.handCount = controller.handCards.length
-    return undefined
-  },
-  describe: () => 'return any number of graveyard cards with total mana value <= X to hand',
-})
-
-// ---------------------------------------------------------------------------
-// 8. Kindle the Carnage (#37): discard a card at random, deal MV damage to each creature, may repeat
-// ---------------------------------------------------------------------------
-const p65bKindleTheCarnage = defineOp({
-  op: 'p65bKindleTheCarnage',
-  decides: true,
-  fields: {},
-  execute(ctx, _step, resume = {}) {
-    const seat = ctx.seats.find((s) => s.id === ctx.stackObject.controllerSeatId && !s.isEliminated)
-    if (!seat) return undefined
-
-    if (resume.state?.__replDamage) {
-      const res = runResumableDamageBatch(ctx, [], resume)
-      if (res.decision) return res
-      if ((seat.handCards ?? []).length === 0) return undefined
-      return {
-        decision: {
-          type: 'chooseOption',
-          chooserSeatId: seat.id,
-          prompt: 'Repeat Kindle the Carnage (discard another card at random)?',
-          options: [
-            { value: 'yes', label: 'Repeat (discard a card at random)' },
-            { value: 'no', label: 'Stop' },
-          ],
-        },
-        state: { repeatPrompt: true },
-      }
-    }
-
-    if (resume.state) {
-      if (resume.answer?.value !== 'yes') return undefined
-    }
-
-    const hand = seat.handCards ?? []
-    if (hand.length === 0) return undefined
-    const pickIdx = randomInt(hand.length)
-    const chosen = hand[pickIdx]
-    const mv = cardManaValue(chosen)
-    discardFromHandForRules(ctx.seats, ctx.turnState, ctx.stackObject, seat, chosen.id, false, {}, ctx.events)
-    if (mv > 0) {
-      const targets = []
-      for (const s of ctx.seats ?? []) {
-        if (s.isEliminated) continue
-        for (const perm of s.battlefieldCards ?? []) {
-          const ch = deriveCardCharacteristics(perm, ctx.turnState.continuousEffects ?? [], ctx.seats, ctx.turnState)
-          if (isCreature(perm, ch)) targets.push(perm.id)
-        }
-      }
-      if (targets.length > 0) {
-        const res = runResumableDamageBatch(ctx, targets.map((id) => ({ targetCardId: id, amount: mv })), {})
-        if (res.decision) return res
-      }
-    }
-    if ((seat.handCards ?? []).length === 0) return undefined
-    return {
-      decision: {
-        type: 'chooseOption',
-        chooserSeatId: seat.id,
-        prompt: 'Repeat Kindle the Carnage (discard another card at random)?',
-        options: [
-          { value: 'yes', label: 'Repeat (discard a card at random)' },
-          { value: 'no', label: 'Stop' },
-        ],
-      },
-      state: { repeatPrompt: true },
-    }
-  },
-  describe: () => 'discard a card at random, deal its mana value to each creature, optionally repeat',
-})
-
-// ---------------------------------------------------------------------------
-// 4. Sanguine Praetor (#19): destroy each creature with same MV as sacrificed creature
-// ---------------------------------------------------------------------------
-const p65bSanguinePraetorDestroy = defineOp({
-  op: 'p65bSanguinePraetorDestroy',
-  fields: {},
-  execute(ctx) {
-    const paid = (ctx.stackObject?.paidCosts ?? []).find((e) => e?.kind === 'sacrifice' && e.cards?.length > 0)
-    const sacCard = paid?.cards?.[0]
-    if (!sacCard) return undefined
-    const targetMv = cardManaValue(sacCard)
-    const victims = []
-    for (const seat of ctx.seats ?? []) {
-      if (seat.isEliminated) continue
-      for (const perm of [...(seat.battlefieldCards ?? [])]) {
-        const ch = deriveCardCharacteristics(perm, ctx.turnState.continuousEffects ?? [], ctx.seats, ctx.turnState)
-        if (!isCreature(perm, ch)) continue
-        const permMv = isFaceDownPermanent(perm) ? 0 : cardManaValue(perm)
-        if (permMv === targetMv) {
-          victims.push({ card: perm, seat })
-        }
-      }
-    }
-    for (const v of victims) {
-      if (v.seat.battlefieldCards.includes(v.card)) {
-        destroyCreatureForRules(ctx.seats, ctx.turnState, v, {}, ctx.events)
-      }
-    }
-    return undefined
-  },
-  describe: () => 'destroy each creature with the same mana value as the sacrificed creature',
-})
-
-// ============================================================================
-// #49 Abeyance:
-//     Until end of turn, target player can't cast instant or sorcery spells, and
-//     that player can't activate abilities that aren't mana abilities.
-// ============================================================================
-const p65eAbeyance = defineOp({
-  op: 'p65eAbeyance',
-  fields: { player: PLAYER_REF },
-  execute(ctx, step) {
-    const target = resolvePlayer(ctx, step.player)
-    if (!target || target.isEliminated) return undefined
-    recordAbeyanceLock(ctx.turnState, target.id)
-    return undefined
-  },
-  describe: () => 'lock target player from casting instants/sorceries and activating non-mana abilities EOT',
-})
-
 // ============================================================================
 // #3 Bigger on the Inside:
 //    Target player adds two mana of any one color. The next spell they cast this
@@ -881,12 +522,5 @@ export const MANA_PRODUCTION_AND_RULES_OPS = [
   noteIceCauldronMana,
   p64aBubblingMuck,
   p64aCarpetOfFlowersMana,
-  p64eChaosMoon,
-  p64eLiegeOfTheHollows,
-  p64eRakdosExileTopPlay,
-  p64fReturnGraveyardTotalMv,
-  p65bKindleTheCarnage,
-  p65bSanguinePraetorDestroy,
-  p65eAbeyance,
   p65eBiggerOnTheInsideEffect,
 ]

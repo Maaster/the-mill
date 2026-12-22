@@ -5,70 +5,115 @@ import { assimilate } from './assimilate.mjs'
 import { prepare, transform, flip, manifestExiled, turnExiledFaceUp, turnFaceDown, turnFaceUp } from './face-up.mjs'
 import { animate } from './animate.mjs'
 import { attach, unattach, attachToPlayer, auraFromGraveyardAttached } from './attach.mjs'
+import { draw } from './cards.mjs'
+import { discard, discardHand } from './discard.mjs'
 import {
-  castCreatureFaceDown, discard, discardHand, draw, manifestTop, moveHandCards, putHandCreatureOntoBattlefield, putHandPermanent,
-} from './cards.mjs'
+  castCreatureFaceDown,
+  manifestTop,
+  moveHandCards,
+  putHandCreatureOntoBattlefield,
+  putHandPermanent,
+  putSourceFromHand,
+} from './hand-zone.mjs'
 import {
-  addCounters, addPlayerCounters, chooseCounterKind, doubleCounters, grantEntryCounters, moveCounters, proliferate, putLastKnownCounters, removeCounters, removePlayerCounters,
+  addCounters,
+  addPlayerCounters,
+  changeExiledTimeCounters,
+  chooseCounterKind,
+  doubleCounters,
+  grantEntryCounters,
+  moveCounters,
+  proliferate,
+  putLastKnownCounters,
+  removeCounters,
+  removePlayerCounters,
+  removePlayerCountersUpTo,
+  suspendExiledCard,
 } from './counters.mjs'
 import { dealDamage, fight } from './damage.mjs'
-import { addEnergy, addExperience, recordVote, tallyVotes, addRadCounters, addPoison, controlPlayerNextTurn, dayNight, endGame, exchangeAllZonesAndLife, exchangeControl, exchangeLife, extraTurn, gainControlWhileSource, giveControl, playerDesignation, restoreOwnerControl, resolveTimesifter, restrictCastingFromHandUntilSeatTurn, restrictPlayers, changeSpellCosts, castWithFlash, grantSpellKeywords, playerRuleForGame, grantLoyaltyRule, grantEmblemExilePlay, damageCantBePreventedThisTurn, setLife, speed, turnStructure, ringTempts } from './players.mjs'
+import {
+  addEnergy,
+  addExperience,
+  addPoison,
+  addRadCounters,
+  exchangeAllZonesAndLife,
+  exchangeControl,
+  exchangeLife,
+  gainControlWhileSource,
+  giveControl,
+  recordVote,
+  restoreOwnerControl,
+  ringTempts,
+  setLife,
+  tallyVotes,
+} from './players.mjs'
+import {
+  controlPlayerNextTurn,
+  dayNight,
+  endGame,
+  extraTurn,
+  playerDesignation,
+  resolveTimesifter,
+  speed,
+  turnStructure,
+} from './turns-and-game-ops.mjs'
+import {
+  castWithFlash,
+  changeSpellCosts,
+  damageCantBePreventedThisTurn,
+  grantEmblemExilePlay,
+  grantLoyaltyRule,
+  grantSpellKeywords,
+  playerRuleForGame,
+  restrictCastingFromHandUntilSeatTurn,
+  restrictPlayers,
+} from './player-restrictions-and-grants.mjs'
 import { moveExiledCardsToGraveyard, returnBoundGraveyardCardsToHand, exileUntilOpponentBecomesMonarch, blink, exileHandCard, exileFromLibrary, exilePermanent, exileTopForPlay, grantLinkedExilePlayPermission, grantPlayPermission, exileUntilSourceLeaves, moveLinkedExileCardToGraveyard, exileCardsNamedFromZones, grantCastingPermission, grantHideawayPlay, playExiledLand, moveLinkedExileToGraveyards, moveLinkedExileToLibraryBottom, returnExiledToBattlefield, returnLinkedExile, returnLinkedExileToHand, returnExiledCardToHand, collectEvidence, becomeForetold, grantEscape, bindPaidCostCards, exileSpellAsResolves } from './exile.mjs'
-import { enterBlocking, enterAttacking, chooseUnblockedCombatDamage } from './combat.mjs'
 // B28: secret numbers, the lowest mana value among chosen cards, vote counts.
 import { appendBinding, bindLowestManaValue, countVotes, recordNumber, revealBound, revealNumbers, sumNumbers, markDiesExile, setGraveyardOrder } from './bindings-votes-and-graveyard.mjs'
-import { landManaReplacementMark, landManaUntilEndOfTurn, stackSpellGainsKeywords, counter, exileSpellFromStack, returnSpellToHand, moveResolvingSpell, grantNextSpellCopy, grantNextSpellPermission, markSpellCountered, recordEntryChoice, setEventStackX, setSpellSunburst, putSpellIntoLibrary } from './stack.mjs'
-// B31: a spell copy with set colors (Fork).
-import { copySpellWithColors, payManaPlusX, removePlayerCountersUpTo } from './spell-copy-and-player-costs.mjs'
+import { landManaReplacementMark, landManaUntilEndOfTurn, stackSpellGainsKeywords, counter, exileSpellFromStack, returnSpellToHand, moveResolvingSpell, grantNextSpellCopy, grantNextSpellPermission, markSpellCountered, recordEntryChoice, setEventStackX, setSpellSunburst, putSpellIntoLibrary, setStackSpellColors, sweepStack } from './stack.mjs'
 import { markLeaveBattlefieldExile, bindPermanents, addReplacement, grantActivated, grantTriggers, modify, protectPlayerFromEverything, orderReplacementEvents, collectEntry } from './effects.mjs'
-import { libraryAuraAttached, discover, exileTopAndRecordNames, exileTopUntil, inspectLibrary, putTopOnBottom, clash, recordCardsRevealed, revealTopUntil, shuffle, shuffleGraveyard, shuffleGraveyardCardIntoLibrary, digResolve, putBottomCardIntoGraveyard, playLibraryLand } from './library.mjs'
+import { libraryAuraAttached, discover, exileTopAndRecordNames, exileTopUntil, inspectLibrary, putTopOnBottom, clash, recordCardsRevealed, revealTopUntil, shuffle, shuffleGraveyard, shuffleGraveyardCardIntoLibrary, digResolve, putBottomCardIntoGraveyard, playLibraryLand, resolveLibraryCardPiles, searchLibrary, selectOppositeCardPile, splitCardBindings } from './library.mjs'
 import { flipCoin, grantNextDieDoubleD6, rollDie } from './dice.mjs'
 import { bindCardName, bindCards, bindNumber, bindPlayer, bindRandomHandCard, useTurnLimit, recordEntryNumber } from './numbers.mjs'
-import { exileGraveyard, exileGraveyardCard, exileGraveyardBottom, moveGraveyardCard, moveTopGraveyardCard, moveGraveyardCardToHand, returnCreatureFromGraveyard, returnGraveyardCardToHand, moveChosenGraveyardCard, returnPermanentFromGraveyard, moveAllCards, scheduleGraveyardReturn, grantGraveyardCast, grantFlashback } from './graveyard.mjs'
-import { addMana, payMana } from './mana.mjs'
+import { exileGraveyard, exileGraveyardCard, exileGraveyardBottom, moveGraveyardCard, moveTopGraveyardCard, moveGraveyardCardToHand, returnCreatureFromGraveyard, returnGraveyardCardToHand, moveChosenGraveyardCard, returnPermanentFromGraveyard, returnFromGraveyardToBattlefield, moveAllCards, scheduleGraveyardReturn, grantGraveyardCast, grantFlashback } from './graveyard.mjs'
+import { addMana, emptyManaPool, payMana, payManaPlusX } from './mana.mjs'
 import {
   copyActivatedAbilitiesFromExiledCard, copyArtifactAsToken, copyLinkedSpell, copyRandomNonlandFromGraveyard,
-  copySpellCard, copySpell, copyStackObject,
+  copySpellCard, copySpell, copySpellWithColors, copyStackObject,
   createCardCopyToken, createGraveyardCopyToken, createLostPlayerCopies, createTokenCopy,
 } from './copies.mjs'
-import {
-  becomeCopyUntilEndOfTurn,
-  copyGrantingEquipment,
-  millWithPlayPermission,
-  putSourceFromHand,
-  returnFromGraveyardToBattlefield,
-} from './entries.mjs'
-import { createKeywordCopyToken } from './keyword-copies.mjs'
 import { changeTargets } from './change-targets.mjs'
-import { becomeCopy } from './become-copy.mjs'
+import { becomeCopy, becomeCopyUntilEndOfTurn, copyGrantingEquipment, createKeywordCopyToken } from './become-copy.mjs'
 import { mark } from './marks.mjs'
-import { mill } from './mill.mjs'
+import { mill, millWithPlayPermission } from './mill.mjs'
 import { gainLife, loseLife } from './life.mjs'
 import {
-  combatRequirement,
-  designate,
-  gainClassLevel,
   destroy,
   gainControlUntilEndOfTurn,
   move,
   phaseOut,
-  preventUntap,
-  removeFromCombat,
   returnAttachedAuras,
   sacrifice,
   scheduleAtEndStep,
   suspect,
   tap,
-  unlockDoor,
   untap,
 } from './permanents.mjs'
-import { searchLibrary } from './search.mjs'
+import {
+  chooseUnblockedCombatDamage,
+  combatRequirement,
+  designate,
+  enterAttacking,
+  enterBlocking,
+  gainClassLevel,
+  preventUntap,
+  removeFromCombat,
+  unlockDoor,
+} from './permanent-states-and-combat.mjs'
 import { addDamageReplacement, preventAllDamage, preventDamage, preventDamageThisTurn, redirectDamage, regenerate } from './shields.mjs'
-import { emptyManaPool, setStackSpellColors, sweepStack } from './stack-and-mana-pool.mjs'
 import { addEntryCounters, becomeBlocked, noteOnSource } from '../combat-and-notes.mjs'
 import { createAttachedToken, createTokens, spendSourceCountersForTokens } from './tokens.mjs'
-import { resolveLibraryCardPiles, selectOppositeCardPile, splitCardBindings } from './piles.mjs'
-import { changeExiledTimeCounters, suspendExiledCard } from './time-counters.mjs'
 import { chooseOutsideGame, grantOutsideGamePlay, learn, moveOutsideGameCards } from './sideboard.mjs'
 import { addTickets, putSticker } from './stickers.mjs'
 import { claimAttractionPrize, ferrisWheelPhaseOut, galleryOfLegendsToken, memoryTestExile, memoryTestVisit, myraImprintAttraction, openAttraction, pushYourLuckReveal, rollToVisitAttractions } from './attractions.mjs'

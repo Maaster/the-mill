@@ -5,9 +5,7 @@ import { deriveCardCharacteristics, findBattlefieldCard, isCreature } from '../.
 import { getManaPayment, spendManaPayment } from '../../../rules-mana.mjs'
 import { putPermanentCardOntoBattlefield } from '../../../rules-permanents.mjs'
 import { adjustPermanentCounterForRules } from '../../../rules-state.mjs'
-import { noteLastingControl } from '../../../rules-state/control-effects.mjs'
 import { putCardIntoGraveyard } from '../../../rules-state/graveyard-moves.mjs'
-import { adjustPermanentCounter } from '../../../rules-state/rules-counters.mjs'
 import { flipCoinForPlayer } from '../../../rules-state/random-events.mjs'
 import { moveCardToExile } from '../../../table/card-movement.mjs'
 import { craftMaterialsOf } from '../../craft.mjs'
@@ -27,9 +25,8 @@ import { randomInt } from '../../random.mjs'
 import { BINDING_NAME, PLAYER_REF, resolvePlayer, seatedLiveSeats } from '../../refs.mjs'
 import { literal, optional, string } from '../../schema.mjs'
 import { defineOp } from '../define.mjs'
-import { pickedIds, readBoundCardIds } from './op-context-helpers.mjs'
-import { pushContinuous } from './op-continuous-helpers.mjs'
-import { findCardInZone, putCardInHand } from './op-zone-helpers.mjs'
+import { pickedIds } from './op-context-helpers.mjs'
+import { pushContinuous, putCardInHand, transferLastingControl } from './op-zone-helpers.mjs'
 import { randomUUID } from 'node:crypto'
 
 const BASIC_LAND_OPTIONS = ['Plains', 'Island', 'Swamp', 'Mountain', 'Forest'].map((v) => ({ value: v, label: v }))
@@ -355,7 +352,7 @@ const p64aTranquilFrillback = defineOp({
       }
       if (hasExileGy) {
         targets.push({ seatId: 'targetSeat', requirePlayer: true })
-        program.push({ op: 'exileGraveyard', player: { seat: { slot: 'targetSeatId' } } })
+        program.push({ op: 'exileGraveyard', players: { seat: { slot: 'targetSeatId' } } })
       }
       if (hasLife) {
         program.push({ op: 'gainLife', players: 'you', amount: 4 })
@@ -551,14 +548,8 @@ const p64dElrondResolveVotes = defineOp({
     for (const cardId of chosenCardIds) {
       const found = findBattlefieldCard(ctx.seats, cardId)
       if (!found) continue
-      if (found.seat.id !== controller.id) {
-        const idx = found.seat.battlefieldCards.findIndex((c) => c.id === cardId)
-        if (idx >= 0) {
-          found.seat.battlefieldCards.splice(idx, 1)
-          controller.battlefieldCards.push(found.card)
-          noteLastingControl(found.card, found.seat.id, controller.id)
-          ctx.events.push({ type: 'control-changed', cardId: found.card.id, fromSeatId: found.seat.id, toSeatId: controller.id })
-        }
+      if (found.seat.id !== controller.id && !transferLastingControl(ctx, found.card, found.seat, controller)) {
+        continue
       }
       pushContinuous(ctx, {
         targetCardId: found.card.id,

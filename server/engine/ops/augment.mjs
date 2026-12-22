@@ -3,7 +3,9 @@
 // applies its P/T bonus & granted keywords, and combines/replaces the Host's
 // "When this creature enters" ability with the Augment's trigger or activated cost.
 
+import { randomUUID } from 'node:crypto'
 import { getStoredCardSurfaces } from '../../card-scripts/generated/index.mjs'
+import { getRuntimeArray } from '../../rules-state.mjs'
 import { activatedAbility, triggeredAbility } from '../ability-builders.mjs'
 import { BINDING_NAME, OBJECT_SET, PLAYER_REF, resolveObjects, resolvePlayer } from '../refs.mjs'
 import { arrayOf, integer, json, literal, optional, string } from '../schema.mjs'
@@ -83,24 +85,28 @@ export const augmentHost = defineOp({
     const dp = step.powerBonus ?? 0
     const dt = step.toughnessBonus ?? 0
     if (dp !== 0 || dt !== 0) {
-      ctx.turnState.continuousEffects ??= []
-      ctx.turnState.continuousEffects.push({
-        id: `augment-pt-${target.id}-${Date.now()}`,
+      const ts = ctx.turnState.nextEffectTimestamp ?? 1
+      ctx.turnState.nextEffectTimestamp = ts + 1
+      getRuntimeArray(ctx.turnState, 'continuousEffects').push({
+        id: randomUUID(),
         sourceCardId: target.id,
         targetCardId: target.id,
         layer: 'powerToughnessModify',
         duration: 'permanent',
+        timestamp: ts,
         operation: { type: 'modifyPowerToughness', power: dp, toughness: dt },
       })
     }
     if (Array.isArray(step.addKeywords) && step.addKeywords.length > 0) {
-      ctx.turnState.continuousEffects ??= []
-      ctx.turnState.continuousEffects.push({
-        id: `augment-kw-${target.id}-${Date.now()}`,
+      const ts = ctx.turnState.nextEffectTimestamp ?? 1
+      ctx.turnState.nextEffectTimestamp = ts + 1
+      getRuntimeArray(ctx.turnState, 'continuousEffects').push({
+        id: randomUUID(),
         sourceCardId: target.id,
         targetCardId: target.id,
         layer: 'ability',
         duration: 'permanent',
+        timestamp: ts,
         operation: { type: 'addKeywords', keywords: [...step.addKeywords] },
       })
     }
@@ -117,13 +123,17 @@ export const augmentHost = defineOp({
         })
         target.copiedTriggeredAbilities = [
           ...(target.copiedTriggeredAbilities ?? []),
-          ...combinedTriggers.map((trigger) => ({
-            ...structuredClone(trigger),
-            granted: true,
-            fromAugment: sourceName,
-            exitsAtGrant,
-            grantedAtTimestamp: ctx.turnState?.nextEffectTimestamp ?? 1,
-          })),
+          ...combinedTriggers.map((trigger) => {
+            const ts = ctx.turnState.nextEffectTimestamp ?? 1
+            ctx.turnState.nextEffectTimestamp = ts + 1
+            return {
+              ...structuredClone(trigger),
+              granted: true,
+              fromAugment: sourceName,
+              exitsAtGrant,
+              grantedAtTimestamp: ts,
+            }
+          }),
         ]
       } catch {
         // Ignore malformed trigger specs in tests

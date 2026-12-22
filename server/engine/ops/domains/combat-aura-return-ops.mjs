@@ -1,14 +1,26 @@
 // Comprehensive Rules domain effect operations: combat-aura-attach.
 
+import {
+  getCardActivatedAbilityDefinition,
+  getCardLandRulesDefinitions,
+  getCardRuleDefinition,
+  getCardRuleStatics,
+} from '../../../card-rules.mjs'
+import {
+  applyCopyExceptions,
+  getSculptingSteelOriginalCharacteristics,
+  SCULPTING_STEEL_COPY_FIELDS,
+} from '../../../card-rules/card-copy.mjs'
 import { deriveCardCharacteristics, findBattlefieldCard, isProtectedFromCard } from '../../../rules-characteristics.mjs'
 import { putPermanentCardOntoBattlefield } from '../../../rules-permanents.mjs'
 import { returnCardToGraveyardUnmoved } from '../../../rules-state/graveyard-moves.mjs'
 import { activatedAbility, triggeredAbility } from '../../ability-builders.mjs'
+import { upFaceValues } from '../../copy-exceptions.mjs'
 import { lowerGrantedManaInstructions } from '../../mana-ability-helpers.mjs'
-import { OBJECT_SET, PLAYER_REF, resolveObjects, resolvePlayer } from '../../refs.mjs'
+import { BINDING_NAME, liveSourceEntry, OBJECT_SET, PLAYER_REF, resolveObjects, resolvePlayer } from '../../refs.mjs'
 import { json, optional, string } from '../../schema.mjs'
 import { defineOp } from '../define.mjs'
-import { pushContinuous } from './op-continuous-helpers.mjs'
+import { pushContinuous } from './op-zone-helpers.mjs'
 
 export const returnAsNonAura = defineOp({
   op: 'returnAsNonAura',
@@ -191,7 +203,57 @@ export const returnAttachedFromLastKnown = defineOp({
   describe: () => 'return attached Auras and reattach Equipment from dying creature',
 })
 
+// ---------------------------------------------------------------------------
+// 15. transformBecomeCopyFromExile (Olag, Ludevic's Hubris)
+// ---------------------------------------------------------------------------
+export const transformBecomeCopyFromExile = defineOp({
+  op: 'transformBecomeCopyFromExile',
+  fields: {
+    cardFrom: BINDING_NAME,
+    name: string({ maxLength: 100 }),
+    exceptions: optional(json({ maxLength: 2000 })),
+  },
+  execute(ctx, step) {
+    const sourceEntry = liveSourceEntry(ctx)
+    if (!sourceEntry) return undefined
+    const bound = ctx.bindings?.[step.cardFrom]
+    const cardId = (Array.isArray(bound) ? bound[0] : bound)?.cardId
+    if (typeof cardId !== 'string') return undefined
+    const original = ctx.seats.flatMap((s) => s.exileCards ?? []).find((c) => c.id === cardId)
+    if (!original) return undefined
+    const card = sourceEntry.card
+    const up = upFaceValues(original)
+    const rule = getCardRuleDefinition(original)
+    const statics = getCardRuleStatics(original)
+    const activated = getCardActivatedAbilityDefinition(original, ctx.seats, { includeSuppressed: true })?.activatedAbilities ?? []
+    const land = getCardLandRulesDefinitions(original)
+
+    if (card.sculptingSteelCopied !== true || !card.sculptingSteelOriginalCharacteristics) {
+      card.sculptingSteelOriginalCharacteristics = getSculptingSteelOriginalCharacteristics(card)
+      card.becameCopyOriginalTriggers = Object.hasOwn(card, 'copiedTriggeredAbilities')
+        ? structuredClone(card.copiedTriggeredAbilities) : null
+    }
+    for (const field of SCULPTING_STEEL_COPY_FIELDS) {
+      if (Object.hasOwn(up, field)) card[field] = structuredClone(up[field])
+      else delete card[field]
+    }
+    card.copiedActivatedAbilities = structuredClone(activated)
+    if (rule) card.copiedCardRuleDefinition = structuredClone(rule)
+    else delete card.copiedCardRuleDefinition
+    card.copiedCardRuleStatics = statics
+    if (Array.isArray(land) && land.some(Boolean)) card.copiedCardLandRulesDefinitions = land
+    else delete card.copiedCardLandRulesDefinitions
+    applyCopyExceptions(card, step.exceptions)
+    card.name = step.name
+    card.sculptingSteelCopied = true
+    ctx.events.push({ type: 'permanent-copied', cardId: card.id, targetCardId: original.id, seatId: sourceEntry.seat.id, cardName: card.name })
+    return undefined
+  },
+  describe: () => 'become a copy of an exiled creature card as it transforms',
+})
+
 export const COMBAT_AURA_RETURN_OPS = [
   returnAsNonAura,
   returnAttachedFromLastKnown,
+  transformBecomeCopyFromExile,
 ]

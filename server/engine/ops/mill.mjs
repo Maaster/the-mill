@@ -1,7 +1,7 @@
 // Milling cards from the top of players' libraries.
 
 import { randomUUID } from 'node:crypto'
-import { millForRules, milledCardsShareColor } from '../../rules-state/rules-mill.mjs'
+import { millForRules, milledCardsShareColor, millWithPlayPermissionForRules } from '../../rules-state/rules-mill.mjs'
 import {
   collectGraveyardEntryCandidates,
   graveyardMoveReplacementChoice,
@@ -12,7 +12,7 @@ import { abilityLoss, deriveCardCharacteristics } from '../../rules-characterist
 import { getOpponentMillMultiplier } from '../domains/zone-and-target-rules.mjs'
 import { paidCardTypes } from '../object-characteristics.mjs'
 import { QUANTITY, evaluateQuantity } from '../quantities.mjs'
-import { BINDING_NAME, PLAYER_SET, resolvePlayers } from '../refs.mjs'
+import { BINDING_NAME, PLAYER_REF, PLAYER_SET, resolvePlayer, resolvePlayers } from '../refs.mjs'
 import { boolean, literal, optional } from '../schema.mjs'
 import { defineOp } from './define.mjs'
 
@@ -177,4 +177,11 @@ export const mill = defineOp({
     return undefined
   },
   describe: () => 'mill',
+})
+
+export const millWithPlayPermission = defineOp({
+  op: 'millWithPlayPermission',
+  fields: { player: PLAYER_REF },
+  execute: (ctx, step) => (() => { const error = millWithPlayPermissionForRules(ctx.seats, ctx.turnState, ctx.stackObject, { seatId: resolvePlayer(ctx, step.player)?.id ?? -1 }, ctx.events); return error ? step.error ?? error : undefined })(),
+  describe: () => 'mill with permission to play',
 })

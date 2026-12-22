@@ -28,12 +28,6 @@ export {
   performStateBasedActions,
 } from './rules-state.mjs'
 export { getLandManaAbilityOptionsForGame, getLandManaOptionsForGame, playBasicLand, resolveRhysticCavePayment, tapBasicLandForMana } from './rules-mana.mjs'
-import { getManaPayment, spendManaPayment } from './rules-mana.mjs'
-import { cardHasRule } from './card-rules.mjs'
-import { recordSearchExemptionPaid, unpaidSearchLockArbiters } from './engine/domains/zone-and-target-rules.mjs'
-import { findBattlefieldCard as findBattlefieldCardForArbiter } from './rules-characteristics.mjs'
-import { computeManaShortfall } from '../shared/auto-tap.ts'
-import { hasPendingInteraction } from './rules-state/pending-interaction.mjs'
 export { activateManaAbility } from './rules-resolution.mjs'
 
 import { answerEffectCastOffer, answerProcedureCastOffer, matchEffectCastOffer } from './engine/index.mjs'
@@ -100,53 +94,14 @@ export function castSpell(
   }
 }
 
-export { activateGuardianAngelAction, activateKeywordAbility, castCompanion, discardCirclingVultures } from './rules-casting.mjs'
+export {
+  activateGuardianAngelAction,
+  activateKeywordAbility,
+  castCompanion,
+  discardCirclingVultures,
+  paySearchLockExemption,
+} from './rules-casting.mjs'
 export { payQuenchableFireUpkeep } from './engine/domains/tokens-and-counters.mjs'
-
-// P6.3E: CR 116.2d/e special action — Leonin Arbiter ("Any player may pay {2} for that player to ignore this effect until end of turn.")
-export function paySearchLockExemption(seats, turnState, actorSeatId, arbiterCardId = null) {
-  if (!turnState || turnState.rulesEnabled === false || turnState.gameOver) {
-    return { ok: false, error: 'Special actions cannot be taken right now.' }
-  }
-  if (turnState.prioritySeatId !== actorSeatId) {
-    return { ok: false, error: 'Only the player with priority may take this special action.' }
-  }
-  if (hasPendingInteraction(turnState, seats)) {
-    return { ok: false, error: 'Resolve the pending interaction before taking this special action.' }
-  }
-  const seat = seats.find((s) => s.id === actorSeatId && !s.isEliminated)
-  if (!seat) return { ok: false, error: 'Player not found.' }
-  const unpaid = unpaidSearchLockArbiters(seats, turnState, seat.id, cardHasRule)
-  const resolvedCardId = typeof arbiterCardId === 'string' && arbiterCardId.length > 0
-    ? arbiterCardId
-    : unpaid[0]?.card.id ?? null
-  const found = typeof resolvedCardId === 'string' ? findBattlefieldCardForArbiter(seats, resolvedCardId) : null
-  if (!found || cardHasRule(found.card, 'cantSearchLibrariesWithPaidExemption', seats, turnState) !== true) {
-    return { ok: false, error: 'That search-lock permanent is not on the battlefield.' }
-  }
-  if (!unpaid.some((entry) => entry.card.id === found.card.id)) {
-    return { ok: false, error: 'You have already paid the search-lock exemption for this permanent this turn.' }
-  }
-  const neededManaCost = { generic: 2 }
-  const payment = getManaPayment(seat, neededManaCost, undefined, false, false, seats)
-  if (!payment) {
-    return {
-      ok: false,
-      error: 'Not enough mana to pay {2}.',
-      neededManaCost,
-      manaShortfall: computeManaShortfall(seat.manaCounters, neededManaCost),
-    }
-  }
-  spendManaPayment(seat, payment)
-  recordSearchExemptionPaid(turnState, seat.id, found.card.id)
-  turnState.passedPrioritySeatIds = []
-  return {
-    ok: true,
-    cardId: found.card.id,
-    cardName: found.card.name,
-    events: [{ type: 'search-exemption-paid', seatId: seat.id, sourceCardId: found.card.id }],
-  }
-}
 export { MAX_SPEED, advanceSeatSpeedOnFirstSpellCast } from './rules-state.mjs'
 export {
   abilityHasTargetGroups,

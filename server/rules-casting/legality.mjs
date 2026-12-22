@@ -20,7 +20,7 @@ import { resolveInstructionTemplate } from '../rules-stack.mjs'
 import { isLegalTarget } from '../rules-targeting.mjs'
 import { manaValueOf } from '../faces/spell-faces.mjs'
 import { ALT_COST_CASTABLE_ZONES, declaredTargetCardIds, getCardFaceTypeLine } from './shared.mjs'
-import { declaredSpliceTarget, spliceTargetCandidates } from './targets.mjs'
+import { declaredSpliceTarget, spliceTargetCandidates } from './splice-targets.mjs'
 
 export function validateCastOptions(ctx) {
   const { actorSeatId, card, castZone, choices, definition, effectCastOffer, fromExileZone,

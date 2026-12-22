@@ -658,14 +658,36 @@ export function tryParseTriggerAt(lines, startIndex, ctx) {
     }
     const compiledModal = compileModalBlock(modalLines, effectCtx)
     if (!compiledModal) return null
+    const isGraveyardZoneTrigger = explicitZone === 'graveyard'
+      || modalLines.some((line) => /\breturn this card from your graveyard\b/i.test(line))
+    const wrapModalIf = (modal) => interveningCond
+      ? {
+        ...modal,
+        modes: modal.modes.map((mode) => ({
+          ...mode,
+          effect: mode.effect.map((instr) => ({
+            ...instr,
+            program: [{ do: 'if', condition: structuredClone(interveningCond), then: instr.program }],
+          })),
+        })),
+      }
+      : modal
     const triggerList = parsedHeader.multiTriggers ?? [parsedHeader]
-    const abilities = triggerList.map((t) => ({
-      kind: 'triggered',
-      trigger: t.trigger,
-      ...(t.extra ?? {}),
-      ...(oncePerTurn ? { oncePerTurn: true } : {}),
-      ...compiledModal,
-    }))
+    const abilities = []
+    for (const t of triggerList) {
+      const tCtx = { ...ctx, ...(parsedHeader.effectCtx ?? {}), ...(t.effectCtx ?? {}) }
+      const tModal = t.effectCtx ? compileModalBlock(modalLines, tCtx) : compiledModal
+      if (!tModal) return null
+      abilities.push({
+        kind: 'triggered',
+        trigger: t.trigger,
+        ...(t.extra ?? {}),
+        ...(isGraveyardZoneTrigger ? { zone: 'graveyard' } : {}),
+        ...(interveningCond ? { condition: structuredClone(interveningCond) } : {}),
+        ...(oncePerTurn ? { oncePerTurn: true } : {}),
+        ...wrapModalIf(tModal),
+      })
+    }
     return { consumed: idx - startIndex, abilities }
   }
 

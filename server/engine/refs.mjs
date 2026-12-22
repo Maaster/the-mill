@@ -411,9 +411,13 @@ export function setInTurnOrder(players) {
 export function resolvePlayer(ctx, ref) {
   if (ref === 'subject') return ctx.subject ?? null
   if (ref === 'playerToRight') {
-    const seated = ctx.seats.filter((seat) => seat.resumeToken && !seat.isEliminated)
+    const anyClaimed = ctx.seats.some((seat) => Boolean(seat?.resumeToken))
+    const seated = ctx.seats
+      .filter((seat) => !seat.isEliminated && (!anyClaimed || Boolean(seat.resumeToken)))
       .sort((first, second) => first.id - second.id)
+    if (seated.length < 2) return null
     const index = seated.findIndex((seat) => seat.id === ctx.stackObject.controllerSeatId)
+    if (index === -1) return null
     return seated[(index - 1 + seated.length) % seated.length] ?? null
   }
   if (ref === 'you') return resolvePlayers(ctx, 'you')[0] ?? null

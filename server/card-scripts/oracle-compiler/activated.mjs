@@ -389,7 +389,6 @@ function stripRestrictions(rawBody, ctx) {
   let body = rawBody.trim()
   let sorcerySpeed = false
   let oncePerTurn = false
-  let maxPerTurn = null
   let anyPlayer = false
   let restriction = null
   let activationZone = null
@@ -455,7 +454,7 @@ function stripRestrictions(rawBody, ctx) {
     }
   }
 
-  return { body, sorcerySpeed, oncePerTurn, maxPerTurn, anyPlayer, restriction, activationZone }
+  return { body, sorcerySpeed, oncePerTurn, anyPlayer, restriction, activationZone }
 }
 
 /**

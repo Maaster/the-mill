@@ -9,6 +9,8 @@ import { recordZoneMoveEvents } from './zone-move-history.mjs'
 import { recordP64aTurnEvents } from './domains/turn-event-tracking.mjs'
 import { recordP65cTurnHistory } from './domains/layers-and-text.mjs'
 import { recordP65aTurnEvents } from './domains/trigger-and-counter-statics.mjs'
+import { recordSorceryDamageEvents } from './domains/casting-and-spells.mjs'
+import { syncDiscardEventControllers } from './domains/zone-and-target-rules.mjs'
 import { recordPlayerStatEvents } from './player-stats.mjs'
 import { markLandPlayedThisTurn } from '../rules-mana.mjs'
 // TW1: what happened this turn, for "this turn" counts with a filter
@@ -198,6 +200,8 @@ export function recordGraveyardEntry(turnState, seatId, card, from = undefined) 
 
 export function recordTurnHistory(seats, turnState, events) {
   if (!Array.isArray(events) || events.length === 0 || !turnState || !Array.isArray(seats)) return
+  syncDiscardEventControllers(turnState, events)
+  recordSorceryDamageEvents(seats, turnState, events)
   recordZoneMoveEvents(seats, turnState, events)
   recordP64aTurnEvents(seats, turnState, events, { deriveCardCharacteristics, cardHasRule })
   recordP65cTurnHistory(seats, turnState, events)

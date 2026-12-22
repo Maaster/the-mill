@@ -3,10 +3,9 @@
 import { getCardSpell } from '../../../card-rules.mjs'
 import { deriveCardCharacteristics, findBattlefieldCard, isCreature } from '../../../rules-characteristics.mjs'
 import { getManaPayment, spendManaPayment } from '../../../rules-mana.mjs'
-import { destroyPermanentForRules, getRuntimeArray, sacrificePermanentForRules } from '../../../rules-state.mjs'
+import { destroyPermanentForRules, getRuntimeArray } from '../../../rules-state.mjs'
 import { noteTemporaryControl } from '../../../rules-state/control-effects.mjs'
 import { addPlayerEffect } from '../../../rules-state/player-effects.mjs'
-import { flipCoinForPlayer } from '../../../rules-state/random-events.mjs'
 import { getCounterAmount } from '../../../rules-state/rules-counters.mjs'
 import { getLastCombatAttackedSeatId } from '../../domains/choices-and-players.mjs'
 import {
@@ -24,8 +23,7 @@ import { arrayOf, boolean, integer, literal, optional, string } from '../../sche
 import { defineOp } from '../define.mjs'
 import { attackTargetOptions } from '../tokens.mjs'
 import { getAllOpponents, readBoundCardIds, readBoundString, selectedIdsFromAnswer } from './op-context-helpers.mjs'
-import { pushContinuous } from './op-continuous-helpers.mjs'
-import { movePermanentControl, putCardInExile } from './op-zone-helpers.mjs'
+import { movePermanentControl, pushContinuous } from './op-zone-helpers.mjs'
 import { randomUUID } from 'node:crypto'
 
 function askNextZethi(ctx, seat, queue, index) {
@@ -271,10 +269,12 @@ const p65dTahngarthAttack = defineOp({
     if (resume.state) {
       if (st.phase === 'may') {
         if (resume.answer?.value !== 'yes') return undefined
+        if (deriveCardCharacteristics(live.card, ctx.turnState.continuousEffects ?? [], ctx.seats, ctx.turnState).cantChangeControl === true) {
+          return undefined
+        }
         noteTemporaryControl(live.card, live.seat.id, attackingOpp.id, ctx.turnState.turnNumber)
         live.card.temporaryControlReturnAtEndOfCombat = true
-        movePermanentControl(live.seat, attackingOpp, live.card)
-        ctx.events.push({ type: 'control-changed', cardId: live.card.id, fromSeatId: controllerSeatId, toSeatId: attackingOpp.id })
+        if (!movePermanentControl(live.seat, attackingOpp, live.card, ctx)) return undefined
         if (validTargets.length === 1) {
           const val = validTargets[0].value
           if (val.startsWith('card:')) {

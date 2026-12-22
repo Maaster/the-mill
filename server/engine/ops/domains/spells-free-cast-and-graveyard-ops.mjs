@@ -15,20 +15,15 @@ import { arrayOf, json, literal, optional, string } from '../../schema.mjs'
 import { copyStackObject } from '../copies.mjs'
 import { defineOp } from '../define.mjs'
 import {
-  adaptP64fDecision,
   cardManaValue,
   defineAdaptedOp,
   isLandCard,
   liveSeatsInTurnOrder,
-  normalizeP64fAnswer,
   slotCardId,
-  slotSeatId,
   slotSeatIds,
   slotStackId,
-  slotVal,
 } from './op-context-helpers.mjs'
-import { pushContinuous } from './op-continuous-helpers.mjs'
-import { createCustomTokens, findCardInZone, lookupCardAcrossZones, removeFromGraveyard } from './op-zone-helpers.mjs'
+import { createCustomTokens, pushContinuous, removeFromGraveyard } from './op-zone-helpers.mjs'
 import { randomUUID } from 'node:crypto'
 
 // ---------------------------------------------------------------------------

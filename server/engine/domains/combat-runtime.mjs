@@ -144,7 +144,7 @@ export function payLifeWithReplacement(seats, turnState, seat, amount, events, m
   if (hasExileLibraryInsteadOfPayLife(seats, turnState, seat, amount)) {
     const exiledIds = []
     for (let i = 0; i < amount; i += 1) {
-      const topCard = (seat.mainDeck ?? [])[0]
+      const topCard = (seat.mainDeck ?? []).at(-1)
       if (!topCard) break
       const moved = moveCardToExile(seats, {
         id: topCard.id,
@@ -153,6 +153,7 @@ export function payLifeWithReplacement(seats, turnState, seat, amount, events, m
         targetSeatId: seat.id,
       })
       if (moved.ok) {
+        seat.deckCount = seat.mainDeck?.length ?? 0
         exiledIds.push(topCard.id)
         if (Array.isArray(events)) {
           events.push({ type: 'card-exiled', cardId: topCard.id, seatId: seat.id, fromZone: 'library' })

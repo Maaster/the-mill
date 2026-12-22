@@ -1,21 +1,28 @@
 // Comprehensive Rules domain effect operations: combat-aura-attach.
 
-import { deriveCardCharacteristics, findBattlefieldCard, isCreature, isProtectedFromCard } from '../../../rules-characteristics.mjs'
-import { attachEquipmentToTarget, canAuraEnchantCreature, putPermanentCardOntoBattlefield } from '../../../rules-permanents.mjs'
+import {
+  deriveCardCharacteristics,
+  findBattlefieldCard,
+  isCreature,
+  isProtectedFromCard,
+} from '../../../rules-characteristics.mjs'
+import {
+  attachEquipmentToTarget,
+  canAuraEnchantCreature,
+  putPermanentCardOntoBattlefield,
+} from '../../../rules-permanents.mjs'
 import { getRuntimeArray } from '../../../rules-state.mjs'
 import { returnCardToGraveyardUnmoved } from '../../../rules-state/graveyard-moves.mjs'
-import { shuffleCards } from '../../../table/library-actions.mjs'
 import { triggeredAbility } from '../../ability-builders.mjs'
 import { attachAuraToPlayer, canAuraEnchantPlayer } from '../../auras.mjs'
 import { notePublicReveals } from '../../damage-history.mjs'
 import { markAuraEffectIgnoredThisTurn } from '../../domains/layers-and-text.mjs'
-import { BINDING_NAME, liveSourceEntry, OBJECT_SET, PLAYER_REF, resolveObjects, resolvePlayer } from '../../refs.mjs'
+import { liveSourceEntry, OBJECT_SET, PLAYER_REF, resolveObjects, resolvePlayer } from '../../refs.mjs'
 import { runResumableDamageBatch } from '../../resumable-events.mjs'
 import { integer, optional, string } from '../../schema.mjs'
 import { defineOp } from '../define.mjs'
-import { pickedIds, readBoundCardIds, seatsInTurnOrder } from './op-context-helpers.mjs'
-import { pushContinuous } from './op-continuous-helpers.mjs'
-import { findCardInZone, putCardInHand, putCardsOnLibraryBottomRandom } from './op-zone-helpers.mjs'
+import { pickedIds, seatsInTurnOrder } from './op-context-helpers.mjs'
+import { findCardInZone, pushContinuous, putCardInHand, putCardsOnLibraryBottomRandom } from './op-zone-helpers.mjs'
 import { randomUUID } from 'node:crypto'
 
 // ============================================================================
@@ -63,7 +70,8 @@ export const animateIntoVehicle = defineOp({
     // Grant Crash Land trigger until end of turn using canonical copiedTriggeredAbilities format
     const crashTrigger = triggeredAbility({
       kind: 'triggered',
-      trigger: 'selfDealsDamage',
+      trigger: 'damageDealt',
+      damage: { conditions: { sourceIsSelf: true } },
       effect: [{
         type: 'effectProgram',
         label: 'Crash Land — Roll a d6; if equal to mana value, sacrifice and deal that much damage to any target.',
@@ -71,7 +79,11 @@ export const animateIntoVehicle = defineOp({
           { op: 'rollDie', sides: 6, bind: 'crashRoll' },
           {
             do: 'if',
-            condition: { compare: { boundNumber: 'crashRoll' }, is: 'eq', to: { manaValueOf: { source: true } } },
+            condition: {
+              compare: { boundNumber: 'crashRoll' },
+              is: 'eq',
+              to: { cardCharacteristic: { card: 'source', characteristic: 'manaValue' } },
+            },
             then: [
               { op: 'sacrifice', objects: { source: true } },
               {
@@ -79,12 +91,13 @@ export const animateIntoVehicle = defineOp({
                 chooser: 'you',
                 bind: 'crashTarget',
                 prompt: 'Crash Land: choose any target for damage.',
-                from: { anyDamageTarget: true },
+                target: { cardId: 'crashTargetCard', seatId: 'crashTargetSeat', requireAnyDamageTarget: true },
               },
               {
                 op: 'dealDamage',
                 amount: { boundNumber: 'crashRoll' },
-                targetFrom: 'crashTarget',
+                targetCardId: { binding: 'crashTarget' },
+                targetSeatId: { binding: 'crashTarget' },
               },
             ],
           },

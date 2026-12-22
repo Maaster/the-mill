@@ -3,6 +3,7 @@ import { deriveCardCharacteristics } from '../../rules-characteristics.mjs'
 import { putFaceDownCardOntoBattlefield } from '../../rules-permanents.mjs'
 import { isTransformingCard, transformPermanent } from '../../faces/transform.mjs'
 import { applyTurnedFaceUpCounters } from '../divided-and-entry-counters.mjs'
+import { randomInt } from '../random.mjs'
 import { BINDING_NAME, OBJECT_SET, PLAYER_REF, resolveObjects, resolvePlayer } from '../refs.mjs'
 import { arrayOf, boolean, literal, optional, string, union } from '../schema.mjs'
 import { defineOp } from './define.mjs'
@@ -140,7 +141,7 @@ export const manifestExiled = defineOp({
     }
     if (step.shuffle === true && entries.length > 1) {
       for (let i = entries.length - 1; i > 0; i -= 1) {
-        const j = Math.floor(Math.random() * (i + 1))
+        const j = randomInt(i + 1)
         ;[entries[i], entries[j]] = [entries[j], entries[i]]
       }
     }

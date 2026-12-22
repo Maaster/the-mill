@@ -48,21 +48,28 @@ export function clearManaPools(seats, preserveFirebendingMana = false, preserveE
       .matchAll(/You don't lose unspent (white|blue|black|red|green) mana as steps and phases end/g)].map((match) => match[1])))
     if (turnState && hasPlayerEffect(turnState, 'keepUnspentRedManaThisTurn', seat.id)) keptColors.add('red')
     const keptMana = Object.fromEntries([...keptColors].map((color) => [color, Math.max(0, Number.isSafeInteger(seat.manaCounters[color]) ? seat.manaCounters[color] : 0)]))
-    const firebendingRed = !preservesMana && preserveFirebendingMana
-      && Number.isSafeInteger(seat.firebendingManaCounters?.red)
-      ? seat.firebendingManaCounters.red
-      : 0
     const unspentMana = MANA_COLORS.reduce((total, color) =>
       total + Math.max(0, Number.isSafeInteger(seat.manaCounters[color]) ? seat.manaCounters[color] : 0), 0)
     for (const color of MANA_COLORS) {
+      const currentColorMana = Math.max(0, Number.isSafeInteger(seat.manaCounters[color]) ? seat.manaCounters[color] : 0)
       const persistentMana = !preservesMana && preserveEndOfTurnMana
         ? Math.min(
-          seat.endOfTurnManaCounters[color] ?? 0,
-          seat.manaCounters[color] ?? 0,
+          Math.max(0, seat.endOfTurnManaCounters[color] ?? 0),
+          currentColorMana,
         )
         : 0
-      seat.manaCounters[color] = (color === 'red' ? firebendingRed : 0) + persistentMana
+      const retainedFirebendingRed = color === 'red' && !preservesMana && preserveFirebendingMana
+        && Number.isSafeInteger(seat.firebendingManaCounters?.red)
+        ? Math.min(
+          Math.max(0, seat.firebendingManaCounters.red),
+          Math.max(0, currentColorMana - persistentMana),
+        )
+        : 0
+      seat.manaCounters[color] = retainedFirebendingRed + persistentMana
       seat.endOfTurnManaCounters[color] = persistentMana
+      if (color === 'red' && !preservesMana && preserveFirebendingMana) {
+        seat.firebendingManaCounters = { red: retainedFirebendingRed }
+      }
     }
     const keptTotal = Object.values(keptMana).reduce((total, amount) => total + amount, 0)
     // P6.5F (Yurlok of Scorch Thrash): compute unspent mana actually lost by this player.

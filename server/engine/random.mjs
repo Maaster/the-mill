@@ -4,6 +4,7 @@
 import { randomInt as cryptoRandomInt } from 'node:crypto'
 import { registerTestResetHook } from '../util/test-reset-registry.mjs'
 
+const INITIAL_MATH_RANDOM = Math.random
 let randomIntOverride = null
 
 export const defaultRandomInt = cryptoRandomInt
@@ -11,6 +12,12 @@ export const defaultRandomInt = cryptoRandomInt
 export function randomInt(...args) {
   if (randomIntOverride !== null) {
     return randomIntOverride(...args)
+  }
+  if (Math.random !== INITIAL_MATH_RANDOM) {
+    const [min, max] = args.length === 1 ? [0, args[0]] : [args[0], args[1]]
+    const span = max - min
+    if (span <= 0) return min
+    return min + Math.min(span - 1, Math.max(0, Math.floor(Math.random() * span)))
   }
   return cryptoRandomInt(...args)
 }

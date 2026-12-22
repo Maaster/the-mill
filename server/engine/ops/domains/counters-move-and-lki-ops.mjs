@@ -1,7 +1,5 @@
 // Comprehensive Rules domain effect operations: counters.
 
-import { getCardRuleDefinition, getCardSpell } from '../../../card-rules.mjs'
-import { moveResolvedSpellToGraveyard } from '../../../rules-casting/rules-spell-zones.mjs'
 import {
   deriveCardCharacteristics,
   findBattlefieldCard,
@@ -10,41 +8,27 @@ import {
   isCreature,
 } from '../../../rules-characteristics.mjs'
 import { putPermanentCardOntoBattlefield } from '../../../rules-permanents.mjs'
-import { copyStackObjectForRules } from '../../../rules-stack/rules-stack-copies.mjs'
-import {
-  adjustPermanentCounterForRules,
-  exilePermanentForRules,
-  getRuntimeArray,
-  recordLastKnownSpell,
-} from '../../../rules-state.mjs'
+import { adjustPermanentCounterForRules, exilePermanentForRules, getRuntimeArray } from '../../../rules-state.mjs'
 import { putCardIntoGraveyard } from '../../../rules-state/graveyard-moves.mjs'
-import { adjustPermanentCounter, getCounterAmount, getPermanentCounterTypes, getPlayerCounterTypes } from '../../../rules-state/rules-counters.mjs'
-import { discardFromHandForRules } from '../../../rules-state/rules-discard.mjs'
+import {
+  adjustPermanentCounter,
+  getCounterAmount,
+  getPermanentCounterTypes,
+  getPlayerCounterTypes,
+} from '../../../rules-state/rules-counters.mjs'
 import { moveCardToExile } from '../../../table/card-movement.mjs'
-import { notePublicReveals } from '../../damage-history.mjs'
-import { putTimeCountersOnExiledCard } from '../../exile-and-escape-helpers.mjs'
 import { BINDING_NAME, OBJECT_SET, resolveObjects } from '../../refs.mjs'
-import { integer, literal, optional, string } from '../../schema.mjs'
-import { noteSpellCountered } from '../../turn-history.mjs'
+import { integer, string } from '../../schema.mjs'
 import { defineOp } from '../define.mjs'
 import {
-  adaptP64fDecision,
   defineAdaptedOp,
-  getSourceLki,
   getTargetCardsFromStack,
   liveSeatsInTurnOrder,
-  normalizeP64fAnswer,
   selectedIdsFromAnswer,
   STOP_VALUE,
   typeHead,
 } from './op-context-helpers.mjs'
-import {
-  addP65eCounter,
-  createP64fTokens,
-  findGraveyardCard,
-  lookupCardAcrossZones,
-  syncCounts,
-} from './op-zone-helpers.mjs'
+import { addP65eCounter, createP64fTokens, findGraveyardCard, syncCounts } from './op-zone-helpers.mjs'
 import { randomUUID } from 'node:crypto'
 
 // ---------------------------------------------------------------------------
@@ -63,52 +47,6 @@ const INDOMINUS_KEYWORDS = [
   'Flying', 'First strike', 'Double strike', 'Deathtouch', 'Hexproof', 'Haste',
   'Indestructible', 'Lifelink', 'Menace', 'Reach', 'Trample', 'Vigilance',
 ]
-
-function isSpellUncounterable(ctx, stackObj) {
-  if (!stackObj || stackObj.kind !== 'spell') return false
-  if (stackObj.cardSnapshot?.cantBeCountered === true) return true
-  const spell = getCardSpell(stackObj.cardSnapshot)
-  if (spell?.cantBeCountered === true) return true
-  const def = getCardRuleDefinition(stackObj.cardSnapshot)
-  if (def?.cantBeCountered === true) return true
-  return false
-}
-
-// ============================================================================
-// #56 Equinox: Counter target spell if it would destroy a land you control.
-// ============================================================================
-function spellWouldDestroyControlledLand(ctx, spellObj, controllerSeatId) {
-  const seat = ctx.seats.find((s) => s.id === controllerSeatId)
-  if (!seat || !spellObj) return false
-  const myLands = (seat.battlefieldCards ?? []).filter((p) => {
-    const chars = deriveCardCharacteristics(p, ctx.turnState.continuousEffects ?? [], ctx.seats, ctx.turnState)
-    if (!/\bLand\b/i.test(String(chars?.typeLine ?? p.type_line ?? '').split('—', 1)[0])) return false
-    const kws = (chars?.keywords ?? p.keywords ?? []).map((k) => String(k).toLowerCase())
-    if (kws.includes('indestructible')) return false
-    return true
-  })
-  if (myLands.length === 0) return false
-  const myLandIds = new Set(myLands.map((l) => l.id))
-  const text = JSON.stringify(spellObj.instructions ?? [])
-  const hasDestroyOp = /"op":"destroy"|"type":"destroyPermanent"|"type":"destroyCreature"|"destroyAll"/i.test(text)
-    || /\bdestroy\b/i.test(String(spellObj.cardSnapshot?.oracle_text ?? ''))
-  if (!hasDestroyOp) return false
-
-  // Case 1: targets one of your lands directly.
-  const targetIds = new Set()
-  if (typeof spellObj.targetCardId === 'string') targetIds.add(spellObj.targetCardId)
-  if (Array.isArray(spellObj.targetCardIds)) for (const id of spellObj.targetCardIds) targetIds.add(id)
-  if (Array.isArray(spellObj.targets)) for (const t of spellObj.targets) if (typeof t?.cardId === 'string') targetIds.add(t.cardId)
-  for (const id of targetIds) if (myLandIds.has(id)) return true
-
-  // Case 2: untargeted mass destruction (e.g. Armageddon / Jokulhaups / Planar Cleansing) that destroys lands or all permanents.
-  if (targetIds.size === 0) {
-    const oracle = String(spellObj.cardSnapshot?.oracle_text ?? '')
-    if (/destroy all (?:lands|permanents|nonland)/i.test(oracle) && !/destroy all nonland/i.test(oracle)) return true
-    if (/"types":\["Land"\]|"all":\{\}/i.test(text)) return true
-  }
-  return false
-}
 
 const p64fMoveAnyNumberCounters = defineAdaptedOp({
   op: 'p64fMoveAnyNumberCounters',
@@ -260,100 +198,6 @@ const p64fPutLeavingCountersOnTarget = defineAdaptedOp({
 })
 
 // ============================================================================
-// #60 Glen Elendra's Answer & #69 Swift Silence: Counter all matching stack
-//     objects and bind the count of countered objects.
-// ============================================================================
-const p65aCounterStackObjects = defineOp({
-  op: 'p65aCounterStackObjects',
-  fields: {
-    scope: literal('opponentsSpellsAndAbilities', 'allOtherSpells'),
-    bind: BINDING_NAME,
-  },
-  execute(ctx, step) {
-    const stack = ctx.turnState.stack ?? []
-    const youSeatId = ctx.stackObject.controllerSeatId
-    const selfId = ctx.stackObject.id
-    let count = 0
-    for (let i = stack.length - 1; i >= 0; i -= 1) {
-      const item = stack[i]
-      if (!item || item.id === selfId) continue
-      if (step.scope === 'allOtherSpells') {
-        if (item.kind !== 'spell') continue
-      } else if (step.scope === 'opponentsSpellsAndAbilities') {
-        if (item.controllerSeatId === youSeatId) continue
-        if (!['spell', 'activatedAbility', 'triggeredAbility'].includes(item.kind)) continue
-      }
-      if (item.kind === 'spell' && isSpellUncounterable(ctx, item)) continue
-      stack.splice(i, 1)
-      count += 1
-      if (item.kind === 'spell') {
-        recordLastKnownSpell(ctx.turnState, item)
-        const destination = item.spellCopy === true
-          ? 'ceases to exist'
-          : moveResolvedSpellToGraveyard(ctx.seats, item, false, false, ctx.turnState)
-        const ev = {
-          type: 'spell-countered',
-          stackObjectId: item.id,
-          sourceCardId: item.sourceCardId,
-          seatId: item.ownerSeatId,
-          cardName: item.cardSnapshot?.name,
-          destination,
-        }
-        noteSpellCountered(ev, {
-          controllerSeatId: item.controllerSeatId ?? item.ownerSeatId,
-          counteredBySeatId: youSeatId,
-          cardSnapshot: item.cardSnapshot,
-        })
-        ctx.events.push(ev)
-      } else {
-        ctx.events.push({
-          type: 'ability-countered',
-          stackObjectId: item.id,
-          sourceCardId: item.sourceCardId,
-          seatId: item.controllerSeatId,
-          counteredBySeatId: youSeatId,
-        })
-      }
-    }
-    ctx.bindings[step.bind] = { value: count }
-    return undefined
-  },
-})
-
-const p65aEquinoxCounter = defineOp({
-  op: 'p65aEquinoxCounter',
-  fields: { stackObject: string({ maxLength: 64 }) },
-  execute(ctx, step) {
-    const stack = ctx.turnState.stack ?? []
-    const idx = stack.findIndex((item) => item.id === step.stackObject && item.kind === 'spell')
-    if (idx < 0) return undefined
-    const targetSpell = stack[idx]
-    if (!spellWouldDestroyControlledLand(ctx, targetSpell, ctx.stackObject.controllerSeatId)) return undefined
-    if (isSpellUncounterable(ctx, targetSpell)) return undefined
-    const [countered] = stack.splice(idx, 1)
-    recordLastKnownSpell(ctx.turnState, countered)
-    const destination = countered.spellCopy === true
-      ? 'ceases to exist'
-      : moveResolvedSpellToGraveyard(ctx.seats, countered, false, false, ctx.turnState)
-    const ev = {
-      type: 'spell-countered',
-      stackObjectId: countered.id,
-      sourceCardId: countered.sourceCardId,
-      seatId: countered.ownerSeatId,
-      cardName: countered.cardSnapshot?.name,
-      destination,
-    }
-    noteSpellCountered(ev, {
-      controllerSeatId: countered.controllerSeatId ?? countered.ownerSeatId,
-      counteredBySeatId: ctx.stackObject.controllerSeatId,
-      cardSnapshot: countered.cardSnapshot,
-    })
-    ctx.events.push(ev)
-    return undefined
-  },
-})
-
-// ============================================================================
 // #27 All Hallow's Eve: Exile self with N counters as it resolves.
 // ============================================================================
 const p65aExileSelfWithCounters = defineOp({
@@ -368,100 +212,6 @@ const p65aExileSelfWithCounters = defineOp({
     }
     return undefined
   },
-})
-
-// ---------------------------------------------------------------------------
-// 12. Minamo's Meddling (#56): reveal target spell's controller's hand,
-//     discard each card with the same name as a card spliced onto that spell
-// ---------------------------------------------------------------------------
-const p65bMinamosMeddling = defineOp({
-  op: 'p65bMinamosMeddling',
-  fields: {
-    stackObjectId: string({ maxLength: 64 }),
-  },
-  execute(ctx, step) {
-    const id = step.stackObjectId
-    const spell = (ctx.turnState.stack ?? []).find((s) => s.id === id)
-      ?? (ctx.turnState.lastKnownInformation ?? []).findLast((e) => e.cardId === id)?.stackObject
-    if (!spell) return undefined
-    const controller = ctx.seats.find((s) => s.id === spell.controllerSeatId && !s.isEliminated)
-    if (!controller) return undefined
-    const hand = [...(controller.handCards ?? [])]
-    if (hand.length > 0) {
-      notePublicReveals(ctx.turnState, hand.map((c) => ({ seatId: controller.id, cardId: c.id, name: c.name, typeLine: c.type_line ?? '' })))
-    }
-    const splicedNames = new Set()
-    for (const inst of spell.instructions ?? []) {
-      if (typeof inst?.splicedFrom === 'string' && inst.splicedFrom.length > 0) {
-        splicedNames.add(inst.splicedFrom.toLowerCase())
-      }
-    }
-    for (const name of spell.splicedCardNames ?? []) {
-      if (typeof name === 'string' && name.length > 0) splicedNames.add(name.toLowerCase())
-    }
-    if (splicedNames.size === 0) return undefined
-    const toDiscard = hand.filter((c) => splicedNames.has(String(c.name ?? '').toLowerCase()))
-    for (const card of toDiscard) {
-      if ((controller.handCards ?? []).some((c) => c.id === card.id)) {
-        discardFromHandForRules(ctx.seats, ctx.turnState, ctx.stackObject, controller, card.id, false, {}, ctx.events)
-      }
-    }
-    return undefined
-  },
-  describe: () => 'reveal countered spell controller\'s hand and discard cards matching spliced card names',
-})
-
-// ============================================================================
-// 8. p65cExileSpellAndSuspend — Gandalf of the Secret Fire, Taigam, Rory Williams
-// ============================================================================
-const p65cExileSpellAndSuspend = defineOp({
-  op: 'p65cExileSpellAndSuspend',
-  fields: {
-    mode: literal('markResolveSuspend', 'copyThenExileSuspend', 'exileSelfSuspend'),
-    stackObjectId: optional(string({ maxLength: 64 })),
-    timeCounters: integer({ min: 1, max: 20 }),
-  },
-  execute(ctx, step) {
-    const stack = getRuntimeArray(ctx.turnState, 'stack')
-    const targetId = step.mode === 'exileSelfSuspend'
-      ? (step.stackObjectId ?? ctx.stackObject?.eventStackObjectId ?? ctx.stackObject?.sourceStackObjectId)
-      : (step.stackObjectId ?? ctx.stackObject?.eventStackObjectId)
-    const spell = stack.find((item) => item.id === targetId && item.kind === 'spell')
-      ?? (step.mode === 'exileSelfSuspend'
-        ? stack.find((item) => item.kind === 'spell' && item.sourceCardId === ctx.stackObject?.sourceCardId)
-        : null)
-    if (!spell) return undefined
-
-    if (step.mode === 'markResolveSuspend') {
-      if (spell.spellCopy === true || !spell.cardSnapshot) return undefined
-      spell.exileAsResolves = { ...(spell.exileAsResolves ?? {}), suspendTimeCounters: step.timeCounters }
-      return undefined
-    }
-
-    if (step.mode === 'copyThenExileSuspend') {
-      copyStackObjectForRules(ctx.seats, ctx.turnState, ctx.stackObject, {
-        sourceStackObjectSnapshot: structuredClone(spell),
-        mayChooseNewTargets: true,
-      }, ctx.events)
-    }
-
-    // Exile the spell from the stack with time counters & suspend
-    const idx = stack.findIndex((item) => item.id === spell.id)
-    if (idx < 0) return undefined
-    stack.splice(idx, 1)
-    if (spell.spellCopy === true || !spell.cardSnapshot) return undefined
-    const ownerSeatId = spell.cardSnapshot.ownerSeatId ?? spell.ownerSeatId ?? spell.controllerSeatId
-    const owner = ctx.seats.find((s) => s.id === ownerSeatId) ?? ctx.seats.find((s) => s.id === spell.controllerSeatId)
-    if (!owner) return undefined
-    owner.exileCards ??= []
-    owner.exileCards.push(spell.cardSnapshot)
-    owner.exileCount = owner.exileCards.length
-    putTimeCountersOnExiledCard(spell.cardSnapshot, owner.id, step.timeCounters, { gainsSuspend: true })
-    ctx.events.push({ type: 'card-exiled', seatId: owner.id, cardId: spell.cardSnapshot.id, cardName: spell.cardSnapshot.name })
-    ctx.events.push({ type: 'suspend-applied', cardId: spell.cardSnapshot.id, seatId: owner.id, timeCounters: spell.cardSnapshot.timeCounters })
-    return undefined
-  },
-  describe: () => 'exile a spell with time counters and suspend',
 })
 
 // ---------------------------------------------------------------------------
@@ -819,11 +569,7 @@ export const COUNTERS_MOVE_AND_LKI_OPS = [
   p64fMoveOneCounter,
   p64fOversimplify,
   p64fPutLeavingCountersOnTarget,
-  p65aCounterStackObjects,
-  p65aEquinoxCounter,
   p65aExileSelfWithCounters,
-  p65bMinamosMeddling,
-  p65cExileSpellAndSuspend,
   p65dRemoveCounterFromPermanentOrOpponent,
   p65dSoulExchangeReturn,
   p65dWarInHeavenCh3,

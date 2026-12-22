@@ -23,13 +23,6 @@ const CARD_TYPES = Object.freeze({
   sorceries: 'Sorcery',
 })
 
-const FILTER_KEYWORDS = new Set([
-  'flying', 'first strike', 'double strike', 'deathtouch', 'defender', 'flash',
-  'haste', 'hexproof', 'indestructible', 'lifelink', 'menace', 'reach', 'shroud',
-  'trample', 'vigilance', 'fear', 'intimidate', 'shadow', 'skulk', 'prowess',
-  'infect', 'wither', 'toxic', 'ward',
-])
-
 // Common creature/permanent subtypes (singular -> canonical TitleCase)
 const COMMON_PLURAL_TO_SINGULAR = Object.freeze({
   allies: 'Ally', angels: 'Angel', apes: 'Ape', archers: 'Archer', archons: 'Archon',

@@ -9,16 +9,23 @@ import {
 } from '../../../card-rules.mjs'
 import {
   addCopyLayer,
-  applyCopyExceptions,
   getSculptingSteelOriginalCharacteristics,
   SCULPTING_STEEL_COPY_FIELDS,
 } from '../../../card-rules/card-copy.mjs'
 import { deriveCardCharacteristics, findBattlefieldCard, isCreature } from '../../../rules-characteristics.mjs'
 import { getManaPayment, spendManaPayment } from '../../../rules-mana.mjs'
-import { canAuraEnchantCreature, copyCreatureTokenForRules, createCardCopyTokenForRules } from '../../../rules-permanents.mjs'
-import { copySpellForRules, copyStackObjectForRules, replaceStackTargetReference } from '../../../rules-stack/rules-stack-copies.mjs'
+import {
+  canAuraEnchantCreature,
+  copyCreatureTokenForRules,
+  createCardCopyTokenForRules,
+} from '../../../rules-permanents.mjs'
+import { copyStackObjectForRules, replaceStackTargetReference } from '../../../rules-stack/rules-stack-copies.mjs'
 import { getRuntimeArray, sacrificePermanentForRules } from '../../../rules-state.mjs'
-import { adjustPermanentCounter, getCounterAmount, getPermanentCounterTypes } from '../../../rules-state/rules-counters.mjs'
+import {
+  adjustPermanentCounter,
+  getCounterAmount,
+  getPermanentCounterTypes,
+} from '../../../rules-state/rules-counters.mjs'
 import { replaceTokenCreation } from '../../../rules-state/rules-tokens.mjs'
 import { isLegalTarget } from '../../../rules-targeting.mjs'
 import { moveCardToExile } from '../../../table/card-movement.mjs'
@@ -26,7 +33,6 @@ import { upFaceValues } from '../../copy-exceptions.mjs'
 import { wasCardPutIntoGraveyardThisTurn } from '../../domains/layers-and-text.mjs'
 import { linkExiledCard } from '../../exile-and-escape-helpers.mjs'
 import { randomInt } from '../../random.mjs'
-import { BINDING_NAME, liveSourceEntry } from '../../refs.mjs'
 import { boolean, json, literal, optional, string } from '../../schema.mjs'
 import { defineOp } from '../define.mjs'
 import { attackTargetOptions, COMBAT_STEPS, recordChosenAttack } from '../tokens.mjs'
@@ -781,55 +787,6 @@ export const rollAndCreateAttackingCopyLoop = defineOp({
   describe: () => 'roll a d20 to create attacking nonlegendary token copies with optional reroll on 15-20',
 })
 
-// ---------------------------------------------------------------------------
-// 15. transformBecomeCopyFromExile (Olag, Ludevic's Hubris)
-// ---------------------------------------------------------------------------
-export const transformBecomeCopyFromExile = defineOp({
-  op: 'transformBecomeCopyFromExile',
-  fields: {
-    cardFrom: BINDING_NAME,
-    name: string({ maxLength: 100 }),
-    exceptions: optional(json({ maxLength: 2000 })),
-  },
-  execute(ctx, step) {
-    const sourceEntry = liveSourceEntry(ctx)
-    if (!sourceEntry) return undefined
-    const bound = ctx.bindings?.[step.cardFrom]
-    const cardId = (Array.isArray(bound) ? bound[0] : bound)?.cardId
-    if (typeof cardId !== 'string') return undefined
-    const original = ctx.seats.flatMap((s) => s.exileCards ?? []).find((c) => c.id === cardId)
-    if (!original) return undefined
-    const card = sourceEntry.card
-    const up = upFaceValues(original)
-    const rule = getCardRuleDefinition(original)
-    const statics = getCardRuleStatics(original)
-    const activated = getCardActivatedAbilityDefinition(original, ctx.seats, { includeSuppressed: true })?.activatedAbilities ?? []
-    const land = getCardLandRulesDefinitions(original)
-
-    if (card.sculptingSteelCopied !== true || !card.sculptingSteelOriginalCharacteristics) {
-      card.sculptingSteelOriginalCharacteristics = getSculptingSteelOriginalCharacteristics(card)
-      card.becameCopyOriginalTriggers = Object.hasOwn(card, 'copiedTriggeredAbilities')
-        ? structuredClone(card.copiedTriggeredAbilities) : null
-    }
-    for (const field of SCULPTING_STEEL_COPY_FIELDS) {
-      if (Object.hasOwn(up, field)) card[field] = structuredClone(up[field])
-      else delete card[field]
-    }
-    card.copiedActivatedAbilities = structuredClone(activated)
-    if (rule) card.copiedCardRuleDefinition = structuredClone(rule)
-    else delete card.copiedCardRuleDefinition
-    card.copiedCardRuleStatics = statics
-    if (Array.isArray(land) && land.some(Boolean)) card.copiedCardLandRulesDefinitions = land
-    else delete card.copiedCardLandRulesDefinitions
-    applyCopyExceptions(card, step.exceptions)
-    card.name = step.name
-    card.sculptingSteelCopied = true
-    ctx.events.push({ type: 'permanent-copied', cardId: card.id, targetCardId: original.id, seatId: sourceEntry.seat.id, cardName: card.name })
-    return undefined
-  },
-  describe: () => 'become a copy of an exiled creature card as it transforms',
-})
-
 export const COPIES_TRIGGER_AND_EXILE_OPS = [
   p65cCopyForTargets,
   p65cEnterAsGraveyardCopy,
@@ -838,5 +795,4 @@ export const COPIES_TRIGGER_AND_EXILE_OPS = [
   p65cOcelotPrideCopies,
   p65cThreeDogCopies,
   rollAndCreateAttackingCopyLoop,
-  transformBecomeCopyFromExile,
 ]

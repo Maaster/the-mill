@@ -1,9 +1,11 @@
 import { resolveCastSourceAndPermissions } from './rules-casting/zones.mjs'
 import { validateCastOptions, validateCastTimingAndRestrictions } from './rules-casting/legality.mjs'
-import { resolveModeTargets, resolvePrimarySpellTargets } from './rules-casting/targets.mjs'
-import { calculateSpellCostModifiers, prepareAdditionalCostParts } from './rules-casting/cost-modifiers.mjs'
+import { resolvePrimarySpellTargets } from './rules-casting/targets.mjs'
+import { resolveModeTargets } from './rules-casting/modal-targets.mjs'
+import { prepareAdditionalCostParts } from './rules-casting/additional-cost-parts.mjs'
+import { calculateSpellCostModifiers } from './rules-casting/cost-increases-and-taxes.mjs'
 import { calculateAndPlanSpellPayment } from './rules-casting/cost-payment.mjs'
-import { placeSpellOnStackAndPayCosts } from './rules-casting/stack.mjs'
+import { placeSpellOnStackAndPayCosts } from './rules-casting/spell-push-and-payment.mjs'
 import { emitPostCastTriggersAndCopies } from './rules-casting/triggers.mjs'
 import { withDerivationCache } from './rules-characteristics.mjs'
 
@@ -11,6 +13,7 @@ export {
   activateGuardianAngelAction,
   castCompanion,
   discardCirclingVultures,
+  paySearchLockExemption,
 } from './rules-casting/special-actions.mjs'
 
 export { KEYWORD_ABILITY_SOURCE_ZONES, activateKeywordAbility } from './rules-keyword-activations.mjs'

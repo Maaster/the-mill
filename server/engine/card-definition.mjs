@@ -839,11 +839,7 @@ export function surfacesFromDefinition(definition) {
   }
 }
 
-// --- Merged from castable-faces.mjs ---
-// The faces a card an effect offers may be cast with: which of them are the spell the effect speaks of ("an instant or sorcery spell
-// with mana value 3 or less"; 709.3b, 712.11b, 715.3b). The cast (rules-casting.mjs) checks the face the player chooses.
-// The front, the halves of a split card (an Aftermath half only from the graveyard with its own ability, 702.127a), an Adventure, a
-// modal back face: each with its type line and mana value (202.3).
+// Faces a card offered by an effect may be cast with (CR 709.3b, 712.11b, 715.3b).
 function castableFaces(card) {
   const [front, back] = card.card_faces ?? []
   const split = normalizeSpell(getCardSpellDefinition(card, 0))?.face.split === true
@@ -856,29 +852,20 @@ function castableFaces(card) {
     ...(backIsCast ? [{ typeLine: back?.type_line ?? '', manaValue: manaValueOf(back?.mana_cost) }] : [])]
 }
 
-// `limits`: `castTypes` (one of these card types), `castMinManaValue`, `castMaxManaValue`.
 export const facesWithin = (card, limits) => castableFaces(card).filter((face) =>
   (!Array.isArray(limits.castTypes) || cardTypesIn(face.typeLine).some((type) => limits.castTypes.includes(type)))
   && (limits.castMinManaValue === undefined || face.manaValue >= limits.castMinManaValue)
   && (limits.castMaxManaValue === undefined || face.manaValue <= limits.castMaxManaValue))
 
-// --- Merged from active-rules.mjs ---
-// --- Merged from active-rules.mjs ---
-// RV46R (613.1f): the rule lists of permanents that still have their abilities ("loses all abilities" takes a cost change, a casting
-// prohibition or a trigger doubler away too). These are read for every cast, activation and event, so the definition is looked at
-// first and the characteristics are derived only for a permanent that has the list.
+// Rule lists of permanents that are face-up, phased-in, and still have their abilities (CR 613.1f).
 const readRule = (card) => storedSurfaces(card).rule
 
-// The entries of one list field of a permanent's rule definition; none once the permanent has lost all its abilities
-// or is face-down / phased out.
 export function activeRuleList(seats, turnState, permanent, field, ruleOf = readRule) {
   if (!isPermanentActiveFaceUp(permanent)) return []
   const list = ruleOf(permanent)?.[field]
   return Array.isArray(list) && list.length > 0 && !hasLostAllAbilities(permanent, seats, turnState) ? list : []
 }
 
-// The same as a `ruleOf(permanent)` for readers that take one: null for a permanent that is face-down / phased out
-// or has the list and has lost all its abilities.
 export const ruleOfActive = (seats, turnState, field) => (permanent) => {
   if (!isPermanentActiveFaceUp(permanent)) return null
   const rule = storedSurfaces(permanent).rule

@@ -148,8 +148,8 @@ export const OBJECT_FILTER_MATCHERS = Object.assign(Object.create(null), {
       && (owner.battlefieldCards ?? []).some((other) => other.isToken === true && currentName(other) === name))
     return hit === value
   },
-  historic(_ctx, card, _seat, value) {
-    const typeLine = String(card.type_line ?? '')
+  historic(_ctx, card, _seat, value, state) {
+    const typeLine = String(state.getChars().typeLine ?? card.type_line ?? '')
     return /\bArtifact\b|\bLegendary\b|\bSaga\b/.test(typeLine.split('//', 1)[0]) === value
   },
   attackingChosenPlayer(ctx, card, _seat, value) {
@@ -294,11 +294,15 @@ export const OBJECT_FILTER_MATCHERS = Object.assign(Object.create(null), {
       Array.isArray(entry?.creatureTypes) && entry.creatureTypes.some((type) =>
         String(type).toLocaleLowerCase('en') === subtype)))
   },
-  hasChosenCreatureType(ctx, card, _seat, value) {
+  hasChosenCreatureType(ctx, card, _seat, value, state) {
     const chosen = ctx.stackObject?.cardSnapshot?.chosenCreatureType
       ?? (ctx.seats ?? []).flatMap((s) => s.battlefieldCards ?? []).find((p) => p.id === ctx.stackObject?.sourceCardId)?.chosenCreatureType
-    const subtypes = ` ${((card.type_line ?? '').split('—', 2)[1] ?? '').toLocaleLowerCase('en')} `
-    const has = typeof chosen === 'string' && subtypes.includes(` ${chosen.toLocaleLowerCase('en')} `)
+    const ch = state.getChars()
+    const typeLine = String(ch.typeLine ?? card.type_line ?? '')
+    const isChangeling = /\bCreature\b|\bKindred\b|\bTribal\b/i.test(typeLine.split(/\s+[—-]\s+/, 1)[0])
+      && (ch.allCreatureTypes === true || (ch.keywords ?? []).some((kw) => typeof kw === 'string' && kw.toLocaleLowerCase('en') === 'changeling'))
+    const subtypes = ` ${(typeLine.split(/[—-]/, 2)[1] ?? '').toLocaleLowerCase('en')} `
+    const has = typeof chosen === 'string' && (isChangeling || subtypes.includes(` ${chosen.toLocaleLowerCase('en')} `))
     return has === value
   },
   paired: (_ctx, card, _seat, value) => (card.pairedCardId !== undefined) === value,

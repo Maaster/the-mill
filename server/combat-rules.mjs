@@ -5,9 +5,7 @@ import { resolveCombatDamage } from './combat-rules/combat-damage.mjs'
 export {
   CAN_ATTACK_WITH_DEFENDER,
   TURN_STEPS,
-  TURN_STEP_LABELS,
   getCombatStepLabel,
-  isCombatStep,
 } from './combat-rules/shared.mjs'
 export { enableCombatRules, beginTurn, advanceTurnWithCombat } from './combat-rules/turn-lifecycle.mjs'
 export { declareAttacker } from './combat-rules/declare-attackers.mjs'

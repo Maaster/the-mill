@@ -1,4 +1,4 @@
-// Authored card definitions: t shard 3 (179 cards).
+// Authored card definitions: t shard 3 (180 cards).
 export default [
   {
     name: "The Astonishing Ant-Man",
@@ -129,6 +129,11 @@ export default [
     name: "The Celestus",
     oracleText: "If it's neither day nor night, it becomes day as The Celestus enters.\n{T}: Add one mana of any color.\n{3}, {T}: If it's night, it becomes day. Otherwise, it becomes night. Activate only as a sorcery.\nWhenever day becomes night or night becomes day, you gain 1 life. You may draw a card. If you do, discard a card.",
     triggeredAbilities: [{"eventType":"day-night-changed","instructions":[{"type":"effectProgram","program":[{"op":"gainLife","players":"you","amount":1},{"do":"may","chooser":"you","prompt":"Draw a card, then discard a card?","yesLabel":"Draw","noLabel":"Decline","then":[{"op":"draw","players":"you","amount":1},{"op":"discard","player":"you","count":1}]}]}]}],
+  },
+  {
+    name: "The Chain Veil",
+    oracleText: "At the beginning of your end step, if you didn't activate a loyalty ability of a planeswalker this turn, you lose 2 life.\n{4}, {T}: For each planeswalker you control, you may activate one of its loyalty abilities once this turn as though none of its loyalty abilities have been activated this turn.",
+    face: {"permanentSpell":{"permanentType":"artifact","manaCost":{"generic":4}},"abilities":[{"kind":"triggered","trigger":"yourEndStep","condition":{"not":{"fact":"loyaltyAbilityActivatedThisTurn"}},"effect":[{"type":"effectProgram","label":"At the beginning of your end step, if you didn't activate a loyalty ability of a planeswalker this turn, you lose 2 life.","program":[{"op":"loseLife","players":"you","amount":2}]}]},{"kind":"activated","sorcerySpeed":true,"cost":{"manaCost":{"generic":4},"tap":true},"effect":[{"type":"effectProgram","program":[{"op":"mark","mark":"loyaltyAbilityExtraActivationGranted","player":"you","error":"The planeswalker controller or current turn is unavailable."}]}]}]},
   },
   {
     name: "The Cheese Stands Alone",
