@@ -398,7 +398,8 @@ test.describe('Pending Decision & Combat Dialog Archetypes (#346 — #21–#27)'
 
       await expect(page2.locator('#keyword-choice-dialog')).toBeHidden()
       await expect(page1.locator('[data-battlefield="1"] img[alt="Clue"]')).toHaveCount(1)
-      await expect(page1.locator('[data-battlefield="1"] img[alt="Treasure"]')).toHaveCount(2)
+      await expect(page1.locator('[data-battlefield="1"] img[alt="Treasure"]')).toHaveCount(1)
+      await expect(page1.locator('[data-battlefield="1"] .face-up-card:has(img[alt="Treasure"]) .card-token-badge')).toHaveText('Token ×2')
 
       // 2. Make an Example: Bob splits creatures into Pile 1 / Pile 2 -> Alice picks Pile 2 to sacrifice.
       await seedTable(request, {
