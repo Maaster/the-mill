@@ -158,7 +158,39 @@ export function buildCardInspectData(
     })
   }
 
-  // 3. Counters, marked damage, combat status
+  // 3. Counters, marked damage, combat status, owner & chosen values
+  const chosenFields: Array<[keyof Record<string, unknown>, string]> = [
+    ['chosenCreatureType', 'Chosen creature type'],
+    ['chosenColor', 'Chosen color'],
+    ['chosenManaColor', 'Chosen color'],
+    ['chosenProtectionColor', 'Chosen protection color'],
+    ['chosenBasicLandType', 'Chosen basic land type'],
+    ['chosenCardName', 'Chosen card name'],
+    ['chosenSpellType', 'Chosen spell type'],
+  ]
+  const rawChoices = card as Record<string, unknown>
+  const seenChoiceLabels = new Set<string>()
+  for (const [key, label] of chosenFields) {
+    const val = rawChoices[key]
+    if (typeof val === 'string' && val.trim() && !seenChoiceLabels.has(label)) {
+      seenChoiceLabels.add(label)
+      affectingThis.push({ label, detail: val })
+    }
+  }
+  const ownerSeatId = (card as { ownerSeatId?: number }).ownerSeatId
+  if (typeof ownerSeatId === 'number') {
+    const controllerSeat = seats.find((s) =>
+      s.battlefieldCards.some((c) => c.id === card.id)
+      || s.handCards.some((c) => c.id === card.id)
+      || s.graveyardCards.some((c) => c.id === card.id)
+      || s.exileCards.some((c) => c.id === card.id))
+    if (controllerSeat && controllerSeat.id !== ownerSeatId) {
+      const ownerSeat = seats.find((s) => s.id === ownerSeatId)
+      if (ownerSeat) {
+        affectingThis.push({ label: 'Owner', detail: getSeatDisplayName(ownerSeat) })
+      }
+    }
+  }
   const counters = formatCounterSummary(card)
   if (counters.length > 0) {
     affectingThis.push({ label: 'Counters', detail: counters.join(', ') })

@@ -291,13 +291,35 @@ export function createLandEntryDialog(deps: LandEntryDialogDeps): LandEntryDialo
         if (picked === null) return null
         creatureType = creatureTypes[picked]
       } else {
-        const entered = await promptDialog.promptText(
-          card.name,
-          'Choose a creature type:',
-          { label: 'Creature type', placeholder: 'e.g. Elf', eyebrow: 'CREATURE TYPE' },
-        )
-        if (entered === null) return null
-        creatureType = entered.trim().replace(/\s+/g, ' ')
+        // Use the live searchable creature-type picker (same endpoint as Roaming Throne / decision-renderers).
+        let catalogTypes: string[] = []
+        try {
+          const response = await fetch('/api/cards/creature-types', { headers: { Accept: 'application/json' } })
+          if (response.ok) {
+            const payload = await response.json() as { types?: string[] }
+            if (Array.isArray(payload.types)) catalogTypes = payload.types
+          }
+        } catch {
+          catalogTypes = []
+        }
+        if (catalogTypes.length > 0) {
+          const picked = await promptDialog.chooseOne(
+            card.name,
+            'Choose a creature type:',
+            catalogTypes,
+            { eyebrow: 'CREATURE TYPE' },
+          )
+          if (picked === null) return null
+          creatureType = catalogTypes[picked]
+        } else {
+          const entered = await promptDialog.promptText(
+            card.name,
+            'Choose a creature type:',
+            { label: 'Creature type', placeholder: 'e.g. Elf', eyebrow: 'CREATURE TYPE' },
+          )
+          if (entered === null) return null
+          creatureType = entered.trim().replace(/\s+/g, ' ')
+        }
       }
       if (!creatureType || !/^[A-Za-z][A-Za-z'’ -]{0,39}$/.test(creatureType)) {
         showTableNotice('Choose a valid creature type.')

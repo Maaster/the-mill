@@ -121,8 +121,21 @@ export async function tapManaSelections(
   socket: TableSocket,
   selections: readonly AutoTapSelection[],
 ): Promise<{ ok: boolean; error?: string; pausedForChoice?: boolean }> {
-  for (const selection of selections) {
+  // Tap non-filter sources first so Signet/filter activation mana ({1}) is already in the pool.
+  const ordered = [...selections].sort((a, b) => (a.activationGenericCost ?? 0) - (b.activationGenericCost ?? 0))
+  for (const selection of ordered) {
     const result = await new Promise<ServerResponse>((resolve) => {
+      if (selection.kind === 'ability') {
+        socket.timeout(5000).emit('activate-land-ability', {
+          id: selection.cardId,
+          abilityIndex: selection.abilityIndex ?? 0,
+          ...(selection.chosenManaColor ? { manaColor: selection.chosenManaColor } : {}),
+        }, (error: Error | null, response: ServerResponse) => {
+          if (error) resolve({ ok: false, error: 'The table server did not respond.' })
+          else resolve(response)
+        })
+        return
+      }
       socket.timeout(5000).emit('tap-land-for-mana', {
         cardId: selection.cardId,
         manaOptionIndex: selection.manaOptionIndex,
@@ -170,6 +183,7 @@ export function tryAutoTapForManaCost(opts: {
     currentSeat,
     getLandManaAbilityChoices,
     isLandManaOptionAvailable,
+    { includeActivatedManaAbilities: true },
   )
   const usableRestrictedMana = response.usableRestrictedMana
     ?? (response.applicableSpellRestrictions && currentSeat.restrictedManaCounters

@@ -428,12 +428,15 @@ export function startNextTriggeredTargetChoice(seats, turnState, events = []) {
           continue
         }
         stackObject.multipleTargets = true
+        // Each target of a divided amount gets at least 1; onePerController caps max at distinct controllers.
+        const distinctControllers = onePerController === true || onePerController === 'each'
+          ? new Set(candidates.map((candidate) => candidate.seatId)).size
+          : Number.POSITIVE_INFINITY
         return askTriggerTarget(seats, turnState, events, stackObject, true, {
           instructionIndex,
           targetKind: stackObject.targetKind,
           candidateCards: candidates,
-          // Each target of a divided amount gets at least 1.
-          maxTargets: Math.min(maxTargets, candidates.length, resolvedDivideAmount ?? Number.POSITIVE_INFINITY),
+          maxTargets: Math.min(maxTargets, candidates.length, distinctControllers, resolvedDivideAmount ?? Number.POSITIVE_INFINITY),
           minimumTargets: resolvedDivideAmount !== undefined && countedTarget.divideAmongUpTo !== true && countedTarget.divideUpTo !== true ? Math.max(1, requiredTargets) : requiredTargets,
           perTarget: true,
           ...(resolvedDivideAmount !== undefined ? { divideAmount: resolvedDivideAmount } : {}),

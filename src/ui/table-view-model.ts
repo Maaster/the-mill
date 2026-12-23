@@ -46,6 +46,10 @@ export function getSeatLabel(seat: Pick<SeatSnapshot, 'id' | 'playerName'>, play
 export function getCommanderAvatarInfo(seat: SeatSnapshot, displayName: string): CommanderAvatarInfo {
   const commander = seat.commanderCard
     ?? seat.partnerCommanderCard
+    ?? seat.battlefieldCards.find((card) => (card as { isCommander?: boolean }).isCommander === true && !card.isFlipped)
+    ?? seat.graveyardCards.find((card) => (card as { isCommander?: boolean }).isCommander === true)
+    ?? seat.exileCards.find((card) => (card as { isCommander?: boolean }).isCommander === true)
+    ?? seat.handCards.find((card) => (card as { isCommander?: boolean }).isCommander === true)
     ?? seat.battlefieldCards.find((card) => /\bLegendary\b/i.test(card.type_line) && !card.isFlipped)
     ?? null
   const imageUrl = commander

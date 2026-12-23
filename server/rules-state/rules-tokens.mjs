@@ -31,10 +31,29 @@ export function createTokensForRules(seats, turnState, stackObject, spec, events
     ? spec.targetSeatId
     : stackObject.controllerSeatId
   let seat = seats.find((item) => item.id === targetSeatId && !item.isEliminated)
-  const catalogToken = stackObject.cardSnapshot?.tokens?.find((item) =>
+  const tokensList = stackObject.cardSnapshot?.tokens
+  const findRoleCatalogToken = (tokenName) => {
+    if (!Array.isArray(tokensList) || typeof tokenName !== 'string') return undefined
+    const match = tokenName.match(/^(.+?)\s+Role$/i)
+    if (!match) return undefined
+    const roleFace = match[1].trim().toLocaleLowerCase('en')
+    for (const item of tokensList) {
+      if (typeof item?.name !== 'string') continue
+      const faces = item.name.split(/\s*\/\/\s*/).map((f) => f.trim().toLocaleLowerCase('en'))
+      const faceIndex = faces.indexOf(roleFace)
+      if (faceIndex === -1) continue
+      const resolvedImage = faceIndex === 1 && item.backImageUrl
+        ? item.backImageUrl
+        : item.imageUrl
+      return { ...item, imageUrl: resolvedImage ?? item.imageUrl }
+    }
+    return undefined
+  }
+  const catalogToken = tokensList?.find((item) =>
     item.name === spec.tokenName)
+    ?? findRoleCatalogToken(spec.tokenName)
     ?? (typeof spec.tokenName === 'string'
-      ? stackObject.cardSnapshot?.tokens?.find((item) =>
+      ? tokensList?.find((item) =>
         typeof item?.type_line === 'string'
         && (item.type_line.split(/\s+[—-]\s+/, 2)[1] ?? '').split(/\s+/).includes(spec.tokenName))
       : undefined)
