@@ -409,4 +409,41 @@ describe('Remediation B (#414 Item 4): Rules-mode integrity, socket authorizatio
     // Now no human seat holds an active resumeToken: unseated spectator CAN reset-board.
     expect((await spectator.emitAck('reset-board')).ok).toBe(true)
   })
+
+  it('allows importing decks, claiming seats, and toggling rules before start-game when rulesEnabled is true', async () => {
+    const c1 = await openTrackedClient()
+    const c2 = await openTrackedClient()
+    expect((await c1.emitAck('claim-seat', 1)).ok).toBe(true)
+    expect((await c1.emitAck('toggle-combat-rules', true)).ok).toBe(true)
+
+    const ts = server.getTurnState()
+    expect(ts.rulesEnabled).toBe(true)
+    expect(ts.gameStarted).toBe(false)
+    expect(ts.turnNumber).toBe(1)
+
+    // Seat 1 can still import a deck even with rulesEnabled: true and turnNumber: 1 before start-game.
+    const forest = cardByName('Forest', 'forest-pregame-1', 1)
+    const importRes = await c1.emitAck('import-deck', {
+      deckName: 'Pre-game Rules Deck',
+      mainDeck: [{
+        name: forest.name,
+        type_line: forest.type_line,
+        scryfall_uri: forest.scryfall_uri || 'https://scryfall.com/card/m21/272/forest',
+        imageUrl: forest.imageUrl || 'https://cards.scryfall.io/normal/front/0/0/00000000-0000-0000-0000-000000000000.jpg',
+        colors: forest.colors ?? [],
+        ...(forest.mana_cost ? { mana_cost: forest.mana_cost } : {}),
+      }],
+      commanderCards: [],
+      sideboard: [],
+    })
+    expect(importRes.error).toBeUndefined()
+    expect(importRes.ok).toBe(true)
+
+    // Seat 2 can still take a seat before start-game.
+    expect((await c2.emitAck('claim-seat', 2)).ok).toBe(true)
+
+    // Rules can still be toggled off before start-game.
+    expect((await c1.emitAck('toggle-combat-rules', false)).ok).toBe(true)
+    expect(server.getTurnState().rulesEnabled).toBe(false)
+  })
 })

@@ -308,9 +308,7 @@ export function createTableContext({
   }
 
   function isGameOngoing() {
-    return (turnState.gameStarted === true
-      || (turnState.rulesEnabled === true && turnState.turnNumber > 0))
-      && turnState.gameOver !== true
+    return turnState.gameStarted === true && turnState.gameOver !== true
   }
 
   function requireActiveSeatedPlayer(socketId, actionLabel) {

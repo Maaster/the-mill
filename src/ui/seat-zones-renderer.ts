@@ -336,8 +336,7 @@ export function createSeatZonesRenderer(deps: SeatZonesRendererDeps) {
         }
       })()
     }
-    const gameOngoing = (turnState.gameStarted === true || (turnState.rulesEnabled === true && turnState.turnNumber > 0))
-      && turnState.gameOver !== true
+    const gameOngoing = turnState.gameStarted === true && turnState.gameOver !== true
     const anySeatOccupied = seats.some((item) => item.occupied)
     resetBoardButton.disabled = !isConnected || locked || ((anySeatOccupied || gameOngoing) && !mine)
 

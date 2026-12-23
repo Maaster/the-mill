@@ -205,7 +205,7 @@ export function createSeatAndAiDialogs(deps: SeatAndAiDialogsDeps) {
   async function openAiSeatDialog(preferredSeatId?: number): Promise<void> {
     if (!aiSeatDialog || !aiSeatSelect || !aiDeckSelect || !aiSeatStatus || !aiSeatSubmit || store.isTableReadOnly()) return
     const turnState = store.getTurnState()
-    if (turnState.gameStarted || (turnState.rulesEnabled && turnState.turnNumber > 0)) {
+    if (turnState.gameStarted) {
       showTableNotice('Add AI opponents before starting the game.')
       return
     }

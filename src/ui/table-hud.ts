@@ -398,8 +398,7 @@ export function createTwoPlayerFocusController(deps: TwoPlayerFocusViewDeps) {
       isSpectator: resolved.isSpectator,
       isCompleted,
       isReadOnly,
-      gameStarted: (turnState.gameStarted === true || (turnState.rulesEnabled === true && turnState.turnNumber > 0))
-        && turnState.gameOver !== true,
+      gameStarted: turnState.gameStarted === true && turnState.gameOver !== true,
       callbacks: {
         onSelectOpponent: (seatId) => {
           store.setSelectedOpponentSeatId(seatId)

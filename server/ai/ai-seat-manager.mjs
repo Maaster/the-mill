@@ -390,7 +390,7 @@ export function createAiSeatManager({
       return { ok: false, error: `Seat ${id} is already occupied.` }
     }
     const ts = getTurnState()
-    if (ts?.gameStarted || (ts?.rulesEnabled && (ts?.turnNumber ?? 0) > 0)) {
+    if (ts?.gameStarted) {
       return { ok: false, error: 'Add AI opponents before starting the game.' }
     }
 
