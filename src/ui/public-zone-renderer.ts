@@ -37,15 +37,48 @@ export function createPublicZoneRenderer(deps: PublicZoneRendererDeps) {
     openCardContextMenu,
   } = deps
 
+  let lastRenderedSeat: SeatSnapshot | null = null
+  let lastRenderedZone: PublicZoneKind | null = null
+  let searchQuery = ''
+
+  let searchInput = publicZoneDialog.querySelector<HTMLInputElement>('.public-zone-search')
+  if (!searchInput) {
+    searchInput = document.createElement('input')
+    searchInput.type = 'search'
+    searchInput.className = 'public-zone-search'
+    searchInput.placeholder = 'Search graveyard by name, type, or text…'
+    searchInput.setAttribute('aria-label', 'Search graveyard')
+    searchInput.style.cssText = 'width:100%;margin:0 0 8px;padding:6px 10px;border-radius:6px;border:1px solid var(--line-strong);background:rgba(15,23,42,0.85);color:#f8fafc;font:12px var(--mono);'
+    searchInput.hidden = true
+    publicZoneCardList.parentElement?.insertBefore(searchInput, publicZoneCardList)
+  }
+  searchInput.addEventListener('input', () => {
+    searchQuery = searchInput!.value.trim().toLocaleLowerCase('en')
+    if (lastRenderedSeat && lastRenderedZone) {
+      renderPublicZone(lastRenderedSeat, lastRenderedZone)
+    }
+  })
+
   function renderPublicZone(seat: SeatSnapshot, zone: PublicZoneKind): void {
+    if (lastRenderedSeat?.id !== seat.id || lastRenderedZone !== zone) {
+      searchQuery = ''
+      if (searchInput) searchInput.value = ''
+    }
+    lastRenderedSeat = seat
+    lastRenderedZone = zone
     const turnState = store.getTurnState()
     const isGraveyard = zone === 'graveyard'
     const isExile = zone === 'exile'
     const isPhasedOut = zone === 'phasedOut'
+    if (searchInput) searchInput.hidden = !isGraveyard
     const zoneName = isGraveyard ? 'graveyard' : isExile ? 'exile' : 'phased out'
-    const cards = isGraveyard ? seat.graveyardCards ?? []
+    const allCards = isGraveyard ? seat.graveyardCards ?? []
       : isExile ? seat.exileCards ?? []
         : seat.phasedOutCards ?? []
+    const cards = isGraveyard && searchQuery
+      ? allCards.filter((card) =>
+        `${card.name ?? ''} ${card.type_line ?? ''} ${(card as { oracle_text?: string }).oracle_text ?? ''}`.toLocaleLowerCase('en').includes(searchQuery))
+      : allCards
     publicZoneDialogTitle.textContent = `${getSeatDisplayName(seat)} ${zoneName}`
     cardPreview.clearWithin(publicZoneCardList)
     const isReadOnly = typeof store.isTableReadOnly === 'function' && store.isTableReadOnly()

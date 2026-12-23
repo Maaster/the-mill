@@ -99,8 +99,52 @@ export function createBattlefieldRenderer(deps: BattlefieldRendererDeps) {
     const turnState = store.getTurnState()
     const isReadOnly = typeof store.isTableReadOnly === 'function' && store.isTableReadOnly()
     const selectedBattlefieldCardIds = store.getSelectedCardIds()
+    const attachedHostIds = new Set(
+      tableSeats.flatMap((s) => s.battlefieldCards)
+        .map((c) => c.attachedToCardId)
+        .filter((id): id is string => typeof id === 'string'),
+    )
+    const tokenGroupCounts = new Map<string, number>()
+    const renderedCards: BattlefieldCard[] = []
+    const tokenKeyToRepId = new Map<string, string>()
+    for (const candidate of seat.battlefieldCards) {
+      const canGroupToken = candidate.isToken === true
+        && !candidate.isFlipped
+        && (candidate.rotation ?? 0) === 0
+        && !candidate.attachedToCardId
+        && !candidate.attachedToSeatId
+        && !attachedHostIds.has(candidate.id)
+        && !candidate.pairedCardId
+        && !(candidate.plusOneCounters)
+        && !(candidate.minusOneCounters)
+        && !(candidate.activeEffects && candidate.activeEffects.length > 0)
+        && !(turnState.attackers?.some((a) => a.cardId === candidate.id))
+        && !(turnState.blockers?.some((b) => b.cardId === candidate.id))
+        && !selectedBattlefieldCardIds.has(candidate.id)
+      if (!canGroupToken) {
+        renderedCards.push(candidate)
+        continue
+      }
+      const groupKey = [
+        candidate.name,
+        candidate.type_line ?? '',
+        candidate.power ?? '',
+        candidate.toughness ?? '',
+        (candidate.colors ?? []).join(','),
+        (candidate.keywords ?? []).join(','),
+      ].join('|')
+      const existingRepId = tokenKeyToRepId.get(groupKey)
+      if (existingRepId) {
+        tokenGroupCounts.set(existingRepId, (tokenGroupCounts.get(existingRepId) ?? 1) + 1)
+      } else {
+        tokenKeyToRepId.set(groupKey, candidate.id)
+        tokenGroupCounts.set(candidate.id, 1)
+        renderedCards.push(candidate)
+      }
+    }
 
-    for (const card of seat.battlefieldCards) {
+    for (const card of renderedCards) {
+      const tokenStackCount = tokenGroupCounts.get(card.id) ?? 1
       const startingLoyaltyCounter = getStartingLoyaltyCounter(card)
       const showNumberCounter = card.showNumberCounter ?? (startingLoyaltyCounter !== undefined)
       const isFaceDownPeek = Boolean(card.isFlipped && card.faceDownIdentityVisible === true)
@@ -148,8 +192,12 @@ export function createBattlefieldRenderer(deps: BattlefieldRendererDeps) {
       cardButton.setAttribute('aria-pressed', String(selectedBattlefieldCardIds.has(card.id)))
       cardButton.title = cardLabel
       cardButton.draggable = !isReadOnly && socket.connected && Boolean(store.ownedSeat()) && (!turnState.rulesEnabled || seat.isMine)
-      cardButton.style.left = `${Number.isFinite(card.x) ? card.x : 50}%`
-      cardButton.style.top = `${Number.isFinite(card.y) ? card.y : 50}%`
+      const rawX = Number.isFinite(card.x) ? card.x : 50
+      const rawY = Number.isFinite(card.y) ? card.y : 50
+      cardButton.style.left = `${rawX}%`
+      cardButton.style.top = `${rawY}%`
+      cardButton.style.setProperty('--card-x', `${rawX}%`)
+      cardButton.style.setProperty('--card-y', `${rawY}%`)
       cardButton.style.setProperty('--card-rotation', `${Number.isFinite(card.rotation) ? card.rotation : 0}deg`)
       cardButton.dataset.battlefieldCardId = card.id
       const battlefieldDetails = showFaceDownBack
@@ -311,7 +359,8 @@ export function createBattlefieldRenderer(deps: BattlefieldRendererDeps) {
       if (card.isToken) {
         const tokenBadge = document.createElement('span')
         tokenBadge.className = 'card-token-badge'
-        tokenBadge.textContent = 'Token'
+        tokenBadge.textContent = tokenStackCount > 1 ? `Token ×${tokenStackCount}` : 'Token'
+        tokenBadge.title = tokenStackCount > 1 ? `${tokenStackCount} identical ${card.name} tokens` : 'Token'
         tokenBadge.setAttribute('aria-hidden', 'true')
         cardButton.append(tokenBadge)
       }
@@ -377,6 +426,31 @@ export function createBattlefieldRenderer(deps: BattlefieldRendererDeps) {
         counterDisplay.textContent = `${counterName} ${counterCount}`
         counterDisplay.setAttribute('aria-label', `${counterCount} ${counterName.toLowerCase()} counter${counterCount === 1 ? '' : 's'}`)
         keywordBadges.push(counterDisplay)
+      }
+      if (!showFaceDownBack && Array.isArray(card.activeEffects) && card.activeEffects.length > 0) {
+        const seenModLabels = new Set<string>()
+        for (const eff of card.activeEffects) {
+          const desc = String(eff.description ?? '').trim()
+          if (!desc) continue
+          const short = desc.length > 22 ? `${desc.slice(0, 20)}…` : desc
+          if (seenModLabels.has(short) || keywordBadges.length >= 6) continue
+          seenModLabels.add(short)
+          const modBadge = document.createElement('span')
+          modBadge.className = 'card-keyword-counter card-modifier-badge'
+          modBadge.textContent = short
+          modBadge.title = eff.sourceName ? `${eff.sourceName}: ${desc}` : desc
+          modBadge.setAttribute('aria-label', modBadge.title)
+          keywordBadges.push(modBadge)
+        }
+      }
+      if (!showFaceDownBack && ((card.powerModifier ?? 0) !== 0 || (card.toughnessModifier ?? 0) !== 0) && keywordBadges.length < 6) {
+        const pm = card.powerModifier ?? 0
+        const tm = card.toughnessModifier ?? 0
+        const modBadge = document.createElement('span')
+        modBadge.className = 'card-keyword-counter card-modifier-badge'
+        modBadge.textContent = `${pm >= 0 ? '+' : ''}${pm}/${tm >= 0 ? '+' : ''}${tm}`
+        modBadge.title = `Stat modifier ${modBadge.textContent}`
+        keywordBadges.push(modBadge)
       }
       if (keywordBadges.length > 0) {
         const rail = document.createElement('div')

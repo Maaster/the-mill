@@ -174,7 +174,22 @@ export function createTableDrawersAndLog(deps: TableDrawersAndLogDeps) {
   let fullGameLog: GameLogEntry[] = []
   let replayGameLogLimit: number | null = null
 
-  function createGameLogDomNode(entry: GameLogEntry): HTMLLIElement {
+  function normalizeAndSortGameLog(entries: GameLogEntry[]): Array<GameLogEntry & { repeatCount: number }> {
+    const sorted = [...entries].sort((a, b) =>
+      (b.turnNumber - a.turnNumber) || (b.timestamp - a.timestamp))
+    const collapsed: Array<GameLogEntry & { repeatCount: number }> = []
+    for (const entry of sorted) {
+      const prev = collapsed.at(-1)
+      if (prev && prev.turnNumber === entry.turnNumber && prev.message === entry.message && prev.kind === entry.kind) {
+        prev.repeatCount += 1
+      } else {
+        collapsed.push({ ...entry, repeatCount: 1 })
+      }
+    }
+    return collapsed
+  }
+
+  function createGameLogDomNode(entry: GameLogEntry & { repeatCount?: number }): HTMLLIElement {
     const item = document.createElement('li')
     item.className = 'game-log-entry'
     item.dataset.kind = entry.kind
@@ -187,28 +202,29 @@ export function createTableDrawersAndLog(deps: TableDrawersAndLogDeps) {
     time.textContent = new Date(entry.timestamp).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
     const message = document.createElement('span')
     message.className = 'game-log-message'
-    message.textContent = entry.message
+    message.textContent = (entry.repeatCount ?? 1) > 1
+      ? `${entry.message} (×${entry.repeatCount})`
+      : entry.message
     item.append(turn, time, message)
     return item
   }
 
   function renderVisibleGameLog(): void {
-    const visible = replayGameLogLimit !== null
+    const rawVisible = replayGameLogLimit !== null
       ? fullGameLog.slice(0, replayGameLogLimit)
       : fullGameLog
+    const visible = normalizeAndSortGameLog(rawVisible)
     gameLogEntries.replaceChildren(...visible.map(createGameLogDomNode))
     gameLogEmpty.hidden = visible.length > 0
     if (visible.length > 0) {
-      gameLogEntries.scrollTop = gameLogEntries.scrollHeight
+      gameLogEntries.scrollTop = 0
     }
   }
 
   function appendGameLogEntry(entry: GameLogEntry): void {
     fullGameLog.push(entry)
     if (replayGameLogLimit !== null) return
-    gameLogEntries.append(createGameLogDomNode(entry))
-    gameLogEmpty.hidden = true
-    gameLogEntries.scrollTop = gameLogEntries.scrollHeight
+    renderVisibleGameLog()
   }
 
   function renderGameLog(entries: GameLogEntry[]): void {

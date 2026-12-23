@@ -360,12 +360,119 @@ export function createTwoPlayerFocusController(deps: TwoPlayerFocusViewDeps) {
     onRenderHand,
   } = deps
 
+  let lastActiveSeatId: number | null = null
+
+  function playTurnChime(): void {
+    try {
+      const AudioCtx = window.AudioContext ?? (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext
+      if (!AudioCtx) return
+      const ctx = new AudioCtx()
+      const now = ctx.currentTime
+      const masterGain = ctx.createGain()
+      masterGain.gain.setValueAtTime(0.22, now)
+      masterGain.connect(ctx.destination)
+
+      // Lush procedural stereo hall reverb (2.4s exponential decay impulse response)
+      const reverbDuration = 2.4
+      const impulseLength = Math.floor(ctx.sampleRate * reverbDuration)
+      const impulse = ctx.createBuffer(2, impulseLength, ctx.sampleRate)
+      for (let ch = 0; ch < 2; ch += 1) {
+        const data = impulse.getChannelData(ch)
+        for (let i = 0; i < impulseLength; i += 1) {
+          const decay = Math.pow(1 - i / impulseLength, 2.6)
+          data[i] = (Math.random() * 2 - 1) * decay
+        }
+      }
+      const convolver = ctx.createConvolver()
+      convolver.buffer = impulse
+
+      const reverbFilter = ctx.createBiquadFilter()
+      reverbFilter.type = 'lowpass'
+      reverbFilter.frequency.setValueAtTime(4200, now)
+
+      const dryGain = ctx.createGain()
+      dryGain.gain.setValueAtTime(0.55, now)
+      const wetGain = ctx.createGain()
+      wetGain.gain.setValueAtTime(1.0, now)
+
+      const bus = ctx.createGain()
+      bus.connect(dryGain)
+      dryGain.connect(masterGain)
+      bus.connect(reverbFilter)
+      reverbFilter.connect(convolver)
+      convolver.connect(wetGain)
+      wetGain.connect(masterGain)
+
+      const filter = ctx.createBiquadFilter()
+      filter.type = 'lowpass'
+      filter.frequency.setValueAtTime(3000, now)
+      filter.frequency.exponentialRampToValueAtTime(8000, now + 0.56)
+      filter.connect(bus)
+
+      // Soft crystalline arpeggio (C4 -> G4 -> C5 -> E5 -> G5 -> B5 -> C6)
+      const notes = [261.63, 392.0, 523.25, 659.25, 783.99, 987.77, 1046.5]
+      const step = 0.065
+      notes.forEach((freq, idx) => {
+        const start = now + idx * step
+        const osc = ctx.createOscillator()
+        const gain = ctx.createGain()
+        osc.type = 'triangle'
+        osc.frequency.setValueAtTime(freq, start)
+        gain.gain.setValueAtTime(0, start)
+        gain.gain.linearRampToValueAtTime(0.45, start + 0.01)
+        gain.gain.exponentialRampToValueAtTime(0.001, start + 0.42)
+        osc.connect(gain)
+        gain.connect(filter)
+        osc.start(start)
+        osc.stop(start + 0.46)
+      })
+
+      // Lingering warm C major chord tail
+      const chordStart = now + notes.length * step
+      const chordFreqs = [523.25, 659.25, 783.99, 1046.5]
+      chordFreqs.forEach((freq) => {
+        const osc = ctx.createOscillator()
+        const gain = ctx.createGain()
+        osc.type = 'sine'
+        osc.frequency.setValueAtTime(freq, chordStart)
+        gain.gain.setValueAtTime(0, chordStart)
+        gain.gain.linearRampToValueAtTime(0.2, chordStart + 0.025)
+        gain.gain.exponentialRampToValueAtTime(0.0001, chordStart + 1.35)
+        osc.connect(gain)
+        gain.connect(bus)
+        osc.start(chordStart)
+        osc.stop(chordStart + 1.4)
+      })
+
+      // Keep context open long enough for the reverb tail to ring out cleanly
+      window.setTimeout(() => { void ctx.close().catch(() => {}) }, 4200)
+    } catch {
+      // Audio playback may be blocked by browser policy or unavailable in tests.
+    }
+  }
+
   function applyTwoPlayerFocusView(): void {
     const tableSeats = store.getSeats()
     if (tableSeats.length === 0) return
     const turnState = store.getTurnState()
     const isCompleted = store.isTableCompleted()
     const isReadOnly = store.isTableReadOnly()
+    const mine = store.ownedSeat()
+    const activeSeatId = typeof turnState.activeSeatId === 'number' ? turnState.activeSeatId : null
+
+    if (activeSeatId !== null && activeSeatId !== lastActiveSeatId) {
+      const hadPreviousTurn = lastActiveSeatId !== null
+      lastActiveSeatId = activeSeatId
+      if (turnState.gameStarted === true && turnState.gameOver !== true) {
+        if (mine && activeSeatId === mine.id && hadPreviousTurn) {
+          playTurnChime()
+        } else if (activeSeatId !== (mine?.id ?? store.getSpectatorBottomSeatId())) {
+          const activeSeat = tableSeats.find((s) => s.id === activeSeatId && s.occupied)
+          if (activeSeat) store.setSelectedOpponentSeatId(activeSeatId)
+        }
+      }
+    }
+
     const resolved = resolveVisibleSeats(
       tableSeats,
       players,
@@ -423,7 +530,28 @@ export function createTwoPlayerFocusController(deps: TwoPlayerFocusViewDeps) {
     })
   }
 
-  return { applyTwoPlayerFocusView }
+  function cycleOpponentSeat(delta: -1 | 1): void {
+    const tableSeats = store.getSeats()
+    if (tableSeats.length === 0) return
+    const turnState = store.getTurnState()
+    const isCompleted = store.isTableCompleted()
+    const resolved = resolveVisibleSeats(
+      tableSeats,
+      players,
+      turnState,
+      store.getSelectedOpponentSeatId(),
+      store.getSpectatorBottomSeatId(),
+      isCompleted,
+    )
+    const opponents = tableSeats.filter((s) => s.occupied && s.id !== resolved.bottomSeatId)
+    if (opponents.length <= 1) return
+    const currentIndex = opponents.findIndex((s) => s.id === resolved.topSeatId)
+    const nextIndex = ((currentIndex < 0 ? 0 : currentIndex) + delta + opponents.length) % opponents.length
+    store.setSelectedOpponentSeatId(opponents[nextIndex].id)
+    applyTwoPlayerFocusView()
+  }
+
+  return { applyTwoPlayerFocusView, cycleOpponentSeat }
 }
 
 // RG1: Update each seat's Ring emblem badge (`[data-ring-status]`).

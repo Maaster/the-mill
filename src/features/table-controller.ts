@@ -457,6 +457,14 @@ export function initializeTable(
       onRenderHand: (seat) => handTrayRenderer.renderHand(seat),
     })
 
+    window.addEventListener('keydown', (event) => {
+      if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return
+      const target = event.target
+      if (target instanceof HTMLElement && target.closest('input, textarea, select, [contenteditable="true"], dialog[open]')) return
+      focusViewController.cycleOpponentSeat(event.key === 'ArrowLeft' ? -1 : 1)
+    })
+
     const priorityAndTurnControls = createPriorityAndTurnControls({
       socket,
       store,

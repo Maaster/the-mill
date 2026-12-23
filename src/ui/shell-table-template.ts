@@ -53,6 +53,7 @@ function renderPlayer(player: Player, allPlayers: Player[]): string {
                   </div>`).join('')}
               </div>
             </section>
+            <div class="seat-player-counters-inline" data-seat-player-counters="${player.id}" role="group" aria-label="${player.seat} player counters" hidden></div>
           </div>
         </div>
         <div class="battlefield-surface" data-battlefield="${player.id}" data-testid="battlefield-${player.id}" aria-label="${player.seat} battlefield"></div>
