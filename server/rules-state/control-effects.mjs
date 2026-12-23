@@ -288,7 +288,7 @@ export function removePlayersObjects(seats, leaving, turnState = null) {
   for (const seat of seats) {
     if (seat === leaving) continue
     for (const card of seat.battlefieldCards ?? []) endControlEffectsOf(card, leaving.id)
-    for (const [zone, count] of [['battlefieldCards', 'battlefieldCount'], ['graveyardCards', 'graveyardCount'], ['exileCards', 'exileCount']]) {
+    for (const [zone, count] of [['battlefieldCards', 'battlefieldCount'], ['graveyardCards', 'graveyardCount'], ['exileCards', 'exileCount'], ['handCards', 'handCount'], ['mainDeck', 'deckCount']]) {
       if (!Array.isArray(seat[zone]) || !seat[zone].some((card) => ownerOf(card, seat) === leaving.id)) continue
       seat[zone] = seat[zone].filter((card) => ownerOf(card, seat) !== leaving.id)
       if (count && seat[count] !== undefined) seat[count] = seat[zone].length

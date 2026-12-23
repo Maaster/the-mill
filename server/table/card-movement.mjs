@@ -169,6 +169,7 @@ export function moveCardToBattlefield(seats, payload) {
 
   const handOwner = seats.find((seat) => seat.handCards.some((card) => card.id === payload.id))
   let card
+  let originSeat = handOwner
   if (handOwner) {
     const cardIndex = handOwner.handCards.findIndex((item) => item.id === payload.id)
     ;[card] = handOwner.handCards.splice(cardIndex, 1)
@@ -176,19 +177,28 @@ export function moveCardToBattlefield(seats, payload) {
   } else {
     const graveyardOwner = seats.find((seat) => seat.graveyardCards?.some((item) => item.id === payload.id))
     if (graveyardOwner) {
+      originSeat = graveyardOwner
       const cardIndex = graveyardOwner.graveyardCards.findIndex((item) => item.id === payload.id)
       ;[card] = graveyardOwner.graveyardCards.splice(cardIndex, 1)
       graveyardOwner.graveyardCount = Math.max(0, graveyardOwner.graveyardCount - 1)
     } else {
       const exileOwner = seats.find((seat) => seat.exileCards?.some((item) => item.id === payload.id))
       if (!exileOwner) return { ok: false, error: 'That card is no longer available to move.' }
+      originSeat = exileOwner
       const cardIndex = exileOwner.exileCards.findIndex((item) => item.id === payload.id)
       ;[card] = exileOwner.exileCards.splice(cardIndex, 1)
       exileOwner.exileCount = Math.max(0, exileOwner.exileCount - 1)
       clearExileState(card)
     }
   }
-  targetSeat.battlefieldCards.push({ ...card, isMonstrous: false, x, y })
+  const ownerSeatId = Number.isSafeInteger(card.ownerSeatId) ? card.ownerSeatId : originSeat?.id
+  targetSeat.battlefieldCards.push({
+    ...card,
+    ...(Number.isSafeInteger(ownerSeatId) ? { ownerSeatId } : {}),
+    isMonstrous: false,
+    x,
+    y,
+  })
   return { ok: true }
 }
 
@@ -203,9 +213,11 @@ export function moveCardToHand(seats, payload) {
   if (!targetSeat) return { ok: false, error: 'That hand does not exist.' }
 
   let card
+  let originSeat = null
   if (payload.sourceZone !== undefined) {
     const sourceSeat = seats.find((seat) => seat.id === payload.sourceSeatId)
     if (!sourceSeat) return { ok: false, error: `That ${payload.sourceZone} source does not exist.` }
+    originSeat = sourceSeat
     const sourceCards = payload.sourceZone === 'exile' ? sourceSeat.exileCards
       : payload.sourceZone === 'graveyard' ? sourceSeat.graveyardCards
         : sourceSeat.mainDeck ?? sourceSeat.libraryCards
@@ -226,8 +238,10 @@ export function moveCardToHand(seats, payload) {
     const sourceSeat = seats.find((seat) => seat.battlefieldCards.some((item) => item.id === payload.id))
     const libraryOwner = seats.find((seat) => seat.mainDeck?.some((item) => item.id === payload.id))
     if (commandZoneOwner) {
+      originSeat = commandZoneOwner
       card = removeCardFromSeat(seats, commandZoneOwner, payload.id)
     } else if (sourceSeat) {
+      originSeat = sourceSeat
       const cardIndex = sourceSeat.battlefieldCards.findIndex((item) => item.id === payload.id)
       clearCardAttachments(seats, payload.id)
       ;[card] = sourceSeat.battlefieldCards.splice(cardIndex, 1)
@@ -235,24 +249,30 @@ export function moveCardToHand(seats, payload) {
       countBattlefieldExit(card)
       clearBattlefieldState(card)
     } else if (libraryOwner) {
+      originSeat = libraryOwner
       const cardIndex = libraryOwner.mainDeck.findIndex((item) => item.id === payload.id)
       ;[card] = libraryOwner.mainDeck.splice(cardIndex, 1)
       libraryOwner.deckCount = libraryOwner.mainDeck.length
     } else {
       const graveyardOwner = seats.find((seat) => seat.graveyardCards?.some((item) => item.id === payload.id))
       if (graveyardOwner) {
+        originSeat = graveyardOwner
         const cardIndex = graveyardOwner.graveyardCards.findIndex((item) => item.id === payload.id)
         ;[card] = graveyardOwner.graveyardCards.splice(cardIndex, 1)
         graveyardOwner.graveyardCount = graveyardOwner.graveyardCards.length
       } else {
         const exileOwner = seats.find((seat) => seat.exileCards?.some((item) => item.id === payload.id))
         if (!exileOwner) return { ok: false, error: 'That card is no longer in a public zone.' }
+        originSeat = exileOwner
         const cardIndex = exileOwner.exileCards.findIndex((item) => item.id === payload.id)
         ;[card] = exileOwner.exileCards.splice(cardIndex, 1)
         exileOwner.exileCount = exileOwner.exileCards.length
         clearExileState(card)
       }
     }
+  }
+  if (!Number.isSafeInteger(card.ownerSeatId) && Number.isSafeInteger(originSeat?.id)) {
+    card.ownerSeatId = originSeat.id
   }
   targetSeat.handCards ??= []
   targetSeat.handCards.push(card)

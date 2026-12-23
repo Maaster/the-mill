@@ -98,7 +98,39 @@ export function createTableContext({
   playerProfiles,
   zoneViewers,
 }) {
-  const withLocalImages = (value) => cardImageStore.resolveCardImagesInValue(value)
+  const dungeonImageCache = new Map()
+  const lookupDungeonImageUrl = (dungeonName) => {
+    const key = String(dungeonName ?? '').trim().toLocaleLowerCase('en')
+    if (!key) return ''
+    if (dungeonImageCache.has(key)) return dungeonImageCache.get(key)
+    const candidates = typeof cardCatalog?.findCardsByExactName === 'function'
+      ? cardCatalog.findCardsByExactName(dungeonName)
+      : []
+    const match = candidates.find((candidate) =>
+      typeof candidate?.type_line === 'string'
+      && candidate.type_line.split('//', 1)[0].trim().toLocaleLowerCase('en').startsWith('dungeon')
+      && typeof candidate?.imageUrl === 'string'
+      && candidate.imageUrl.length > 0)
+    const resolved = match?.imageUrl ?? ''
+    if (resolved) dungeonImageCache.set(key, resolved)
+    return resolved
+  }
+  const hydrateSystemDungeonImages = (value) => {
+    if (!value || typeof value !== 'object') return value
+    if (Array.isArray(value)) {
+      for (const item of value) hydrateSystemDungeonImages(item)
+      return value
+    }
+    if (value.isSystemDungeon === true && !value.imageUrl && typeof value.name === 'string') {
+      const url = lookupDungeonImageUrl(value.name)
+      if (url) value.imageUrl = url
+    }
+    for (const child of Object.values(value)) {
+      if (child && typeof child === 'object') hydrateSystemDungeonImages(child)
+    }
+    return value
+  }
+  const withLocalImages = (value) => cardImageStore.resolveCardImagesInValue(hydrateSystemDungeonImages(value))
   let io = null
   let judgeService = null
   let aiSeatManager = null

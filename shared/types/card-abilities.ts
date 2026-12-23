@@ -230,7 +230,7 @@ export type LandActivatedAbility = {
   lifeCost?: number
   // EN2: "Pay {E}{E}" (the server checks and removes the energy).
   energyCost?: number
-  manaChoice?: 'color' | 'colors' | 'commanderColor' | 'targetPlayerColor' | 'basicLandColor'
+  manaChoice?: 'color' | 'colors' | 'commanderColor' | 'targetPlayerColor' | 'basicLandColor' | 'opponentLandColor' | 'legendaryPermanentColor' | 'graveyardColor' | 'controlledLandColor' | 'controlledLandType'
     | 'colorPair' | 'colorBundle'
     | 'anyColorPair' | 'manaBundle'
   manaChoiceCount?: number | 'x'

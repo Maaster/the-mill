@@ -516,6 +516,10 @@ function firstInstructionLabel(ability) {
 
 export function describeActivatedAbilityLabel(ability) {
   if (typeof ability?.label === 'string' && ability.label.trim().length > 0) return ability.label
+  // Prefer the authored instruction label whenever a program has multiple steps (e.g. createTokens + addCounters).
+  const firstLabel = firstInstructionLabel(ability)
+  const prog = ability?.instructions?.find((inst) => inst?.type === 'effectProgram' && Array.isArray(inst.program))?.program
+  if (firstLabel && Array.isArray(prog) && prog.length > 1) return firstLabel
   if (findProgramStep(ability?.instructions, 'createTokens')?.token?.name === 'Clue') {
     return 'Investigate'
   }

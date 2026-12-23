@@ -682,7 +682,13 @@ function queueTriggeredAbilitiesInner(seats, turnState, rawEvents, definitions =
             : Array.isArray(event.manaColors) && typeof event.manaColors[0] === 'string'
               ? { eventManaColor: event.manaColors[0] }
               : {}),
-          label: stateTriggerLabel(definition) ?? (typeof definition.label === 'string' ? definition.label : 'Triggered ability'),
+          label: stateTriggerLabel(definition)
+            ?? (typeof definition.label === 'string' && definition.label.trim() ? definition.label
+              : typeof definition.instructions?.[0]?.label === 'string' && definition.instructions[0].label.trim()
+                ? definition.instructions[0].label
+                : typeof definition.sourceCardName === 'string' && definition.sourceCardName.trim()
+                  ? `${definition.sourceCardName} — triggered ability`
+                  : 'Triggered ability'),
           // RV45S: each additional trigger chooses its own targets (603.2d, 603.3d).
           instructions: copyIndex === 0 ? instructions : structuredClone(instructions),
           ...(Array.isArray(definition.modes) ? (() => {

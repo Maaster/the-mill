@@ -54,9 +54,14 @@ export function buildCastSpellStackRequest(ctx, builtInstructions) {
     ...(spellCastOrigin ? { castOriginZone: spellCastOrigin.zone, castOriginSeatId: spellCastOrigin.seatId } : {}),
     controllerSeatId: actorSeatId,
     sourceCardId: card.id,
-    ownerSeatId: Number.isSafeInteger(card.ownerSeatId) ? card.ownerSeatId : actorSeatId,
+    ownerSeatId: Number.isSafeInteger(card.ownerSeatId)
+      ? card.ownerSeatId
+      : (Number.isSafeInteger(spellCastOrigin?.seatId) ? spellCastOrigin.seatId : actorSeatId),
     cardSnapshot: {
       ...(modalBackFace ? modalBackView(card) : castTransformedFace && isTransformingCard(card) ? transformedView(card) : structuredClone(card)),
+      ...(!Number.isSafeInteger(card.ownerSeatId) && Number.isSafeInteger(spellCastOrigin?.seatId) && spellCastOrigin.seatId !== actorSeatId
+        ? { ownerSeatId: spellCastOrigin.seatId }
+        : {}),
       ...(splitHalfManaValue !== null ? { cmc: splitHalfManaValue, printedSpellManaValue: card.cmc } : {}),
       ...(evoked ? { evokePaid: true } : {}),
       ...(offspringPaid ? { offspringPaid: true } : {}),

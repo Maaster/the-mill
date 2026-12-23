@@ -333,6 +333,27 @@ export function initializeTableDndAndSelection(deps: TableDndAndSelectionDeps) {
         }
         return
       }
+      if (payload.source === 'battlefield' && payload.id) {
+        const selected = store.getSelectedCardIds()
+        if (selected.size > 1 && selected.has(payload.id)) {
+          const allCards = store.getSeats().flatMap((s) => s.battlefieldCards)
+          const anchor = allCards.find((c) => c.id === payload.id)
+          if (anchor) {
+            const anchorX = Number.isFinite(anchor.x) ? anchor.x : x
+            const anchorY = Number.isFinite(anchor.y) ? anchor.y : y
+            for (const cardId of selected) {
+              const member = allCards.find((c) => c.id === cardId)
+              if (!member) continue
+              const mx = Number.isFinite(member.x) ? member.x : anchorX
+              const my = Number.isFinite(member.y) ? member.y : anchorY
+              const targetX = Math.max(0, Math.min(100, x + (mx - anchorX)))
+              const targetY = Math.max(0, Math.min(100, y + (my - anchorY)))
+              void moveBattlefieldCard(cardId, targetSeatId, targetX, targetY)
+            }
+            return
+          }
+        }
+      }
       if ((payload.source === 'battlefield' || payload.source === 'hand' || payload.source === 'graveyard' || payload.source === 'exile' || payload.source === 'library-search' || payload.source === 'commander' || payload.source === 'companion' || payload.source === 'attraction' || payload.source === 'contraption') && payload.id) {
         void moveBattlefieldCard(payload.id, targetSeatId, x, y)
       }

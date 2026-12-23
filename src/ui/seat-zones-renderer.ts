@@ -372,6 +372,30 @@ export function createSeatZonesRenderer(deps: SeatZonesRendererDeps) {
       el.hidden = count === 0
     }
     renderSeatSupplementalHud(seat)
+    const inlineCounters = document.querySelector<HTMLElement>(`[data-seat-player-counters="${seat.id}"]`)
+    if (inlineCounters) {
+      const counterSeat = seat as SeatSnapshot & {
+        experienceCounters?: number
+        radCounters?: number
+      }
+      const entries: Array<[string, string, number, string]> = [
+        ['Poison', '☠', seat.poisonCounters ?? 0, 'If a player has 10 or more poison counters, they lose the game (CR 704.5c).'],
+        ['XP', 'XP', counterSeat.experienceCounters ?? 0, 'Experience counters are used by cards that scale with or check your experience.'],
+        ['Energy', '⚡', seat.energyCounters ?? 0, 'Energy counters can be spent to pay {E} costs on cards and abilities.'],
+        ['Rad', '☢', counterSeat.radCounters ?? 0, 'At the beginning of your precombat main phase, mill cards equal to your rad counters; for each nonland milled, lose 1 life and remove a rad counter.'],
+        ['Tickets', 'TK', seat.ticketCounters ?? 0, 'Ticket counters can be spent to place stickers from your sticker sheets.'],
+      ]
+      const nonZero = entries.filter(([, , value]) => value > 0)
+      inlineCounters.hidden = nonZero.length === 0
+      inlineCounters.replaceChildren(...nonZero.map(([label, symbol, value, explanation]) => {
+        const chip = document.createElement('span')
+        chip.className = `seat-inline-counter-chip is-${label.toLowerCase()}`
+        chip.textContent = `${symbol} ${value}`
+        chip.title = `${label}: ${value} — ${explanation}`
+        chip.setAttribute('aria-label', `${value} ${label.toLowerCase()} counter${value === 1 ? '' : 's'}. ${explanation}`)
+        return chip
+      }))
+    }
     document.querySelector<HTMLElement>(`[data-city-blessing="${seat.id}"]`)!.hidden = seat.hasCityBlessing !== true
     document.querySelector<HTMLElement>(`[data-enduring-story="${seat.id}"]`)!.hidden = seat.hasEnduringStory !== true
     document.querySelectorAll<HTMLButtonElement>(`[data-life-seat="${seat.id}"]`).forEach((button) => {

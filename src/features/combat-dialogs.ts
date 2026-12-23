@@ -290,8 +290,15 @@ export function createCombatDialogsController(deps: CombatDialogsDeps) {
           const nameEl = doc.createElement('span')
           nameEl.className = 'combat-attacker-name'
           nameEl.textContent = attacker.name
-          const statsText = (attacker.power !== undefined || attacker.toughness !== undefined)
-            ? `${attacker.power ?? '?'}/${attacker.toughness ?? '?'}`
+          const baseP = Number(attacker.power)
+          const baseT = Number(attacker.toughness)
+          const curP = (attacker as { currentPower?: number | string }).currentPower
+          const curT = (attacker as { currentToughness?: number | string }).currentToughness
+          const counterDelta = (attacker.plusOneCounters ?? 0) - (attacker.minusOneCounters ?? 0)
+          const displayP = curP !== undefined ? curP : (Number.isFinite(baseP) ? baseP + counterDelta + (attacker.powerModifier ?? 0) : attacker.power)
+          const displayT = curT !== undefined ? curT : (Number.isFinite(baseT) ? baseT + counterDelta + (attacker.toughnessModifier ?? 0) : attacker.toughness)
+          const statsText = (displayP !== undefined || displayT !== undefined)
+            ? `${displayP ?? '?'}/${displayT ?? '?'}`
             : ''
           const metaEl = doc.createElement('span')
           metaEl.className = 'combat-attacker-meta'

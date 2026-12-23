@@ -369,15 +369,96 @@ export async function collectManaAndNameChoices(
         }
       }
     }
+    const opponentLandColors: ColoredMana[] = []
+    if (ability?.manaChoice === 'opponentLandColor') {
+      const colorsByBasicType: Record<string, ColoredMana> = {
+        plains: 'white', island: 'blue', swamp: 'black', mountain: 'red', forest: 'green',
+      }
+      for (const opponent of ctx.getSeats()) {
+        if (opponent.id === controller?.id || opponent.isEliminated) continue
+        for (const land of opponent.battlefieldCards ?? []) {
+          const [cardTypes = '', subtypes = ''] = (land.type_line ?? '').split(/\s+[—-]\s+/, 2)
+          if (!/\bLand\b/i.test(cardTypes)) continue
+          for (const subtype of subtypes.split(/\s+/)) {
+            const color = colorsByBasicType[subtype.toLocaleLowerCase('en')]
+            if (color && !opponentLandColors.includes(color)) opponentLandColors.push(color)
+          }
+          for (const symbol of land.produced_mana ?? []) {
+            const color = MANA_COLOR_BY_SYMBOL[symbol.toUpperCase()]
+            if (color && color !== 'colorless' && !opponentLandColors.includes(color)) opponentLandColors.push(color)
+          }
+          for (const opt of land.landManaOptions ?? []) {
+            if (opt !== 'colorless' && !opponentLandColors.includes(opt as ColoredMana)) {
+              opponentLandColors.push(opt as ColoredMana)
+            }
+          }
+        }
+      }
+    }
+    const legendaryPermanentColors: ColoredMana[] = []
+    if (ability?.manaChoice === 'legendaryPermanentColor') {
+      for (const perm of controller?.battlefieldCards ?? []) {
+        const [cardTypes = ''] = (perm.type_line ?? '').split(/\s+[—-]\s+/, 2)
+        if (!/\bLegendary\b/i.test(cardTypes) || !/\bCreature\b|\bPlaneswalker\b/i.test(cardTypes)) continue
+        for (const sym of perm.colors ?? []) {
+          const color = MANA_COLOR_BY_SYMBOL[sym.toUpperCase()]
+          if (color && color !== 'colorless' && !legendaryPermanentColors.includes(color)) legendaryPermanentColors.push(color)
+        }
+      }
+    }
+    const graveyardColors: ColoredMana[] = []
+    if (ability?.manaChoice === 'graveyardColor') {
+      for (const gCard of controller?.graveyardCards ?? []) {
+        for (const sym of gCard.colors ?? []) {
+          const color = MANA_COLOR_BY_SYMBOL[sym.toUpperCase()]
+          if (color && color !== 'colorless' && !graveyardColors.includes(color)) graveyardColors.push(color)
+        }
+      }
+    }
+    const controlledLandColors: ColoredMana[] = []
+    if (ability?.manaChoice === 'controlledLandColor' || ability?.manaChoice === 'controlledLandType') {
+      const colorsByBasicType: Record<string, ColoredMana> = {
+        plains: 'white', island: 'blue', swamp: 'black', mountain: 'red', forest: 'green',
+      }
+      for (const land of controller?.battlefieldCards ?? []) {
+        const [cardTypes = '', subtypes = ''] = (land.type_line ?? '').split(/\s+[—-]\s+/, 2)
+        if (!/\bLand\b/i.test(cardTypes)) continue
+        for (const subtype of subtypes.split(/\s+/)) {
+          const color = colorsByBasicType[subtype.toLocaleLowerCase('en')]
+          if (color && !controlledLandColors.includes(color)) controlledLandColors.push(color)
+        }
+        for (const symbol of land.produced_mana ?? []) {
+          const color = MANA_COLOR_BY_SYMBOL[symbol.toUpperCase()]
+          if (color && color !== 'colorless' && !controlledLandColors.includes(color)) controlledLandColors.push(color)
+        }
+        for (const opt of land.landManaOptions ?? []) {
+          if (opt !== 'colorless' && !controlledLandColors.includes(opt as ColoredMana)) {
+            controlledLandColors.push(opt as ColoredMana)
+          }
+        }
+      }
+    }
     const allowedColors = ability?.manaChoice === 'colors' ? (ability.manaChoiceColors ?? [])
       : ability?.manaChoice === 'commanderColor' ? commanderColors
       : ability?.manaChoice === 'basicLandColor' ? basicLandColors
+      : ability?.manaChoice === 'opponentLandColor' ? opponentLandColors
+      : ability?.manaChoice === 'legendaryPermanentColor' ? legendaryPermanentColors
+      : ability?.manaChoice === 'graveyardColor' ? graveyardColors
+      : (ability?.manaChoice === 'controlledLandColor' || ability?.manaChoice === 'controlledLandType') ? controlledLandColors
       : allManaColors.map((entry) => entry.id)
     const colors = allManaColors.filter((entry) => allowedColors.includes(entry.id))
     if (colors.length === 0) {
       ctx.showTableNotice(ability?.manaChoice === 'basicLandColor'
         ? 'You control no basic land that can produce colored mana.'
-        : 'Your commander’s color identity does not include a color this ability can produce.')
+        : ability?.manaChoice === 'opponentLandColor'
+          ? 'No opponent controls a land that can produce colored mana.'
+          : ability?.manaChoice === 'legendaryPermanentColor'
+            ? 'You control no legendary creature or planeswalker with a color.'
+            : ability?.manaChoice === 'graveyardColor'
+              ? 'No colored cards in your graveyard.'
+              : (ability?.manaChoice === 'controlledLandColor' || ability?.manaChoice === 'controlledLandType')
+                ? 'You control no land that can produce colored mana.'
+                : 'Your commander’s color identity does not include a color this ability can produce.')
       return { ok: false }
     }
     const index = await ctx.activationDialog.ask({ kind: 'one', question: 'Choose a mana color:', options: colors.map((entry) => entry.label) })

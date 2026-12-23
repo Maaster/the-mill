@@ -19,6 +19,11 @@ export type AutoTapOption = {
   manaOptionIndex: number
   colors: AutoTapManaColor[]
   label: string
+  kind?: 'land' | 'ability'
+  abilityIndex?: number
+  chosenManaColor?: AutoTapManaColor
+  activationGenericCost?: number
+  sacrificesSource?: boolean
 }
 
 export type AutoTapSource = {
@@ -28,6 +33,9 @@ export type AutoTapSource = {
   isBasicLand: boolean
   isLand: boolean
   isSnow?: boolean
+  isCreature?: boolean
+  isFilter?: boolean
+  isSacrifice?: boolean
   options: AutoTapOption[]
   signature: string
 }
@@ -36,6 +44,11 @@ export type AutoTapSelection = {
   cardId: string
   manaOptionIndex: number
   colors: AutoTapManaColor[]
+  kind?: 'land' | 'ability'
+  abilityIndex?: number
+  chosenManaColor?: AutoTapManaColor
+  activationGenericCost?: number
+  sacrificesSource?: boolean
 }
 
 export type AutoTapCostFlags = {
@@ -159,8 +172,48 @@ export type AutoTapCardLike = {
   isManifestedFaceDown?: boolean
   chargeCounters?: number
   counters?: Record<string, number | undefined>
+  enteredTurnNumber?: number
+  colors?: readonly string[]
+  produced_mana?: readonly string[]
+  color_identity?: readonly string[]
+  mana_cost?: string
+  oracle_text?: string
   landManaOptions?: AutoTapManaColor[]
   basicLandManaColor?: AutoTapManaColor
+  landActivatedAbilities?: readonly AutoTapActivatedManaAbilityLike[]
+}
+
+export type AutoTapActivatedManaAbilityLike = {
+  unpayable?: true
+  manaAbility?: boolean
+  tapCost?: boolean
+  untapSource?: boolean
+  sacrificeSource?: boolean
+  manaCost?: Partial<Record<AutoTapManaColor | 'snow' | 'generic', number>>
+  lifeCost?: number
+  energyCost?: number
+  discardCardCount?: number
+  exileSource?: boolean
+  sacrificeLandCost?: boolean
+  sacrificeDesertCost?: boolean
+  graveyardCostCount?: number
+  additionalPermanentCost?: unknown
+  manaChoice?: string
+  manaChoiceColors?: readonly AutoTapManaColor[]
+  instructions?: readonly Record<string, unknown>[]
+}
+
+export type AutoTapSourceContext = {
+  includeActivatedManaAbilities?: boolean
+  seats?: readonly {
+    id: number
+    isEliminated?: boolean
+    battlefieldCards?: readonly AutoTapCardLike[]
+    graveyardCards?: readonly AutoTapGraveyardCardLike[]
+    commanderCard?: AutoTapCardLike | null
+    partnerCommanderCard?: AutoTapCardLike | null
+  }[]
+  turnNumber?: number
 }
 
 export type AutoTapGraveyardCardLike = {
@@ -394,13 +447,183 @@ function expandOptionColors(option: AutoTapManaOptionLike): AutoTapManaColor[] {
   return [...colors]
 }
 
+function getActivatedAbilityManaOptions(
+  card: AutoTapCardLike,
+  seat: {
+    battlefieldCards: readonly AutoTapCardLike[]
+    graveyardCards?: readonly AutoTapGraveyardCardLike[]
+    commanderCard?: AutoTapCardLike | null
+    partnerCommanderCard?: AutoTapCardLike | null
+  },
+  context: AutoTapSourceContext,
+): AutoTapOption[] {
+  const abilities = card.landActivatedAbilities
+  if (!Array.isArray(abilities) || abilities.length === 0) return []
+
+  const isCreature = /\bCreature\b/i.test(card.type_line ?? '')
+  const hasHaste = (card.keywords ?? []).some((k) => String(k).toLocaleLowerCase('en') === 'haste')
+  if (isCreature && !hasHaste && typeof context.turnNumber === 'number' && card.enteredTurnNumber === context.turnNumber) {
+    return []
+  }
+
+  const SYMBOL_TO_COLOR: Record<string, AutoTapManaColor> = {
+    W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green', C: 'colorless',
+  }
+  const BASIC_SUBTYPE_COLOR: Record<string, AutoTapManaColor> = {
+    plains: 'white', island: 'blue', swamp: 'black', mountain: 'red', forest: 'green',
+  }
+  const options: AutoTapOption[] = []
+  const seen = new Set<string>()
+
+  const pushOption = (opt: AutoTapOption) => {
+    const key = `${[...opt.colors].sort().join('+')}:${opt.activationGenericCost ?? 0}:${opt.sacrificesSource ? 1 : 0}:${opt.chosenManaColor ?? ''}`
+    if (seen.has(key)) return
+    seen.add(key)
+    options.push(opt)
+  }
+
+  abilities.forEach((ability, abilityIndex) => {
+    if (!ability || ability.unpayable === true || ability.manaAbility !== true) return
+    if (ability.untapSource === true) return
+    if (ability.tapCost === false && ability.sacrificeSource !== true) return
+    if ((ability.lifeCost ?? 0) > 0 || (ability.energyCost ?? 0) > 0) return
+    if ((ability.discardCardCount ?? 0) > 0 || ability.exileSource === true) return
+    if (ability.sacrificeLandCost === true || ability.sacrificeDesertCost === true) return
+    if ((ability.graveyardCostCount ?? 0) > 0 || ability.additionalPermanentCost) return
+
+    const mc = ability.manaCost ?? {}
+    const hasColoredCost = ALL_MANA_COLORS.some((c) => (mc[c] ?? 0) > 0) || (mc.snow ?? 0) > 0
+    if (hasColoredCost) return
+    const activationGenericCost = Math.max(0, Number(mc.generic ?? 0))
+    const sacrificesSource = ability.sacrificeSource === true
+
+    if (ability.manaChoice) {
+      let allowed: AutoTapManaColor[] = []
+      if (ability.manaChoice === 'color') {
+        allowed = [...COLORED_MANA]
+      } else if (ability.manaChoice === 'colors') {
+        allowed = Array.isArray(ability.manaChoiceColors) ? [...ability.manaChoiceColors] : [...COLORED_MANA]
+      } else if (ability.manaChoice === 'commanderColor') {
+        const found = new Set<AutoTapManaColor>()
+        for (const cmd of [seat.commanderCard, seat.partnerCommanderCard].filter(Boolean)) {
+          for (const sym of cmd!.color_identity ?? cmd!.colors ?? []) {
+            const c = SYMBOL_TO_COLOR[sym.toUpperCase()]
+            if (c && c !== 'colorless') found.add(c)
+          }
+          for (const m of String(cmd!.mana_cost ?? '').matchAll(/\{([^}]+)\}/g)) {
+            for (const ch of m[1].toUpperCase().match(/[WUBRG]/g) ?? []) {
+              const c = SYMBOL_TO_COLOR[ch]
+              if (c && c !== 'colorless') found.add(c)
+            }
+          }
+        }
+        allowed = [...found]
+      } else if (ability.manaChoice === 'legendaryPermanentColor') {
+        const found = new Set<AutoTapManaColor>()
+        for (const perm of seat.battlefieldCards) {
+          const [types = ''] = (perm.type_line ?? '').split(/\s+[—-]\s+/, 2)
+          if (!/\bLegendary\b/i.test(types) || !/\bCreature\b|\bPlaneswalker\b/i.test(types)) continue
+          for (const sym of perm.colors ?? []) {
+            const c = SYMBOL_TO_COLOR[sym.toUpperCase()]
+            if (c && c !== 'colorless') found.add(c)
+          }
+        }
+        allowed = [...found]
+      } else if (ability.manaChoice === 'basicLandColor') {
+        const found = new Set<AutoTapManaColor>()
+        for (const land of seat.battlefieldCards) {
+          const [types = '', subtypes = ''] = (land.type_line ?? '').split(/\s+[—-]\s+/, 2)
+          if (!/\bBasic\b/i.test(types) || !/\bLand\b/i.test(types)) continue
+          for (const st of subtypes.split(/\s+/)) {
+            const c = BASIC_SUBTYPE_COLOR[st.toLocaleLowerCase('en')]
+            if (c) found.add(c)
+          }
+        }
+        allowed = [...found]
+      } else if (ability.manaChoice === 'controlledLandColor' || ability.manaChoice === 'opponentLandColor') {
+        const found = new Set<AutoTapManaColor>()
+        const poolSeats = ability.manaChoice === 'controlledLandColor'
+          ? [seat]
+          : (context.seats ?? []).filter((s) => s.battlefieldCards !== seat.battlefieldCards && !s.isEliminated)
+        for (const candidateSeat of poolSeats) {
+          for (const land of candidateSeat.battlefieldCards ?? []) {
+            const [types = '', subtypes = ''] = (land.type_line ?? '').split(/\s+[—-]\s+/, 2)
+            if (!/\bLand\b/i.test(types)) continue
+            for (const st of subtypes.split(/\s+/)) {
+              const c = BASIC_SUBTYPE_COLOR[st.toLocaleLowerCase('en')]
+              if (c) found.add(c)
+            }
+            for (const sym of land.produced_mana ?? []) {
+              const c = SYMBOL_TO_COLOR[sym.toUpperCase()]
+              if (c && c !== 'colorless') found.add(c)
+            }
+            for (const opt of land.landManaOptions ?? []) {
+              if (opt !== 'colorless') found.add(opt)
+            }
+          }
+        }
+        allowed = [...found]
+      } else if (ability.manaChoice === 'graveyardColor') {
+        const found = new Set<AutoTapManaColor>()
+        for (const gCard of seat.graveyardCards ?? []) {
+          for (const sym of gCard.colors ?? []) {
+            const c = SYMBOL_TO_COLOR[sym.toUpperCase()]
+            if (c && c !== 'colorless') found.add(c)
+          }
+        }
+        allowed = [...found]
+      }
+      for (const color of allowed) {
+        pushOption({
+          manaOptionIndex: abilityIndex,
+          colors: [color],
+          label: formatManaBundleSymbols([color]),
+          kind: 'ability',
+          abilityIndex,
+          chosenManaColor: color,
+          ...(activationGenericCost > 0 ? { activationGenericCost } : {}),
+          ...(sacrificesSource ? { sacrificesSource: true } : {}),
+        })
+      }
+      return
+    }
+
+    const produced: AutoTapManaColor[] = []
+    for (const instr of ability.instructions ?? []) {
+      const mana = instr?.mana as { color?: string; amount?: number } | undefined
+      const col = mana?.color as AutoTapManaColor | undefined
+      const amt = Number(mana?.amount ?? 0)
+      if (!col || !ALL_MANA_COLORS.includes(col) || !Number.isFinite(amt) || amt <= 0) continue
+      for (let i = 0; i < Math.trunc(amt); i += 1) produced.push(col)
+    }
+    if (produced.length === 0) return
+    pushOption({
+      manaOptionIndex: abilityIndex,
+      colors: produced,
+      label: formatManaBundleSymbols(produced),
+      kind: 'ability',
+      abilityIndex,
+      ...(activationGenericCost > 0 ? { activationGenericCost } : {}),
+      ...(sacrificesSource ? { sacrificesSource: true } : {}),
+    })
+  })
+
+  return options
+}
+
 export function collectAutoTapSources<
   TCard extends AutoTapCardLike,
   TOption extends AutoTapManaOptionLike,
 >(
-  seat: { battlefieldCards: readonly TCard[] },
+  seat: {
+    battlefieldCards: readonly TCard[]
+    graveyardCards?: readonly AutoTapGraveyardCardLike[]
+    commanderCard?: AutoTapCardLike | null
+    partnerCommanderCard?: AutoTapCardLike | null
+  },
   getChoices: (card: TCard) => TOption[],
   isOptionAvailable: (cardId: string, option: TOption) => boolean,
+  context: AutoTapSourceContext = {},
 ): AutoTapSource[] {
   const sources: AutoTapSource[] = []
 
@@ -424,16 +647,24 @@ export function collectAutoTapSources<
         manaOptionIndex: index,
         colors,
         label: formatManaBundleSymbols(colors),
+        kind: 'land',
       })
     })
+
+    if (context.includeActivatedManaAbilities === true && eligible.length === 0) {
+      eligible.push(...getActivatedAbilityManaOptions(card, seat, context))
+    }
 
     if (eligible.length === 0) continue
 
     const isLand = /\bLand\b/i.test(card.type_line ?? '')
     const isBasicLand = /\bBasic\b/i.test(card.type_line ?? '') && isLand
     const isSnow = /\bSnow\b/i.test(card.type_line ?? '')
+    const isCreature = /\bCreature\b/i.test(card.type_line ?? '')
+    const isFilter = eligible.some((o) => (o.activationGenericCost ?? 0) > 0)
+    const isSacrifice = eligible.some((o) => o.sacrificesSource === true)
     const baseSignature = eligible
-      .map((o) => [...o.colors].sort().join('+'))
+      .map((o) => `${[...o.colors].sort().join('+')}${o.activationGenericCost ? `@${o.activationGenericCost}` : ''}${o.sacrificesSource ? '!' : ''}`)
       .sort()
       .join('|')
     const signature = isSnow ? `S:${baseSignature}` : baseSignature
@@ -445,6 +676,9 @@ export function collectAutoTapSources<
       isBasicLand,
       isLand,
       isSnow,
+      ...(isCreature ? { isCreature: true } : {}),
+      ...(isFilter ? { isFilter: true } : {}),
+      ...(isSacrifice ? { isSacrifice: true } : {}),
       options: eligible,
       signature,
     })
@@ -464,10 +698,12 @@ type SourceGroup = {
 function scoreGroupPriority(group: SourceGroup): number {
   const sample = group.sources[0]
   // Lower score = preferred to tap first in Auto-pick heuristic:
-  // basic lands < mono lands < mono artifacts/creatures < dual lands < multi-color lands.
+  // basic lands < mono lands < mono rocks/dorks < dual lands < multi-color < Signets/filters < Treasures/sacrifices.
   let score = group.options.length * 10
   if (sample.isBasicLand) score -= 8
   else if (sample.isLand) score -= 4
+  if (sample.isFilter) score += 12
+  if (sample.isSacrifice) score += 30
   const maxProduced = Math.max(...group.options.map((o) => o.colors.length))
   if (maxProduced > 1) score += 6
   return score
@@ -580,7 +816,7 @@ export function planAutoTap(
   // For each group, choose counts per option (sum <= group.sources.length).
   const chosenPerGroup = groups.map((g) => new Array<number>(g.options.length).fill(0))
 
-  function recordCurrentPlan(addedMana: number): void {
+  function recordCurrentPlan(addedMana: number, currentSnowPool: ManaPool): void {
     const selections: AutoTapSelection[] = []
     const keyParts: string[] = []
     let heuristicScore = 0
@@ -602,24 +838,45 @@ export function planAutoTap(
             cardId: src.cardId,
             manaOptionIndex: matchedOpt.manaOptionIndex,
             colors: matchedOpt.colors,
+            ...(matchedOpt.kind ? { kind: matchedOpt.kind } : {}),
+            ...(matchedOpt.abilityIndex !== undefined ? { abilityIndex: matchedOpt.abilityIndex } : {}),
+            ...(matchedOpt.chosenManaColor ? { chosenManaColor: matchedOpt.chosenManaColor } : {}),
+            ...(matchedOpt.activationGenericCost ? { activationGenericCost: matchedOpt.activationGenericCost } : {}),
+            ...(matchedOpt.sacrificesSource ? { sacrificesSource: true } : {}),
           })
         }
       }
       if (optParts.length > 0) keyParts.push(`${group.signature}:${optParts.join(',')}`)
     }
 
-    if (!isMinimalPlan(basePool, baseSnowPool, selections, snowCardIds, cost, innerFlags)) return
+    const filterCost = selections.reduce((sum, s) => sum + (s.activationGenericCost ?? 0), 0)
+    const effectiveCost = filterCost > 0
+      ? { ...cost, generic: (cost.generic ?? 0) + filterCost }
+      : cost
+    // Never allow a plan that relies solely on filter rocks with no non-filter source to pay their activation cost.
+    if (filterCost > 0 && !selections.some((s) => (s.activationGenericCost ?? 0) === 0)) return
+    if (!canManaPayCost(
+      selections.reduce((p, s) => addManaToPool(p, s.colors), basePool),
+      effectiveCost,
+      { ...innerFlags, snowManaCounters: currentSnowPool },
+    )) return
+    if (filterCost === 0 && !isMinimalPlan(basePool, baseSnowPool, selections, snowCardIds, cost, innerFlags)) return
+
+    // Tap non-filter sources first so Signet/filter activation mana ({1}) is already in the pool.
+    const orderedSelections = filterCost > 0
+      ? [...selections].sort((a, b) => (a.activationGenericCost ?? 0) - (b.activationGenericCost ?? 0))
+      : selections
 
     const planKey = keyParts.join(';')
     if (foundPlans.has(planKey)) return
 
-    const overpay = Math.max(0, baseTotal + addedMana - totalNeed)
+    const overpay = Math.max(0, baseTotal + addedMana - filterCost - totalNeed)
     const plan: CandidatePlan = {
-      selections,
+      selections: orderedSelections,
       planKey,
-      tappedCount: selections.length,
+      tappedCount: orderedSelections.length,
       overpay,
-      heuristicScore: heuristicScore + overpay * 25 + selections.length * 5,
+      heuristicScore: heuristicScore + overpay * 25 + orderedSelections.length * 5,
     }
     foundPlans.set(planKey, plan)
     if (!bestPlan || plan.heuristicScore < bestPlan.heuristicScore) {
@@ -641,8 +898,15 @@ export function planAutoTap(
       searchAborted = true
       return
     }
-    if (canManaPayCost(currentPool, cost, { ...innerFlags, snowManaCounters: currentSnowPool })) {
-      recordCurrentPlan(addedMana)
+    const activeFilterCost = chosenPerGroup.reduce(
+      (sum, counts, gi) => sum + counts.reduce((gs, c, oi) => gs + c * (groups[gi].options[oi].activationGenericCost ?? 0), 0),
+      0,
+    )
+    const dfsCost = activeFilterCost > 0
+      ? { ...cost, generic: (cost.generic ?? 0) + activeFilterCost }
+      : cost
+    if (canManaPayCost(currentPool, dfsCost, { ...innerFlags, snowManaCounters: currentSnowPool })) {
+      recordCurrentPlan(addedMana, currentSnowPool)
       return
     }
     if (groupIdx >= groups.length) return

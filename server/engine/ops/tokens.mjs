@@ -126,8 +126,15 @@ export function nextAttackChoice(ctx, state) {
       recordChosenAttack(ctx, state.tokenIds.shift(), options[0])
       continue
     }
+    const statsText = (token.card.power !== undefined || token.card.toughness !== undefined)
+      ? `${token.card.power ?? '?'}/${token.card.toughness ?? '?'}`
+      : ''
+    const kwText = Array.isArray(token.card.keywords) && token.card.keywords.length > 0
+      ? token.card.keywords.slice(0, 4).join(', ')
+      : ''
+    const summary = [statsText, kwText].filter(Boolean).join(' · ')
     return { decision: { type: 'chooseOption', chooserSeatId: controllerSeatId,
-      prompt: `Choose what ${token.card.name} is attacking.`,
+      prompt: `Choose what ${token.card.name}${summary ? ` (${summary})` : ''} is attacking.`,
       options: options.map(({ value, label }) => ({ value, label })) }, state: { attackChoices: state } }
   }
   return undefined
