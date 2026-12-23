@@ -1,9 +1,9 @@
 import type { CardContextMenuOptions, SeatSnapshot, ZoneViewerEntry } from '../models.ts'
-import { players, sanitizeCardImageUrl } from '../domain/card-lookup.ts'
+import { players } from '../domain/card-lookup.ts'
 import type { TableSocket } from '../services/socket.ts'
 import { getSeatDisplayName, type PublicZoneKind, type TableStore } from '../state/table-store.ts'
-import { buildCardInspectData } from '../domain/card-inspect-model.ts'
 import type { createCardPreview } from './card-preview.ts'
+import { attachCardViewPreview, createCardImageElement, resolveCardImageUrl } from './card-view.ts'
 
 type CardPreview = ReturnType<typeof createCardPreview>
 
@@ -108,10 +108,12 @@ export function createPublicZoneRenderer(deps: PublicZoneRendererDeps) {
         }))
       }
 
-      const image = document.createElement('img')
-      image.src = sanitizeCardImageUrl(card.imageUrl)
-      image.alt = card.name
-      image.loading = 'lazy'
+      const imgUrl = resolveCardImageUrl(card)
+      const image = createCardImageElement(document, {
+        imageUrl: imgUrl,
+        alt: card.name,
+        loading: 'lazy',
+      })
       const name = document.createElement('span')
       name.className = 'public-zone-card-name'
       name.textContent = typeof card.timeCounters === 'number' && card.timeCounters > 0
@@ -119,10 +121,18 @@ export function createPublicZoneRenderer(deps: PublicZoneRendererDeps) {
         : card.name
       item.append(image, name)
       const publicZoneLabel = isPhasedOut ? 'Phased Out' : isGraveyard ? 'Graveyard' : 'Exile'
-      const publicDetails = card.isHidden === true || card.name === 'Face-down card'
-        ? null
-        : () => buildCardInspectData(card, store.getSeats(), store.getTurnState(), getSeatDisplayName, `${publicZoneLabel} · ${getSeatDisplayName(seat)}`)
-      cardPreview.attach(item, card.imageUrl, card.name, publicDetails)
+      attachCardViewPreview({
+        element: item,
+        cardPreview,
+        imageUrl: imgUrl,
+        name: card.name,
+        inspectCard: card,
+        seats: () => store.getSeats(),
+        turnState: () => store.getTurnState(),
+        getSeatDisplayName,
+        zoneLabel: `${publicZoneLabel} · ${getSeatDisplayName(seat)}`,
+        disabled: card.isHidden === true || card.name === 'Face-down card',
+      })
       return item
     })
 

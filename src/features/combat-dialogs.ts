@@ -1,11 +1,15 @@
 // Combat declaration (#combat-choice-dialog) and multi-blocker damage ordering (#combat-order-dialog).
 // Extracted from table-controller.ts.
 
-import { buildCardInspectData } from '../domain/card-inspect-model.ts'
-import { sanitizeCardImageUrl } from '../domain/card-lookup.ts'
 import type { BattlefieldCard, SeatSnapshot, ServerResponse, TurnState } from '../models.ts'
 import type { TableSocket } from '../services/socket.ts'
 import type { createCardPreview } from '../ui/card-preview.ts'
+import {
+  attachCardViewPreview,
+  createCardImageElement,
+  formatCardStatsMeta,
+  resolveCardImageUrl,
+} from '../ui/card-view.ts'
 
 type CombatDialogsDeps = {
   doc: Document
@@ -281,15 +285,20 @@ export function createCombatDialogsController(deps: CombatDialogsDeps) {
             tile.dataset.attackerCardId = option.value
             tile.setAttribute('role', 'option')
             tile.setAttribute('aria-selected', String(index === 0))
-            const isPw = option.value.startsWith('planeswalker:')
+            const isPw = option.value.startsWith('permanent:') || option.value.startsWith('planeswalker:')
             const isBattle = option.value.startsWith('battle:')
-            const targetCardId = isPw ? option.value.slice('planeswalker:'.length)
-              : isBattle ? option.value.slice('battle:'.length) : null
+            const targetCardId = option.value.startsWith('permanent:')
+              ? option.value.slice('permanent:'.length)
+              : option.value.startsWith('planeswalker:')
+                ? option.value.slice('planeswalker:'.length)
+                : isBattle
+                  ? option.value.slice('battle:'.length)
+                  : null
             const targetCard = targetCardId
               ? tableSeats.flatMap((s) => s.battlefieldCards).find((c) => c.id === targetCardId)
               : undefined
             const targetSeat = !targetCardId
-              ? tableSeats.find((s) => String(s.id) === option.value)
+              ? tableSeats.find((s) => `player:${s.id}` === option.value || String(s.id) === option.value)
               : undefined
             const caption = doc.createElement('span')
             caption.className = 'combat-attacker-caption'
@@ -298,32 +307,24 @@ export function createCombatDialogsController(deps: CombatDialogsDeps) {
             const metaEl = doc.createElement('span')
             metaEl.className = 'combat-attacker-meta'
             if (targetCard) {
-              const imgUrl = targetCard.isTransformed && targetCard.backImageUrl ? targetCard.backImageUrl : targetCard.imageUrl
-              const img = doc.createElement('img')
-              img.src = sanitizeCardImageUrl(imgUrl)
-              img.alt = targetCard.name
-              img.draggable = false
-              tile.append(img)
+              const imgUrl = resolveCardImageUrl(targetCard)
+              tile.append(createCardImageElement(doc, { imageUrl: imgUrl, alt: targetCard.name }))
               nameEl.textContent = targetCard.name
-              const loyalty = isPw
+              metaEl.textContent = isPw
                 ? `Loyalty ${targetCard.numberCounter ?? targetCard.loyalty ?? '?'}`
                 : `Defense ${targetCard.defenseCounters ?? targetCard.defense ?? '?'}`
-              metaEl.textContent = loyalty
-              if (cardPreview) {
-                const ownerSeat = tableSeats.find((s) => s.battlefieldCards.some((c) => c.id === targetCard.id))
-                cardPreview.attach(
-                  tile,
-                  imgUrl,
-                  targetCard.name,
-                  () => buildCardInspectData(
-                    targetCard,
-                    tableSeats,
-                    getTurnState(),
-                    getSeatDisplayName,
-                    ownerSeat ? `Battlefield · ${getSeatDisplayName(ownerSeat)}` : undefined,
-                  ),
-                )
-              }
+              const ownerSeat = tableSeats.find((s) => s.battlefieldCards.some((c) => c.id === targetCard.id))
+              attachCardViewPreview({
+                element: tile,
+                cardPreview,
+                imageUrl: imgUrl,
+                name: targetCard.name,
+                inspectCard: targetCard,
+                seats: tableSeats,
+                turnState: () => getTurnState(),
+                getSeatDisplayName,
+                zoneLabel: ownerSeat ? `Battlefield · ${getSeatDisplayName(ownerSeat)}` : undefined,
+              })
             } else {
               nameEl.textContent = targetSeat ? getSeatDisplayName(targetSeat) : option.label
               metaEl.textContent = targetSeat ? `Player · ${targetSeat.lifeTotal} life` : 'Player'
@@ -344,30 +345,19 @@ export function createCombatDialogsController(deps: CombatDialogsDeps) {
           tile.dataset.attackerCardId = attack.cardId
           tile.setAttribute('role', 'option')
           tile.setAttribute('aria-selected', String(index === 0))
-          const imgUrl = attacker.isTransformed && attacker.backImageUrl ? attacker.backImageUrl : attacker.imageUrl
-          const img = doc.createElement('img')
-          img.src = sanitizeCardImageUrl(imgUrl)
-          img.alt = attacker.name
-          img.draggable = false
+          const imgUrl = resolveCardImageUrl(attacker)
+          const img = createCardImageElement(doc, { imageUrl: imgUrl, alt: attacker.name })
           const caption = doc.createElement('span')
           caption.className = 'combat-attacker-caption'
           const nameEl = doc.createElement('span')
           nameEl.className = 'combat-attacker-name'
           nameEl.textContent = attacker.name
-          const baseP = Number(attacker.power)
-          const baseT = Number(attacker.toughness)
-          const curP = (attacker as { currentPower?: number | string }).currentPower
-          const curT = (attacker as { currentToughness?: number | string }).currentToughness
-          const counterDelta = (attacker.plusOneCounters ?? 0) - (attacker.minusOneCounters ?? 0)
-          const displayP = curP !== undefined ? curP : (Number.isFinite(baseP) ? baseP + counterDelta + (attacker.powerModifier ?? 0) : attacker.power)
-          const displayT = curT !== undefined ? curT : (Number.isFinite(baseT) ? baseT + counterDelta + (attacker.toughnessModifier ?? 0) : attacker.toughness)
-          const statsText = (displayP !== undefined || displayT !== undefined)
-            ? `${displayP ?? '?'}/${displayT ?? '?'}`
-            : ''
           const metaEl = doc.createElement('span')
           metaEl.className = 'combat-attacker-meta'
-          const kwText = (attacker.keywords ?? []).slice(0, 3).join(', ')
-          metaEl.textContent = [statsText, kwText].filter(Boolean).join(' · ') || getSeatDisplayName(ownerSeat)
+          metaEl.textContent = formatCardStatsMeta(attacker, {
+            maxKeywords: 3,
+            fallback: getSeatDisplayName(ownerSeat),
+          })
           caption.append(nameEl, metaEl)
           tile.append(img, caption)
           tile.addEventListener('click', () => updateSelectedCard(attack.cardId))
@@ -375,18 +365,17 @@ export function createCombatDialogsController(deps: CombatDialogsDeps) {
             updateSelectedCard(attack.cardId)
             combatChoiceForm.requestSubmit()
           })
-          cardPreview?.attach(
-            tile,
-            imgUrl,
-            attacker.name,
-            () => buildCardInspectData(
-              attacker,
-              getSeats(),
-              getTurnState(),
-              getSeatDisplayName,
-              `Attacking · ${getSeatDisplayName(ownerSeat)}`,
-            ),
-          )
+          attachCardViewPreview({
+            element: tile,
+            cardPreview,
+            imageUrl: imgUrl,
+            name: attacker.name,
+            inspectCard: attacker,
+            seats: () => getSeats(),
+            turnState: () => getTurnState(),
+            getSeatDisplayName,
+            zoneLabel: `Attacking · ${getSeatDisplayName(ownerSeat)}`,
+          })
           return tile
         })
         combatAttackerGallery.replaceChildren(...tiles)
