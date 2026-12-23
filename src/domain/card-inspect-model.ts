@@ -1,5 +1,6 @@
 import type { BattlefieldCard, HandCard, SeatSnapshot, TurnState } from '../models.ts'
 import { MANA_SYMBOL_LABELS } from '../../shared/mana-cost.ts'
+import { lookupKeywordExplanation } from '../../shared/keyword-glossary.ts'
 import { findCardAcrossSeats } from './card-lookup.ts'
 
 export type CardInspectFace = {
@@ -158,37 +159,15 @@ export function buildCardInspectData(
     })
   }
 
-  // 3b. Brief reminder text for common evergreen & high-impact keywords (e.g. Blightsteel Colossus).
-  const KEYWORD_GLOSSARY: Record<string, string> = {
-    trample: 'Excess combat damage dealt to blockers is dealt to the defending player or planeswalker.',
-    infect: 'Deals damage to creatures as -1/-1 counters and to players as poison counters.',
-    indestructible: 'Damage and effects that say "destroy" don’t destroy this permanent.',
-    deathtouch: 'Any amount of damage this deals to a creature is lethal.',
-    lifelink: 'Damage dealt by this also causes its controller to gain that much life.',
-    flying: 'Can only be blocked by creatures with flying or reach.',
-    reach: 'Can block creatures with flying.',
-    hexproof: 'Can’t be the target of spells or abilities your opponents control.',
-    shroud: 'Can’t be the target of spells or abilities.',
-    vigilance: 'Attacking doesn’t cause this creature to tap.',
-    haste: 'Can attack and tap immediately upon entering.',
-    menace: 'Can’t be blocked except by two or more creatures.',
-    'first strike': 'Deals combat damage before creatures without first strike.',
-    'double strike': 'Deals both first-strike and regular combat damage.',
-    flash: 'May be cast any time you could cast an instant.',
-    defender: 'Can’t attack.',
-    fear: 'Can’t be blocked except by artifact creatures and/or black creatures.',
-    intimidate: 'Can’t be blocked except by artifact creatures and/or creatures sharing a color.',
-    wither: 'Deals damage to creatures in the form of -1/-1 counters.',
-    toxic: 'Players dealt combat damage by this also get poison counters.',
-    annihilator: 'Whenever this creature attacks, defending player sacrifices permanents.',
-  }
+  // 3b. Brief reminder text for keyword abilities, actions, and ability words (e.g. Blightsteel Colossus).
   const seenKeywords = new Set<string>()
   for (const kw of card.keywords ?? []) {
-    const key = String(kw).toLocaleLowerCase('en').replace(/\s+\d+$/, '')
-    const gloss = KEYWORD_GLOSSARY[key]
+    const label = String(kw).trim()
+    const key = label.toLocaleLowerCase('en').replace(/\s+/g, ' ')
+    const gloss = lookupKeywordExplanation(label)
     if (gloss && !seenKeywords.has(key)) {
       seenKeywords.add(key)
-      affectingThis.push({ label: String(kw), detail: gloss })
+      affectingThis.push({ label, detail: gloss })
     }
   }
   // 3. Counters, marked damage, combat status, owner & chosen values
