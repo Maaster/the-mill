@@ -1,8 +1,7 @@
 import type { SeatSnapshot, TurnState } from '../models.ts'
-import { sanitizeCardImageUrl } from '../domain/card-lookup.ts'
-import { buildCardInspectData } from '../domain/card-inspect-model.ts'
 import { getSeatDisplayName } from '../state/table-store.ts'
 import type { createCardPreview } from './card-preview.ts'
+import { attachCardViewPreview, createCardImageElement } from './card-view.ts'
 
 type CardPreview = ReturnType<typeof createCardPreview>
 
@@ -78,11 +77,11 @@ export function createZoneChangeSidebar(cardPreview: CardPreview): ZoneChangeSid
       const row = document.createElement('div')
       row.className = 'zone-change-sidebar-item'
       row.title = `${entry.name} (${entry.summary}) — hold Ctrl to inspect`
-      const img = document.createElement('img')
-      img.src = sanitizeCardImageUrl(entry.imageUrl)
-      img.alt = entry.name
-      img.loading = 'lazy'
-      img.draggable = false
+      const img = createCardImageElement(document, {
+        imageUrl: entry.imageUrl,
+        alt: entry.name,
+        loading: 'lazy',
+      })
       const meta = document.createElement('div')
       meta.className = 'zone-change-sidebar-meta'
       const nameEl = document.createElement('span')
@@ -93,18 +92,17 @@ export function createZoneChangeSidebar(cardPreview: CardPreview): ZoneChangeSid
       subEl.textContent = entry.summary
       meta.append(nameEl, subEl)
       row.append(img, meta)
-      cardPreview.attach(
-        row,
-        entry.imageUrl,
-        entry.name,
-        () => buildCardInspectData(
-          entry.cardRef as never,
-          [],
-          { turnNumber: 0, activeSeatId: 0 } as never,
-          getSeatDisplayName,
-          entry.summary,
-        ),
-      )
+      attachCardViewPreview({
+        element: row,
+        cardPreview,
+        imageUrl: entry.imageUrl,
+        name: entry.name,
+        inspectCard: entry.cardRef as never,
+        seats: [],
+        turnState: { turnNumber: 0, activeSeatId: 0 } as never,
+        getSeatDisplayName,
+        zoneLabel: entry.summary,
+      })
       return row
     }))
   }

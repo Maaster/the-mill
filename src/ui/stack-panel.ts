@@ -1,6 +1,7 @@
 import type { Player, RulesStackObject, SeatSnapshot } from '../models.ts'
-import { findCardAcrossSeats, isStackObjectFaceDown, sanitizeCardImageUrl } from '../domain/card-lookup.ts'
+import { findCardAcrossSeats, isStackObjectFaceDown } from '../domain/card-lookup.ts'
 import { getSeatLabel } from './table-view-model.ts'
+import { attachCardViewPreview, createCardImageElement, resolveCardImageUrl } from './card-view.ts'
 
 type StackTargetSummary = {
   label: string
@@ -49,9 +50,7 @@ export function buildStackItemViewModels(
     const imageUrl = isFaceDown
       ? '/card-back.webp'
       : item.cardSnapshot
-        ? (item.cardSnapshot.isTransformed && item.cardSnapshot.backImageUrl
-          ? item.cardSnapshot.backImageUrl
-          : item.cardSnapshot.imageUrl) || null
+        ? resolveCardImageUrl(item.cardSnapshot) || null
         : null
 
     const kindLabel = item.spellCopy || item.epicCopy
@@ -205,12 +204,18 @@ export function createStackPanelController(options: StackPanelControllerOptions)
         const artWrap = document.createElement('div')
         artWrap.className = 'stack-item-art'
         if (item.imageUrl) {
-          const img = document.createElement('img')
-          img.src = sanitizeCardImageUrl(item.imageUrl)
-          img.alt = item.isFaceDown ? 'Face-down spell' : item.label
-          img.draggable = false
+          const displayName = item.isFaceDown ? 'Face-down spell' : item.label
+          const img = createCardImageElement(document, {
+            imageUrl: item.imageUrl,
+            alt: displayName,
+          })
           artWrap.append(img)
-          options.cardPreview.attach(card, item.imageUrl, item.isFaceDown ? 'Face-down spell' : item.label)
+          attachCardViewPreview({
+            element: card,
+            cardPreview: options.cardPreview,
+            imageUrl: item.imageUrl,
+            name: displayName,
+          })
         } else {
           const placeholder = document.createElement('span')
           placeholder.className = 'stack-item-art-fallback'
