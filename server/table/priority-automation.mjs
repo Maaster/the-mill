@@ -209,8 +209,15 @@ export function evaluateSeatAutoPass(serializedSeats, turnState, rawSeat, contro
   }
 
   // 2. General Auto-pass when no legal actions exist (#363)
+  // Don't auto-advance out of declareAttackers / declareBlockers once the player has declared attackers/blockers.
   if (settingsSeat.autoPassEnabled === true) {
-    if (!hasPossiblePlayerActions(serializedSeats, turnState, rawSeat.id)) {
+    const waitingAfterAttackers = turnState.step === 'declareAttackers'
+      && turnState.activeSeatId === rawSeat.id
+      && (turnState.attackers?.length ?? 0) > 0
+    const waitingAfterBlockers = turnState.step === 'declareBlockers'
+      && turnState.activeSeatId !== rawSeat.id
+      && (turnState.blockers?.length ?? 0) > 0
+    if (!waitingAfterAttackers && !waitingAfterBlockers && !hasPossiblePlayerActions(serializedSeats, turnState, rawSeat.id)) {
       return { shouldPass: true, reason: 'auto-pass', viaUntap: false, clearPassTarget }
     }
   }

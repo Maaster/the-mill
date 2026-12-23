@@ -249,17 +249,27 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
     const resolvingDamage = rulesEnabled
       && ['combatDamage', 'firstStrikeDamage'].includes(turnState.step ?? '')
       && !turnState.damageResolved
+    const hasPendingLibraryOrSearch = Boolean(
+      mineSeat?.pendingLandcycling
+      || mineSeat?.pendingInspection
+      || mineSeat?.pendingDiscover
+      || mineSeat?.pendingCascade
+      || mineSeat?.pendingMadness,
+    )
     const beginningTurn = rulesEnabled && turnState.step === 'untap' && activeSeat?.isMine
-    const canPassPriority = rulesEnabled && prioritySeat?.isMine
+    const canPassPriority = rulesEnabled && prioritySeat?.isMine && !hasPendingLibraryOrSearch
     advanceCombatStepButton.disabled = isReadOnly
       || !socket.connected
       || turnState.gameOver === true
+      || hasPendingLibraryOrSearch
       || !(resolvingDamage ? activeSeat?.isMine : beginningTurn || canPassPriority)
-    advanceCombatStepButton.textContent = resolvingDamage
-      ? `Resolve ${stepLabel.toLocaleLowerCase('en')}`
-      : beginningTurn ? 'Begin turn'
-        : canPassPriority ? 'Pass priority'
-          : `Waiting for ${prioritySeat ? getSeatDisplayName(prioritySeat) : 'players'}`
+    advanceCombatStepButton.textContent = hasPendingLibraryOrSearch
+      ? 'Finish choice first'
+      : resolvingDamage
+        ? `Resolve ${stepLabel.toLocaleLowerCase('en')}`
+        : beginningTurn ? 'Begin turn'
+          : canPassPriority ? 'Pass priority'
+            : `Waiting for ${prioritySeat ? getSeatDisplayName(prioritySeat) : 'players'}`
     advanceCombatStepButton.setAttribute('aria-label', advanceCombatStepButton.textContent)
     if (undoLastActionButton) {
       const undoState = turnState.undoState
