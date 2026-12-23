@@ -112,6 +112,7 @@ test.describe('Automated UI Interaction Archetypes (#346)', () => {
         turnNumber: 0,
         activeSeatId: 1,
         prioritySeatId: 1,
+        gameStarted: true,
         mulliganWindowOpen: true,
         rulesEnabled: true,
         step: 'untap',
