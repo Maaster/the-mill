@@ -98,7 +98,16 @@ export function getEquipCostLabel(option: KeywordAbilityCostOption): string {
 
 // EN2: an energy cost is named after the ability ("Add a +1/+1 counter (pay 2 energy)").
 export function getLandActivatedAbilityLabel(ability: LandActivatedAbility): string {
-  const label = getLandActivatedAbilityBaseLabel(ability)
+  const base = getLandActivatedAbilityBaseLabel(ability)
+  const raw = ability as { loyaltyCost?: number; loyaltyCostX?: boolean }
+  let prefix = ''
+  if (raw.loyaltyCostX === true && !/^\[?−X\]?/i.test(base)) {
+    prefix = '[−X] '
+  } else if (typeof raw.loyaltyCost === 'number' && Number.isSafeInteger(raw.loyaltyCost) && !/^\[?[+−-]?\d+\]?\s/.test(base)) {
+    const sign = raw.loyaltyCost > 0 ? `+${raw.loyaltyCost}` : raw.loyaltyCost < 0 ? `−${Math.abs(raw.loyaltyCost)}` : '0'
+    prefix = `[${sign}] `
+  }
+  const label = `${prefix}${base}`
   return typeof ability.energyCost === 'number' && Number.isSafeInteger(ability.energyCost) && ability.energyCost > 0
     && !/\benergy\b/i.test(label)
     ? `${label} (pay ${ability.energyCost} energy)`

@@ -162,7 +162,19 @@ export function createBattlefieldRenderer(deps: BattlefieldRendererDeps) {
       const cardButton = document.createElement('button')
       cardButton.type = 'button'
       const minusOneCounterCount = Number.isInteger(card.minusOneCounters) ? card.minusOneCounters! : 0
-      cardButton.className = `face-up-card${selectedBattlefieldCardIds.has(card.id) ? ' is-selected' : ''}${isFaceDownPeek ? ' is-face-down-peek' : ''}${showNumberCounter && startingLoyaltyCounter !== undefined ? ' has-loyalty-counter' : ''}`
+      const canAttackNow = Boolean(
+        turnState.rulesEnabled
+        && turnState.step === 'declareAttackers'
+        && turnState.activeSeatId === seat.id
+        && seat.isMine
+        && !card.isFlipped
+        && (card.rotation ?? 0) === 0
+        && /\bCreature\b/i.test(card.type_line ?? '')
+        && !(card.keywords ?? []).some((k) => k.toLocaleLowerCase('en') === 'defender')
+        && (card.enteredTurnNumber !== turnState.turnNumber
+          || (card.keywords ?? []).some((k) => k.toLocaleLowerCase('en') === 'haste')),
+      )
+      cardButton.className = `face-up-card${selectedBattlefieldCardIds.has(card.id) ? ' is-selected' : ''}${isFaceDownPeek ? ' is-face-down-peek' : ''}${showNumberCounter && startingLoyaltyCounter !== undefined ? ' has-loyalty-counter' : ''}${canAttackNow ? ' can-attack-outline' : ''}`
       cardButton.style.width = `${BATTLEFIELD_CARD_WIDTH}px`
       cardButton.style.height = `${BATTLEFIELD_CARD_HEIGHT}px`
       const intensityLabel = card.keywords?.some((keyword) =>
