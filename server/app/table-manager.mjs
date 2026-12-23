@@ -571,6 +571,12 @@ export function createTableManager({
     if (ctx.aiSeatManager) {
       try {
         aiReattachResults = await ctx.aiSeatManager.reattachAllAiSeats()
+        for (const res of aiReattachResults) {
+          if (!res?.ok) {
+            console.warn(`Failed to reattach AI seat ${res?.seatId} on table ${tableId}:`, res?.error ?? 'unknown error')
+          }
+        }
+        if (aiReattachResults.length > 0) ctx.broadcastTable()
       } catch (error) {
         console.error(`Unable to reattach AI seats for table ${tableId}:`, error)
       }
