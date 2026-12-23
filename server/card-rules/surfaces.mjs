@@ -116,6 +116,18 @@ export function getCardRuleDefinition(card) {
   return storedCopy(storedSurfaces(card).rule)
 }
 
+// Fast read-only access to a card's stored rule definition without cloning.
+// Callers MUST NOT mutate the returned object.
+export function getCardRuleDefinitionRaw(card) {
+  if (!isPermanentActiveFaceUp(card) || typeof card?.name !== 'string') return null
+  if (!card.isToken && !card.isTransformed && !card.mutateStack && !card.sculptingSteelCopied
+    && !card.textBoxExchange && !card.monumentToPerfectionAnimated && !card.copiedDefinitionName
+    && !card.machineGodEffigyCopied && !card.imposterMechCopied && !card.irencragTransformed) {
+    return getStoredCardSurfaces(card)?.rule ?? null
+  }
+  return storedSurfaces(card).rule ?? null
+}
+
 // A card's own triggered abilities, in schema form.
 export function getCardTriggers(card) {
   const triggers = storedSurfaces(card).rule?.triggeredAbilities

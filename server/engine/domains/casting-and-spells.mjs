@@ -4,7 +4,7 @@ import { hasFirstHistoricSpellConvoke } from './layers-and-text.mjs'
 import { cardTypeLineInZone } from '../object-characteristics.mjs'
 import { matchesObject } from '../filters.mjs'
 import { evaluateCondition, evaluateQuantity } from '../quantities.mjs'
-import { cardHasRule, getCardRuleDefinition, getCardSpell, getPlayerStatics } from '../../card-rules.mjs'
+import { cardHasRule, getCardRuleDefinition, getCardRuleDefinitionRaw, getCardSpell, getPlayerStatics } from '../../card-rules.mjs'
 import { findBattlefieldCard, hasLostAllAbilities } from '../../rules-characteristics.mjs'
 import { getManaPayment } from '../../rules-mana.mjs'
 
@@ -26,7 +26,7 @@ const SORCERY_DAMAGE_HISTORY = Symbol.for('p63aSorceryDamageHistory')
 const MANA_KEYS = ['generic', 'white', 'blue', 'black', 'red', 'green', 'colorless']
 
 const activeRule = (seats, turnState, card) => (
-  hasLostAllAbilities(card, seats, turnState) ? null : getCardRuleDefinition(card)
+  hasLostAllAbilities(card, seats, turnState) ? null : getCardRuleDefinitionRaw(card)
 )
 
 const activePlayerStaticList = (seats, turnState, seatId, field) => {

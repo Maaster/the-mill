@@ -14,6 +14,7 @@ export { MAX_SPEED } from './rules-state.mjs'
 export {
   withoutDuplicateActivatedAbilities,
   getCardRuleDefinition,
+  getCardRuleDefinitionRaw,
   getCardTriggers,
   getCopiedTriggers,
   cardHasRule,

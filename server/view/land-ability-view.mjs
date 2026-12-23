@@ -37,7 +37,7 @@ export function getSupportedLandRulesMetadata(card, turnState, zone = 'battlefie
     && /\bLand\b/i.test(card.card_faces[1]?.type_line ?? '')
   const landRulesCard = canPlayLandBack ? { ...card, isTransformed: true } : card
   const definition = getLandRulesDefinition(landRulesCard)
-  const activatedCardDefinition = getCardActivatedAbilityDefinition(card, seats)
+  const activatedCardDefinition = getCardActivatedAbilityDefinition(card, seats, { turnState })
   const basicLandManaColor = getBasicLandManaColor(card)
   if (!definition && !basicLandManaColor && !activatedCardDefinition) return {}
   const landEntryChoice = definition?.entry?.kind === 'payLifeOrTapped'
