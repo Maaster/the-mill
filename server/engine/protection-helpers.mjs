@@ -265,21 +265,30 @@ export function inferTargetingSourceKind(seats, turnState, sourceCard, explicitK
 
 // Compute the set of colors (as lowercase color names or letters) among permanents
 // controlled by `seatId` (for Empty-Shrine Kannushi, Pledge of Loyalty).
+// Uses a re-entrancy guard to prevent circular deriveCardCharacteristics recursion.
+const activeColorSeatLookups = new Set()
+
 export function colorsAmongControlledPermanents(seats, turnState, seatId, deriveCharacteristics) {
   const seat = (seats ?? []).find((item) => item.id === seatId)
   if (!seat) return []
-  const colors = new Set()
-  for (const permanent of seat.battlefieldCards ?? []) {
-    const chars = deriveCharacteristics
-      ? deriveCharacteristics(permanent, turnState?.continuousEffects ?? [], seats, turnState)
-      : permanent
-    for (const color of chars?.colors ?? permanent.colors ?? []) {
-      const lower = String(color).toLocaleLowerCase('en')
-      const letter = COLOR_MAP[lower] ?? lower
-      if (/^[wubrg]$/.test(letter)) colors.add(letter)
+  const reentrant = activeColorSeatLookups.has(seatId)
+  if (!reentrant) activeColorSeatLookups.add(seatId)
+  try {
+    const colors = new Set()
+    for (const permanent of seat.battlefieldCards ?? []) {
+      const chars = !reentrant && deriveCharacteristics
+        ? deriveCharacteristics(permanent, turnState?.continuousEffects ?? [], seats, turnState)
+        : permanent
+      for (const color of chars?.colors ?? permanent.colors ?? []) {
+        const lower = String(color).toLocaleLowerCase('en')
+        const letter = COLOR_MAP[lower] ?? lower
+        if (/^[wubrg]$/.test(letter)) colors.add(letter)
+      }
     }
+    return [...colors]
+  } finally {
+    if (!reentrant) activeColorSeatLookups.delete(seatId)
   }
-  return [...colors]
 }
 
 // Compute distinct mana values among artifacts controlled by `seatId` (for Rebbec).
