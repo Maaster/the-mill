@@ -816,7 +816,7 @@ export function planAutoTap(
   // For each group, choose counts per option (sum <= group.sources.length).
   const chosenPerGroup = groups.map((g) => new Array<number>(g.options.length).fill(0))
 
-  function recordCurrentPlan(addedMana: number): void {
+  function recordCurrentPlan(addedMana: number, currentSnowPool: ManaPool): void {
     const selections: AutoTapSelection[] = []
     const keyParts: string[] = []
     let heuristicScore = 0
@@ -858,7 +858,7 @@ export function planAutoTap(
     if (!canManaPayCost(
       selections.reduce((p, s) => addManaToPool(p, s.colors), basePool),
       effectiveCost,
-      innerFlags,
+      { ...innerFlags, snowManaCounters: currentSnowPool },
     )) return
     if (filterCost === 0 && !isMinimalPlan(basePool, baseSnowPool, selections, snowCardIds, cost, innerFlags)) return
 
@@ -906,7 +906,7 @@ export function planAutoTap(
       ? { ...cost, generic: (cost.generic ?? 0) + activeFilterCost }
       : cost
     if (canManaPayCost(currentPool, dfsCost, { ...innerFlags, snowManaCounters: currentSnowPool })) {
-      recordCurrentPlan(addedMana)
+      recordCurrentPlan(addedMana, currentSnowPool)
       return
     }
     if (groupIdx >= groups.length) return
