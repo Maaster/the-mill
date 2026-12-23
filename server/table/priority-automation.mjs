@@ -109,6 +109,24 @@ export function shouldClearPassTarget(target, turnState) {
  * Evaluates whether `rawSeat` should automatically pass priority (or advance untap for an explicit skip)
  * given the seat's redacted `serializedSeats` view and current `turnState`.
  */
+function stackTargetsSeat(turnState, serializedSeats, seatId) {
+  const seatView = Array.isArray(serializedSeats) ? serializedSeats.find((s) => s.id === seatId) : null
+  const ownedIds = new Set([
+    ...(seatView?.battlefieldCards ?? []).map((c) => c.id),
+    ...(seatView?.graveyardCards ?? []).map((c) => c.id),
+  ])
+  for (const item of turnState.stack ?? []) {
+    if (!item || typeof item !== 'object') continue
+    if (item.targetSeatId === seatId) return true
+    if (typeof item.targetCardId === 'string' && ownedIds.has(item.targetCardId)) return true
+    for (const target of item.targets ?? []) {
+      if (target?.seatId === seatId) return true
+      if (typeof target?.cardId === 'string' && ownedIds.has(target.cardId)) return true
+    }
+  }
+  return false
+}
+
 export function evaluateSeatAutoPass(serializedSeats, turnState, rawSeat, controllerSeat = null) {
   if (!rawSeat || !rawSeat.resumeToken || rawSeat.isEliminated) {
     return { shouldPass: false, clearPassTarget: false }
@@ -203,7 +221,9 @@ export function evaluateSeatAutoPass(serializedSeats, turnState, rawSeat, contro
       })
     const needsBlockerFix = turnState.step === 'declareBlockers' && turnState.blockerCorrectionRequired === true
 
-    if (stackEmpty && !needsDefenseBlock && !needsBlockerOrder && !needsBlockerFix) {
+    const canSkipStack = stackEmpty
+      || (activeTarget.targetPhase === 'endOfTurn' && !stackTargetsSeat(turnState, serializedSeats, rawSeat.id))
+    if (canSkipStack && !needsDefenseBlock && !needsBlockerOrder && !needsBlockerFix) {
       return { shouldPass: true, reason: 'phase-skip', viaUntap: false, clearPassTarget: false }
     }
   }

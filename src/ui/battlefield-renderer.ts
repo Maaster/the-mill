@@ -439,6 +439,19 @@ export function createBattlefieldRenderer(deps: BattlefieldRendererDeps) {
         counterDisplay.setAttribute('aria-label', `${counterCount} ${counterName.toLowerCase()} counter${counterCount === 1 ? '' : 's'}`)
         keywordBadges.push(counterDisplay)
       }
+      if (card.counters && typeof card.counters === 'object') {
+        for (const [kind, count] of Object.entries(card.counters)) {
+          if (typeof count !== 'number' || !Number.isInteger(count) || count <= 0) continue
+          const lower = kind.toLocaleLowerCase('en')
+          if (['+1/+1', '-1/-1', 'loyalty', 'defense', 'fade', 'time', 'age', 'charge', 'mining', 'hatchling', 'luck', 'depletion', 'level', 'indestructible'].includes(lower)) continue
+          const label = kind.charAt(0).toUpperCase() + kind.slice(1)
+          const counterDisplay = document.createElement('span')
+          counterDisplay.className = 'card-keyword-counter'
+          counterDisplay.textContent = `${label} ${count}`
+          counterDisplay.setAttribute('aria-label', `${count} ${lower} counter${count === 1 ? '' : 's'}`)
+          keywordBadges.push(counterDisplay)
+        }
+      }
       if (!showFaceDownBack && Array.isArray(card.activeEffects) && card.activeEffects.length > 0) {
         const seenModLabels = new Set<string>()
         for (const eff of card.activeEffects) {

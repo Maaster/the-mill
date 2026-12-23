@@ -125,6 +125,29 @@ export function createAbilityActivationController(deps: AbilityActivationControl
     }
 
     const listedAbility = abilities.find((entry) => entry.index === abilityIndex)?.ability
+    // Early cost checks before walking the player through targeting dialogs.
+    if (listedAbility && card && owner && sourceZone === 'battlefield') {
+      const bfCard = card as { rotation?: number; numberCounter?: number; loyalty?: string }
+      const rawAbility = listedAbility as { tapCost?: boolean; loyaltyCost?: number; energyCost?: number }
+      if (rawAbility.tapCost === true && (bfCard.rotation ?? 0) !== 0) {
+        showTableNotice(`${card.name} is already tapped.`)
+        return
+      }
+      if (typeof rawAbility.loyaltyCost === 'number' && rawAbility.loyaltyCost < 0) {
+        const currentLoyalty = Number.isInteger(bfCard.numberCounter)
+          ? bfCard.numberCounter!
+          : (typeof bfCard.loyalty === 'string' && /^\d+$/.test(bfCard.loyalty) ? Number(bfCard.loyalty) : 0)
+        if (currentLoyalty < Math.abs(rawAbility.loyaltyCost)) {
+          showTableNotice(`${card.name} doesn't have enough loyalty counters to activate that ability.`)
+          return
+        }
+      }
+      if (typeof rawAbility.energyCost === 'number' && rawAbility.energyCost > 0
+        && (owner.energyCounters ?? 0) < rawAbility.energyCost) {
+        showTableNotice(`You don't have enough energy (${rawAbility.energyCost} required) to activate ${card.name}.`)
+        return
+      }
+    }
     if (listedAbility?.targetGroups) {
       await activateLandAbilityRequest(cardId, abilityIndex, undefined, listedAbility)
       return

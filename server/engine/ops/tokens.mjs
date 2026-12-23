@@ -169,6 +169,7 @@ export const createTokens = defineOp({
     attacking: optional(union(object({ defender: PLAYER_REF }), object({ chosen: literal(true), ofPlayer: optional(PLAYER_REF) }),
       object({ eachOpponent: literal(true) }))),
     sacrificeAtNextEndStep: optional(boolean()),
+    mobilizeToken: optional(boolean()),
     destroyAtNextEndStep: optional(boolean()),
     // AE1: "exile it at the beginning of the next end step".
     exileAtNextEndStep: optional(boolean()),
@@ -344,6 +345,16 @@ export const createTokens = defineOp({
         if (event.type !== 'token-created') continue
         const created = findBattlefieldCard(ctx.seats, event.cardId)?.card
         if (created) created.createdWithSource = { cardId: sourceId, exits }
+      }
+    }
+    if (step.mobilizeToken === true) {
+      for (const event of ctx.events.slice(eventsBefore)) {
+        if (event.type !== 'token-created') continue
+        const created = findBattlefieldCard(ctx.seats, event.cardId)?.card
+        if (created) {
+          created.mobilizeToken = true
+          created.mobilizeSacrificeTurnNumber = ctx.turnState.turnNumber
+        }
       }
     }
     if (!step.attacking?.chosen) return undefined

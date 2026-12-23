@@ -240,6 +240,16 @@ export function createGameLog({ getIo, emitToTable, getSeats, getTurnState, init
             `${getGameLogPlayerName(revealer)} revealed ${event.cardName} from their opening hand.`,
             'card',
           )
+        } else if (event.type === 'card-revealed' && (event.name || event.cardName)) {
+          const revealer = seats.find((item) => item.id === event.seatId)
+          const revealedName = event.cardName ?? event.name
+          const reasonSuffix = typeof event.reason === 'string' && event.reason.trim()
+            ? ` (${event.reason.trim()})`
+            : ''
+          appendGameLogEntry(
+            `${getGameLogPlayerName(revealer)} revealed ${revealedName}${reasonSuffix}.`,
+            'card',
+          )
         } else if (event.type === 'pregame-permanent-entered') {
           const controller = seats.find((item) => item.id === event.seatId)
           appendGameLogEntry(
