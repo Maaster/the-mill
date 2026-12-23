@@ -46,7 +46,7 @@ export function createTargetGalleryTile(opts: {
 
   const tile = doc.createElement('button')
   tile.type = 'button'
-  tile.className = `combat-attacker-card target-gallery-card${selected ? ' is-selected' : ''}`
+  tile.className = `rules-cast-target combat-attacker-card target-gallery-card${selected ? ' is-selected' : ''}`
   tile.dataset.targetCardId = card.id
   tile.setAttribute('aria-label', ariaLabel ?? card.name)
   if (selected) tile.setAttribute('aria-selected', 'true')

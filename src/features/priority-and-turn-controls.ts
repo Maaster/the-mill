@@ -170,7 +170,7 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
       : inPregameChoices
         ? 'PREGAME'
         : hasPlayerTurn
-          ? `TURN ${playerTurnCount}`
+          ? `TURN ${turnState.turnNumber} · R${playerTurnCount}`
           : `TURN ${turnState.turnNumber}`
     turnNumberLabel.title = !inOpeningHandPhase && !inPregameChoices && hasPlayerTurn
       ? `Player turn ${playerTurnCount} (overall turn ${turnState.turnNumber})`
