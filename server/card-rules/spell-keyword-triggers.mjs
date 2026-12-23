@@ -345,8 +345,24 @@ export function collectSpellKeywordTriggers({
         sourceCardSnapshot: card,
         controllerSeatId: seatId,
         label: `${card.name}'s mobilize ${amount}`,
-        instructions: [{ type: 'effectProgram', program: [{ op: 'mark', mark: 'mobilizeTokensCreated',
-          data: { count: amount, defenderSeatId: event.targetSeatId } }] }],
+        instructions: [{
+          type: 'effectProgram',
+          program: [{
+            op: 'createTokens',
+            amount,
+            tapped: true,
+            attacking: { chosen: true },
+            sacrificeAtNextEndStep: true,
+            token: {
+              name: 'Warrior',
+              typeLine: 'Token Creature — Warrior',
+              power: 1,
+              toughness: 1,
+              colors: ['R'],
+              keywords: [],
+            },
+          }],
+        }],
       })
     }
   }
