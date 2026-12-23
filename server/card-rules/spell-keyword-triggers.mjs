@@ -352,7 +352,7 @@ export function collectSpellKeywordTriggers({
             amount,
             tapped: true,
             attacking: { chosen: true },
-            sacrificeAtNextEndStep: true,
+            mobilizeToken: true,
             token: {
               name: 'Warrior',
               typeLine: 'Token Creature — Warrior',

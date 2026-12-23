@@ -257,7 +257,7 @@ export function createCombatDialogsController(deps: CombatDialogsDeps) {
       element.textContent = option.label
       return element
     }))
-    const showGallery = kind === 'blocker' && Boolean(combatAttackerGallery)
+    const showGallery = Boolean(combatAttackerGallery)
     combatChoiceDialog.classList.toggle('is-blocker-gallery', showGallery)
     combatChoiceSelect.hidden = showGallery
     if (combatAttackerGallery) {
@@ -273,7 +273,71 @@ export function createCombatDialogsController(deps: CombatDialogsDeps) {
             tile.setAttribute('aria-selected', String(isSelected))
           })
         }
-        const tiles = blockerAttackers.map(({ attack, attacker, ownerSeat }, index) => {
+        const tiles: HTMLButtonElement[] = kind === 'attacker'
+          ? options.map((option, index) => {
+            const tile = doc.createElement('button')
+            tile.type = 'button'
+            tile.className = `combat-attacker-card${index === 0 ? ' is-selected' : ''}`
+            tile.dataset.attackerCardId = option.value
+            tile.setAttribute('role', 'option')
+            tile.setAttribute('aria-selected', String(index === 0))
+            const isPw = option.value.startsWith('planeswalker:')
+            const isBattle = option.value.startsWith('battle:')
+            const targetCardId = isPw ? option.value.slice('planeswalker:'.length)
+              : isBattle ? option.value.slice('battle:'.length) : null
+            const targetCard = targetCardId
+              ? tableSeats.flatMap((s) => s.battlefieldCards).find((c) => c.id === targetCardId)
+              : undefined
+            const targetSeat = !targetCardId
+              ? tableSeats.find((s) => String(s.id) === option.value)
+              : undefined
+            const caption = doc.createElement('span')
+            caption.className = 'combat-attacker-caption'
+            const nameEl = doc.createElement('span')
+            nameEl.className = 'combat-attacker-name'
+            const metaEl = doc.createElement('span')
+            metaEl.className = 'combat-attacker-meta'
+            if (targetCard) {
+              const imgUrl = targetCard.isTransformed && targetCard.backImageUrl ? targetCard.backImageUrl : targetCard.imageUrl
+              const img = doc.createElement('img')
+              img.src = sanitizeCardImageUrl(imgUrl)
+              img.alt = targetCard.name
+              img.draggable = false
+              tile.append(img)
+              nameEl.textContent = targetCard.name
+              const loyalty = isPw
+                ? `Loyalty ${targetCard.numberCounter ?? targetCard.loyalty ?? '?'}`
+                : `Defense ${targetCard.defenseCounters ?? targetCard.defense ?? '?'}`
+              metaEl.textContent = loyalty
+              if (cardPreview) {
+                const ownerSeat = tableSeats.find((s) => s.battlefieldCards.some((c) => c.id === targetCard.id))
+                cardPreview.attach(
+                  tile,
+                  imgUrl,
+                  targetCard.name,
+                  () => buildCardInspectData(
+                    targetCard,
+                    tableSeats,
+                    getTurnState(),
+                    getSeatDisplayName,
+                    ownerSeat ? `Battlefield · ${getSeatDisplayName(ownerSeat)}` : undefined,
+                  ),
+                )
+              }
+            } else {
+              nameEl.textContent = targetSeat ? getSeatDisplayName(targetSeat) : option.label
+              metaEl.textContent = targetSeat ? `Player · ${targetSeat.lifeTotal} life` : 'Player'
+            }
+            caption.append(nameEl, metaEl)
+            tile.append(caption)
+            tile.addEventListener('click', () => updateSelectedCard(option.value))
+            tile.addEventListener('dblclick', () => {
+              updateSelectedCard(option.value)
+              combatChoiceDialog.close('confirm')
+            })
+            return tile
+          })
+          : blockerAttackers.map(({ attack, attacker, ownerSeat }, index) => {
           const tile = doc.createElement('button')
           tile.type = 'button'
           tile.className = `combat-attacker-card${index === 0 ? ' is-selected' : ''}`

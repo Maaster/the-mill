@@ -12,6 +12,7 @@ import { createHandTrayRenderer } from '../ui/hand-tray-renderer.ts'
 import { createSeatZonesRenderer } from '../ui/seat-zones-renderer.ts'
 import { createTwoPlayerFocusController, resolveDisplayedHandSeat } from '../ui/table-hud.ts'
 import { createPublicZoneRenderer } from '../ui/public-zone-renderer.ts'
+import { createZoneChangeSidebar } from '../ui/zone-change-sidebar.ts'
 import { createTableDrawersAndLog } from '../ui/table-drawers-and-log.ts'
 import { FRONTEND_VERSION } from '../version.ts'
 import { initializeDeckImport } from './deck-importer.ts'
@@ -476,9 +477,12 @@ export function initializeTable(
       onSyncSpecialActions: specialActionsController.sync,
     })
 
+    const zoneChangeSidebar = createZoneChangeSidebar(cardPreview)
+
     function renderTable(seats: SeatSnapshot[]): void {
       zoneAnimator.captureBeforeRender()
       store.setSeats(seats)
+      zoneChangeSidebar.observeSeats(seats, store.getTurnState())
       librarySearchController.syncOnTableUpdate()
       priorityAndTurnControls.renderTurnIndicator()
       store.pruneSelectionToLiveSeats(seats)
@@ -531,6 +535,7 @@ export function initializeTable(
       activationDialog.destroy()
       promptDialog.destroy()
       cardPreview.destroy()
+      zoneChangeSidebar.destroy()
       socketSync.destroy()
       document.body.classList.remove('is-subgame-active', 'is-subgame-nested')
     }

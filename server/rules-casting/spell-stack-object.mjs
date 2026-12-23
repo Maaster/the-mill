@@ -218,7 +218,10 @@ export function buildCastSpellStackRequest(ctx, builtInstructions) {
     } : {}),
     ...(Number.isSafeInteger(emergeSacrificedToughness) ? { emergeSacrificedToughness } : {}),
     ...(anyKickerPaid && definition.traits?.kickedSplitSecond === true ? { splitSecond: true } : {}),
-    ...(Number.isSafeInteger(altCostXValue) ? { xValue: altCostXValue } : {}),
+    ...(Number.isSafeInteger(spellXValue) ? { xValue: spellXValue }
+      : Number.isSafeInteger(kickerXValue) ? { xValue: kickerXValue }
+      : Number.isSafeInteger(foretellXValue) ? { xValue: foretellXValue }
+      : Number.isSafeInteger(altCostXValue) ? { xValue: altCostXValue } : {}),
     label: definition.label ?? card.name,
     targets: [...(countedTarget ? [...withChosenControllers(seats, countedTarget, countedTargetList.map((chosen) => {
       const { minTargets: _min, maxTargets: _max, divideAmount: _amount, xTargets: _x, onePerController: _onePer, sameController: _same,
