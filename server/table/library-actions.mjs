@@ -48,6 +48,9 @@ export function mulligan(seat, turnState, random = Math.random) {
   if (!Array.isArray(seat?.mainDeck) || !Array.isArray(seat?.handCards)) {
     return { ok: false, error: 'Your hand or library is unavailable.' }
   }
+  if (turnState?.rulesEnabled === true && turnState?.gameStarted === false) {
+    return { ok: false, error: 'Start the game before taking a mulligan.' }
+  }
   if (turnState?.mulliganWindowOpen !== true) {
     return { ok: false, error: 'The opening-hand mulligan window has closed.' }
   }
@@ -87,6 +90,9 @@ export function serumPowderMulligan(seat, drawCards, turnState) {
   if (seat.pendingInspection || seat.pendingDiscover || seat.pendingCascade
     || seat.pendingMadness || seat.pendingLandcycling) {
     return { ok: false, error: 'Resolve your current library choice first.' }
+  }
+  if (turnState?.rulesEnabled === true && turnState?.gameStarted === false) {
+    return { ok: false, error: 'Start the game before using Serum Powder.' }
   }
   if (turnState?.mulliganWindowOpen !== true) {
     return { ok: false, error: 'The opening-hand mulligan window has closed.' }

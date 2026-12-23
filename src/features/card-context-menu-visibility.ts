@@ -142,9 +142,13 @@ function buildCombatAndLandItems(ctx: MenuBuildContext): MenuItemDescriptor[] {
   const activateLandOwner = showBattlefield ? cardOwner : handLandAbilities.length > 0 ? handOwner : graveyardOwner
 
   if ((showBattlefield || handLandAbilities.length > 0 || graveyardLandAbilities.length > 0) && turnState.rulesEnabled && landActivatedAbilities.length > 0) {
+    const activateCard = showBattlefield ? card : handLandAbilities.length > 0 ? handCard : graveyardCard
+    const isLandCard = /\bLand\b/i.test(activateCard?.type_line ?? '')
     items.push({
       action: 'activate-land', dataset: BF_DATASET,
-      label: landActivatedAbilities.length > 1 ? 'Choose land ability...' : getLandActivatedAbilityLabel(landActivatedAbilities[0]),
+      label: landActivatedAbilities.length > 1
+        ? (isLandCard ? 'Choose land ability...' : 'Choose ability...')
+        : getLandActivatedAbilityLabel(landActivatedAbilities[0]),
       disabled: !socket.connected || !activateLandOwner?.isMine || turnState.prioritySeatId !== activateLandOwner.id
         || (showBattlefield && (card?.rotation ?? 0) !== 0
           && landActivatedAbilities.every((ability) =>

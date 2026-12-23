@@ -163,6 +163,7 @@ export function registerPregameAndVariantHandlers(socket, ctx) {
     const { seat } = auth
     const response = lockInOpeningHand(seats, ctx.getTurnState(), seat.id, {
       triggerDefinitions: getBattlefieldTriggeredAbilities,
+      planarCards: ctx.cardCatalog?.findPlanarCards?.() ?? [],
     })
     if (!response.ok) return respond(acknowledge, response)
     ctx.clearUndoStack?.()

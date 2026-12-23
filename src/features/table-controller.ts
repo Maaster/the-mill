@@ -168,6 +168,7 @@ export function initializeTable(
       showTableNotice,
       getLandManaAbilityChoices: landController.getLandManaAbilityChoices,
       isLandManaOptionAvailable: landController.isLandManaOptionAvailable,
+      cardPreview,
     })
 
     const abilityActivationController = createAbilityActivationController({
@@ -326,6 +327,12 @@ export function initializeTable(
           cardName: card.name,
           currentScryfallUri: card.scryfall_uri,
           currentImageUrl: card.imageUrl,
+          type_line: card.type_line,
+          power: card.power,
+          toughness: card.toughness,
+          colors: card.colors,
+          keywords: card.keywords,
+          oracle_text: card.oracle_text,
         })
       },
     })

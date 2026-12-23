@@ -205,7 +205,7 @@ export function canTakePlanarDieSpecialAction(seats, turnState, seatId) {
   if (!turnState || turnState.planechaseEnabled !== true) {
     return { ok: false, error: 'Planechase is not enabled for this game.' }
   }
-  if (!turnState.gameStarted || turnState.gameOver) {
+  if ((!turnState.gameStarted && !(turnState.rulesEnabled === true && (turnState.turnNumber ?? 0) > 0)) || turnState.gameOver) {
     return { ok: false, error: 'The game is not active.' }
   }
   if (seatId !== turnState.activeSeatId) {

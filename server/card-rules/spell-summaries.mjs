@@ -196,6 +196,9 @@ function spellSummaryFor(card, seats, turnState, controllerSeatId, faceIndex, fa
     ...(spell.prowlSubtype ? { prowlSubtype: spell.prowlSubtype } : {}),
     ...(spell.prowlSubtypes ? { prowlSubtypes: spell.prowlSubtypes } : {}),
     ...(spell.castOptions.prototype ? { prototypeCost: spell.castOptions.prototype } : {}),
+    ...(spell.castOptions.mutate ?? card?.keywordCosts?.Mutate
+      ? { mutateCost: spell.castOptions.mutate ?? card.keywordCosts.Mutate }
+      : {}),
     ...(spell.castOptions.morph ? { morphCost: spell.castOptions.morph } : {}),
     ...(spell.castOptions.bestow ? { bestowCost: spell.castOptions.bestow } : {}),
     ...(spell.castOptions.harmonize || getGrantedHarmonizeCost(card, turnState, getCardSpell)

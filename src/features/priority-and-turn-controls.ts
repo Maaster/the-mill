@@ -161,11 +161,20 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
         ? 'Take a seat before starting the game.'
         : startReadiness.reason ?? 'Shuffle decks, deal 7-card opening hands, and begin mulligans.'
 
+    const playerTurnCount = turnState.activeSeatId !== null
+      ? (turnState as { turnsTakenBySeatId?: Record<string | number, number> }).turnsTakenBySeatId?.[turnState.activeSeatId]
+      : undefined
+    const hasPlayerTurn = typeof playerTurnCount === 'number' && Number.isSafeInteger(playerTurnCount) && playerTurnCount > 0
     turnNumberLabel.textContent = inOpeningHandPhase
       ? 'OPENING HANDS'
       : inPregameChoices
         ? 'PREGAME'
-        : `TURN ${turnState.turnNumber}`
+        : hasPlayerTurn
+          ? `TURN ${playerTurnCount}`
+          : `TURN ${turnState.turnNumber}`
+    turnNumberLabel.title = !inOpeningHandPhase && !inPregameChoices && hasPlayerTurn
+      ? `Player turn ${playerTurnCount} (overall turn ${turnState.turnNumber})`
+      : ''
     renderRingStatus(tableSeats, turnState)
     const controllingPlayer = tableSeats.find((seat) =>
       seat.id === turnState.controlledPlayerTurn?.controllerSeatId)

@@ -214,18 +214,22 @@ export function hasPrintedAbilities(card, characteristics) {
 // RV47: the colors an object has before continuous effects (105.2, 202.2).
 // `face`: the face that is up; `keywords`: the object's printed keywords; `seats`: to tell a Room on the battlefield.
 export function printedColors(card, face, { faceDown = false, keywords = [], seats = [] } = {}) {
-  const own = Array.isArray(card.colors) ? card.colors : []
+  const own = Array.isArray(card.colors) ? card.colors : null
   if (faceDown) return []
   // A spell an effect made another color (a Lace), and the half of a split card or Room being cast: the card has the spell's colors.
-  if (card.printedSpellColors !== undefined || card.printedCardColors !== undefined) return [...own]
+  if (card.printedSpellColors !== undefined || card.printedCardColors !== undefined) return own ? [...own] : []
   if (keywords.some((keyword) => keyword.toLocaleLowerCase('en') === 'devoid')) return []
-  if (!Array.isArray(face?.colors)) return [...own]
+  if (!Array.isArray(face?.colors)) {
+    if (own) return [...own]
+    // Fallback for cards whose `colors` array was omitted (e.g. older saved decks): derive from mana cost (CR 202.2).
+    return costColors(face?.mana_cost ?? card.mana_cost)
+  }
   // A Room permanent has the characteristics of its unlocked halves only (709.5).
   if (isRoomCard(card) && (card.unlockedRoomDoors !== undefined || seats.some((seat) => seat.battlefieldCards?.includes(card)))) {
     return [...new Set(getUnlockedRoomDoors(card).flatMap((door) => costColors(card.card_faces[door].mana_cost)))]
   }
   // The catalog gives the halves of a split card or Room no colors: the card has both halves' (709.4b).
-  return card.card_faces.some((half) => half?.colors?.length > 0) ? [...face.colors] : [...own]
+  return card.card_faces.some((half) => half?.colors?.length > 0) ? [...face.colors] : (own ? [...own] : costColors(card.mana_cost))
 }
 
 // --- Merged from printed-mana-cost.mjs ---

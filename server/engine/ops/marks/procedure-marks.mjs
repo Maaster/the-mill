@@ -165,6 +165,61 @@ export const PROCEDURE_MARKS = {
 
     return undefined
   },
+  // CR 903.9a: owner chooses whether to return a commander from graveyard or exile to the command zone.
+  commanderZoneReturnApplied: (ctx, step) => {
+    const ownerSeatId = step.data?.ownerSeatId
+    const zone = step.data?.zone
+    const decision = ctx.bindings?.[step.data?.binding]?.value
+    const ownerSeat = ctx.seats.find((item) => item.id === ownerSeatId && !item.isEliminated)
+    if (!ownerSeat || (zone !== 'graveyard' && zone !== 'exile')) return undefined
+    const listKey = zone === 'graveyard' ? 'graveyardCards' : 'exileCards'
+    const countKey = zone === 'graveyard' ? 'graveyardCount' : 'exileCount'
+    const cards = ownerSeat[listKey]
+    if (!Array.isArray(cards)) return undefined
+    const index = cards.findIndex((item) => item?.id === step.card)
+    if (index === -1) return undefined
+    const card = cards[index]
+    if (decision !== 'return') {
+      card.commanderZoneChoiceZone = zone
+      return undefined
+    }
+    cards.splice(index, 1)
+    ownerSeat[countKey] = cards.length
+    delete card.commanderZoneChoiceZone
+    delete card.damageMarked
+    delete card.deathtouchDamageMarked
+    delete card.attachedToCardId
+    delete card.attachedToSeatId
+    delete card.x
+    delete card.y
+    delete card.rotation
+    delete card.isFlipped
+    delete card.isTapped
+    delete card.plusOneCounters
+    delete card.minusOneCounters
+    delete card.showPlusOneCounters
+    delete card.enteredTurnNumber
+    delete card.battlefieldTimestamp
+    delete card.castManaSpent
+    delete card.wasCast
+    delete card.castBySeatId
+    card.isCommander = true
+    card.ownerSeatId = ownerSeat.id
+    if (card.isPartnerCommander === true && !ownerSeat.partnerCommanderCard) {
+      ownerSeat.partnerCommanderCard = card
+    } else if (!ownerSeat.commanderCard) {
+      ownerSeat.commanderCard = card
+    } else if (!ownerSeat.partnerCommanderCard) {
+      ownerSeat.partnerCommanderCard = card
+    } else {
+      ownerSeat.commandZoneCards = [...(ownerSeat.commandZoneCards ?? []), card]
+    }
+    ctx.events.push(
+      { type: 'permanent-put-into-command-zone', seatId: ownerSeat.id, cardId: card.id, cardName: card.name, fromZone: zone },
+      { type: 'commander-put-into-command-zone', seatId: ownerSeat.id, cardId: card.id, cardName: card.name, fromZone: zone },
+    )
+    return undefined
+  },
   // The legend rule: of the legendary permanents data.cardIds, the chosen one
   // (data.selectedCardIds) stays and the rest go to their owners' graveyards.
   legendRuleApplied: (ctx, step) => {

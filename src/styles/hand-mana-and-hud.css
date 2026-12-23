@@ -21,9 +21,11 @@
 }
 
 .hud-left {
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   justify-content: flex-start;
-  max-width: 620px;
+  min-width: 0;
+  max-width: none;
+  overflow: visible;
 }
 
 .brand-badge {
@@ -281,8 +283,9 @@
 }
 
 .player-switcher-tile.is-selected-opponent {
-  border-color: var(--accent-gold);
-  box-shadow: 0 0 0 1px rgba(231, 190, 91, 0.35), 0 8px 22px rgba(0, 0, 0, 0.55);
+  border-color: #38bdf8;
+  transform: translateY(-2px);
+  box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.75), 0 8px 22px rgba(0, 0, 0, 0.6);
 }
 
 .player-switcher-tile.is-active-turn {

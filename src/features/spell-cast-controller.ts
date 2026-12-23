@@ -12,6 +12,7 @@ import type {
   TurnState,
 } from '../models.ts'
 import type { PromptDialog } from '../ui/prompt-dialog.ts'
+import type { TargetGalleryPreview } from '../ui/target-gallery.ts'
 import type { createAutoTapDialogController } from '../ui/auto-tap-dialog.ts'
 import { manaCostText } from '../../shared/mana-cost.ts'
 import { addTargetGroup, type TargetGroupValue } from './target-group-prompt.ts'
@@ -57,6 +58,7 @@ type SpellCastControllerDeps = {
   showTableNotice: (message: string, state?: 'error' | 'success') => void
   getLandManaAbilityChoices: (card: BattlefieldCard) => LandManaAbilityOption[]
   isLandManaOptionAvailable: (cardId: string, option: LandManaAbilityOption) => boolean
+  cardPreview?: TargetGalleryPreview
 }
 
 export function createSpellCastController(deps: SpellCastControllerDeps) {
@@ -72,6 +74,7 @@ export function createSpellCastController(deps: SpellCastControllerDeps) {
     showTableNotice,
     getLandManaAbilityChoices,
     isLandManaOptionAvailable,
+    cardPreview,
   } = deps
 
   const shell: CastDialogShell = {
@@ -348,6 +351,10 @@ export function createSpellCastController(deps: SpellCastControllerDeps) {
       castRuleSpell,
       onComplete,
       onCancel,
+      seats: getSeats(),
+      turnState: getTurnState(),
+      getSeatDisplayName,
+      cardPreview,
     })
     if (!shell.dialog.open) shell.dialog.showModal()
   }

@@ -226,6 +226,7 @@ describe('Socket.IO server protocol & multiplayer redaction (UI-agnostic)', () =
     // Pregame state before Turn 1 starts: rules enabled with mulligan window open.
     server.setTurnState({
       ...server.getTurnState(),
+      gameStarted: true,
       turnNumber: 0,
       mulliganWindowOpen: true,
     })
@@ -276,6 +277,7 @@ describe('Socket.IO server protocol & multiplayer redaction (UI-agnostic)', () =
 
     server.setTurnState({
       ...server.getTurnState(),
+      gameStarted: true,
       turnNumber: 0,
       mulliganWindowOpen: true,
     })
@@ -459,6 +461,7 @@ describe('Socket.IO server protocol & multiplayer redaction (UI-agnostic)', () =
 
     server.setTurnState({
       ...server.getTurnState(),
+      gameStarted: true,
       turnNumber: 0,
       mulliganWindowOpen: true,
     })

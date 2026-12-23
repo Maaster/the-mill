@@ -583,6 +583,7 @@ export function beginPregameWindow(seats, turnState, startingSeatId, options = {
   const events = []
   const nextState = {
     ...turnState,
+    gameStarted: true,
     mulliganWindowOpen: false,
     pregameWindow: {
       startingSeatId: resolvedStart,
@@ -593,6 +594,11 @@ export function beginPregameWindow(seats, turnState, startingSeatId, options = {
       revealedCardIds: [],
       pendingStep: null,
     },
+  }
+  if (nextState.planechaseEnabled === true
+    && (!Array.isArray(nextState.activePlanes) || nextState.activePlanes.length === 0)
+    && (!Array.isArray(nextState.planarDeck) || nextState.planarDeck.length === 0)) {
+    initializePlanechaseGame(seats, nextState, { planarCards: options.planarCards })
   }
   const finalState = advancePregameWindow(seats, nextState, options.triggerDefinitions ?? [], events)
   return {
@@ -606,6 +612,9 @@ export function beginPregameWindow(seats, turnState, startingSeatId, options = {
 }
 
 export function lockInOpeningHand(seats, turnState, actorSeatId, options = {}) {
+  if (turnState?.rulesEnabled === true && turnState?.gameStarted === false) {
+    return { ok: false, error: 'Start the game before locking in your opening hand.' }
+  }
   if (turnState?.mulliganWindowOpen !== true) {
     return { ok: false, error: 'The opening-hand mulligan window has closed.' }
   }

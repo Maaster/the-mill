@@ -633,8 +633,10 @@ export function getPendingChoiceActions(seats, turnState, seat, rng = createRng(
   if (turnState.mulliganWindowOpen === true) {
     if (seat.openingHandLockedIn === true) return []
     const hand = seat.handCards ?? []
-    const landCount = hand.filter((c) => /\bLand\b/i.test(c.type_line ?? '')).length
     const mulligansTaken = context.mulligansTaken ?? 0
+    // Before start-game deals opening hands, wait instead of locking in 0 cards.
+    if (hand.length === 0 && turnState.gameStarted !== true && mulligansTaken === 0) return []
+    const landCount = hand.filter((c) => /\bLand\b/i.test(c.type_line ?? '')).length
     const shouldKeep = mulligansTaken >= 2 || (landCount >= 2 && landCount <= 5) || hand.length === 0
     const action = shouldKeep
       ? {

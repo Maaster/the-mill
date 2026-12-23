@@ -52,6 +52,7 @@ export function renderPlayerSwitcher(
     tile.classList.toggle('is-mine', vm.isMine)
     tile.classList.toggle('is-bottom', vm.isBottomSeat)
     tile.classList.toggle('is-selected-opponent', vm.isSelectedOpponent)
+    if (vm.isSelectedOpponent) tile.dataset.viewing = 'true'
     tile.classList.toggle('is-active-turn', vm.isActiveTurn)
     tile.classList.toggle('has-priority', vm.hasPriority)
     tile.classList.toggle('is-eliminated', vm.isEliminated)

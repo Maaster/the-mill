@@ -11,7 +11,7 @@ import { putCardIntoGraveyard } from '../server/rules-state/graveyard-moves.mjs'
 import { castSpell as __imp_1_castSpell } from '../server/rules-casting.mjs'
 import { deriveCardCharacteristics } from '../server/rules-characteristics.mjs'
 import { getCounterAmount } from '../server/rules-state/rules-counters.mjs'
-import { castSpell as __imp_0_castSpell, activateKeywordAbility, cycleCard, getCyclingOffer, performStateBasedActions, resolvePendingKeywordChoice, tapBasicLandForMana } from '../server/rules-engine.mjs'
+import { castSpell as __imp_0_castSpell, activateKeywordAbility, cycleCard, getCyclingOffer, performStateBasedActions, resolvePendingKeywordChoice, resolveTopOfStack, tapBasicLandForMana } from '../server/rules-engine.mjs'
 import { moveCardToCommandZone, moveCardToExile } from '../server/table/card-movement.mjs'
 import { resolveInspection, resolveLandcycling } from '../server/table/library-actions.mjs'
 import { withTriggeredManaChoice } from '../server/rules-mana/triggered-mana.mjs'
@@ -1502,7 +1502,11 @@ describe("rv44-round-44-review-cards", () => {
       const moved: any = moveCardToCommandZone(g.seats, { id: 'isa', targetSeatId: 2, zone: 'commander' }); expect(moved.ok, moved.error).toBe(true)
       Object.assign(g.state, { activeSeatId: 2, prioritySeatId: 2 }); g.mana()
       const cast: any = castSpell(g.seats, g.state, 2, 'isa', getCardSpellDefinition(g.seats[1].commanderCard), {}, getBattlefieldTriggeredAbilities as any, { sourceZone: 'commander' })
-      expect(cast.ok, cast.error).toBe(true); g.drain(); g.state.activeSeatId = 1; g.run('Swords to Plowshares', { targetCardId: 'isa' })
+      expect(cast.ok, cast.error).toBe(true); g.drain(); g.state.activeSeatId = 1; g.cast('Swords to Plowshares', { targetCardId: 'isa' })
+      resolveTopOfStack(g.seats, g.state, getBattlefieldTriggeredAbilities as any)
+      if (g.state.pendingKeywordChoice?.kind === 'effect-decision' && g.state.pendingKeywordChoice?.chooserSeatId === 2) {
+        resolvePendingKeywordChoice(g.seats, g.state, 2, { value: 'leave' }, getBattlefieldTriggeredAbilities as any)
+      }
       g.trigger([{ type: 'monarch-changed', seatId: 2, previousSeatId: 1 }]); expect(g.zone(2, 'exileCards')).toEqual(['isa'])
     })
     it('Reunion of the House: total power counts a card whose power is counted', () => {

@@ -1,7 +1,9 @@
 // Spell cast dialog face/door/split resolution, title formatting, target submission validation,
 // and target button rendering. Extracted from spell-cast-controller.ts.
 
-import type { SeatSnapshot } from '../models.ts'
+import type { SeatSnapshot, TurnState } from '../models.ts'
+import { findCardAcrossSeats } from '../domain/card-lookup.ts'
+import { createTargetGalleryTile, type TargetGalleryPreview } from '../ui/target-gallery.ts'
 import type { PromptDialog } from '../ui/prompt-dialog.ts'
 import { manaCostText } from '../../shared/mana-cost.ts'
 import { parseRoomManaCost } from './action-declaration-pipeline.ts'
@@ -213,17 +215,38 @@ export function renderSpellCastTargetButtons(opts: {
   castRuleSpell: (cardId: string, targets: SpellCastTargets, options: SpellCastOptions, onComplete?: () => void, onCancel?: () => void) => void
   onComplete?: () => void
   onCancel?: () => void
+  seats?: SeatSnapshot[]
+  turnState?: TurnState
+  getSeatDisplayName?: (seat: Pick<SeatSnapshot, 'id' | 'playerName'>) => string
+  cardPreview?: TargetGalleryPreview
 }): void {
-  const { shell, controls, card, sourceZone, normalTargetKind, choices, getDialogCastOptions, castRuleSpell, onComplete, onCancel } = opts
+  const {
+    shell, controls, card, sourceZone, normalTargetKind, choices, getDialogCastOptions,
+    castRuleSpell, onComplete, onCancel, seats = [], turnState, getSeatDisplayName, cardPreview,
+  } = opts
   const hasBestowOption = Boolean(controls.bestow)
-  const targetButtons = choices.map(({ label, targets, mutate }) => {
-    const button = document.createElement('button')
-    button.type = 'button'
-    button.className = 'rules-cast-target'
-    button.textContent = !hasBestowOption || normalTargetKind
-      ? label
-      : `Cast with Bestow targeting ${label}`
-    button.addEventListener('click', () => {
+  const doc = shell.targets.ownerDocument
+
+  const render = () => {
+    cardPreview?.clearWithin(shell.targets)
+    const selectedModes = controls.modes && card.rulesSpell?.modes
+      ? [...controls.modes.querySelectorAll<HTMLInputElement>('input:checked')]
+        .map((input) => Number(input.value))
+        .filter((idx) => Number.isInteger(idx) && idx >= 0)
+      : null
+    const hideCardTargetsForModes = Boolean(
+      selectedModes
+      && selectedModes.length > 0
+      && card.rulesSpell?.modes
+      && !controls.bestow?.checked
+      && !controls.mutate?.checked
+      && selectedModes.every((idx) => !card.rulesSpell?.modes?.[idx]?.targetKind),
+    )
+
+    const galleryTiles: HTMLButtonElement[] = []
+    const actionButtons: HTMLButtonElement[] = []
+
+    const handleChoiceClick = (targets: SpellCastTargets, mutate?: boolean) => {
       if (mutate && !controls.mutate?.checked) {
         shell.status.textContent = 'Select Mutate before choosing this creature.'
         return
@@ -236,31 +259,90 @@ export function renderSpellCastTargetButtons(opts: {
       const castTargets = resolveCastTargetsForSubmit(shell, controls, sourceZone, normalTargetKind, controls.overload?.checked ? {} : targets)
       if (!castTargets) return
       castRuleSpell(card.id, castTargets, getDialogCastOptions(), onComplete, onCancel)
-    })
-    return button
-  })
-  if (!normalTargetKind) {
-    const button = document.createElement('button')
-    button.type = 'button'
-    button.className = 'rules-cast-target'
-    button.textContent = `Cast ${card.name}${card.rulesSpell?.bestowCost ? ' normally' : ''}`
-    button.addEventListener('click', () => {
-      const castTargets = resolveCastTargetsForSubmit(shell, controls, sourceZone, normalTargetKind, {})
-      if (!castTargets) return
-      castRuleSpell(card.id, castTargets, { ...getDialogCastOptions() }, onComplete, onCancel)
-    })
-    targetButtons.push(button)
+    }
+
+    for (const { label, targets, mutate } of choices) {
+      if (hideCardTargetsForModes && targets.targetCardId) continue
+      const resolvedCard = targets.targetCardId && seats.length > 0
+        ? findCardAcrossSeats(seats, targets.targetCardId)
+        : undefined
+      if (resolvedCard && !targets.targetCardIds && !targets.targetSeatId && !targets.stackObjectId) {
+        const ownerLabel = getSeatDisplayName ? getSeatDisplayName(resolvedCard.seat) : undefined
+        const tile = createTargetGalleryTile({
+          doc,
+          card: resolvedCard.card,
+          ownerLabel,
+          ariaLabel: !hasBestowOption || normalTargetKind ? label : `Cast with Bestow targeting ${label}`,
+          onSelect: () => handleChoiceClick(targets, mutate),
+          cardPreview,
+          seats,
+          turnState,
+          getSeatDisplayName,
+        })
+        galleryTiles.push(tile)
+      } else {
+        const button = doc.createElement('button')
+        button.type = 'button'
+        button.className = 'rules-cast-target'
+        button.textContent = !hasBestowOption || normalTargetKind
+          ? label
+          : `Cast with Bestow targeting ${label}`
+        button.addEventListener('click', () => handleChoiceClick(targets, mutate))
+        actionButtons.push(button)
+      }
+    }
+
+    if (!normalTargetKind || hideCardTargetsForModes) {
+      const button = doc.createElement('button')
+      button.type = 'button'
+      button.className = 'rules-cast-target'
+      button.textContent = `Cast ${card.name}${card.rulesSpell?.bestowCost ? ' normally' : ''}`
+      button.addEventListener('click', () => {
+        const castTargets = resolveCastTargetsForSubmit(shell, controls, sourceZone, normalTargetKind, {})
+        if (!castTargets) return
+        castRuleSpell(card.id, castTargets, { ...getDialogCastOptions() }, onComplete, onCancel)
+      })
+      actionButtons.push(button)
+    }
+    if (card.rulesSpell?.overloadCost) {
+      const button = doc.createElement('button')
+      button.type = 'button'
+      button.className = 'rules-cast-target'
+      button.textContent = `Cast ${card.name} with Overload`
+      button.addEventListener('click', () => {
+        if (controls.overload) controls.overload.checked = true
+        castRuleSpell(card.id, {}, { ...getDialogCastOptions(), overload: true }, onComplete, onCancel)
+      })
+      actionButtons.push(button)
+    }
+
+    const showGallery = galleryTiles.length > 0
+    shell.dialog.classList.toggle('is-blocker-gallery', showGallery)
+
+    const children: HTMLElement[] = []
+    if (showGallery) {
+      const gallery = doc.createElement('div')
+      gallery.className = 'combat-attacker-gallery'
+      gallery.setAttribute('role', 'group')
+      gallery.setAttribute('aria-label', 'Target cards (hold Ctrl to zoom)')
+      gallery.append(...galleryTiles)
+      children.push(gallery)
+    }
+    if (actionButtons.length > 0) {
+      if (showGallery) {
+        const actionRow = doc.createElement('div')
+        actionRow.className = 'target-gallery-actions'
+        actionRow.append(...actionButtons)
+        children.push(actionRow)
+      } else {
+        children.push(...actionButtons)
+      }
+    }
+    shell.targets.replaceChildren(...children)
   }
-  if (card.rulesSpell?.overloadCost) {
-    const button = document.createElement('button')
-    button.type = 'button'
-    button.className = 'rules-cast-target'
-    button.textContent = `Cast ${card.name} with Overload`
-    button.addEventListener('click', () => {
-      if (controls.overload) controls.overload.checked = true
-      castRuleSpell(card.id, {}, { ...getDialogCastOptions(), overload: true }, onComplete, onCancel)
-    })
-    targetButtons.push(button)
+
+  render()
+  if (controls.modes) {
+    controls.modes.addEventListener('change', render)
   }
-  shell.targets.replaceChildren(...targetButtons)
 }

@@ -185,7 +185,7 @@ export function populateSpellCastCostControls(
     select.id = 'rules-cast-mutate-position'
     select.setAttribute('aria-label', 'Mutate merge position')
     select.append(buildSelectOption('top', 'On top'), buildSelectOption('bottom', 'On bottom'))
-    label.append(checkbox, document.createTextNode(' Cast for its Mutate cost '), select)
+    label.append(checkbox, document.createTextNode(` Cast for its Mutate cost (${formatManaCost(spell.mutateCost)}) `), select)
     container.append(label)
     controls.mutate = checkbox
     controls.mutatePosition = select

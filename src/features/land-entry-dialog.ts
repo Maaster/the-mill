@@ -168,21 +168,29 @@ export function createLandEntryDialog(deps: LandEntryDialogDeps): LandEntryDialo
     if (card?.landEntryChoice?.kind === 'payLifeOrTapped'
       && choices.payLifeForUntapped === undefined) {
       const { payLife } = card.landEntryChoice
-      const pay = seat.lifeTotal >= payLife && await promptDialog.confirm(
+      const canPay = seat.lifeTotal >= payLife
+      const options = canPay
+        ? [`Pay ${payLife} life (enter untapped)`, 'Enter tapped']
+        : ['Enter tapped']
+      const picked = await promptDialog.chooseOne(
         card.name,
         `Pay ${payLife} life to have ${card.name} enter untapped?`,
-        { confirmLabel: `Pay ${payLife} life`, cancelLabel: 'Enter tapped', eyebrow: 'LAND ENTRY' },
+        options,
+        { eyebrow: 'LAND ENTRY' },
       )
-      choices = { ...choices, payLifeForUntapped: pay }
+      if (picked === null) return null
+      choices = { ...choices, payLifeForUntapped: canPay && picked === 0 }
     }
     if (card?.landEntryChoice?.kind === 'mayEnterTappedForRadCounters'
       && choices.enterTappedForRadCounters === undefined) {
-      const enterTapped = await promptDialog.confirm(
+      const picked = await promptDialog.chooseOne(
         card.name,
         `Have ${card.name} enter tapped to get ${card.landEntryChoice.amount} rad counters?`,
-        { confirmLabel: 'Enter tapped (+rad)', cancelLabel: 'Enter untapped', eyebrow: 'LAND ENTRY' },
+        ['Enter tapped (+rad)', 'Enter untapped'],
+        { eyebrow: 'LAND ENTRY' },
       )
-      choices = { ...choices, enterTappedForRadCounters: enterTapped }
+      if (picked === null) return null
+      choices = { ...choices, enterTappedForRadCounters: picked === 0 }
     }
     if (card?.landEntryChoice?.kind === 'revealOrTapped'
       && choices.revealCardId === undefined) {

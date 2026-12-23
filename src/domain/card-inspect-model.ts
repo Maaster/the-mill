@@ -254,6 +254,18 @@ export function buildCardInspectData(
     const haunted = findCardAcrossSeats(seats, card.hauntsCardId)
     if (haunted) affectedByThis.push({ label: `Haunting: ${haunted.card.name}`, linkedCardId: haunted.card.id })
   }
+  for (const seat of seats) {
+    for (const exiled of seat.exileCards ?? []) {
+      const link = exiled as { id: string; name: string; isHidden?: boolean; exiledWithCardId?: string; linkedToCardId?: string }
+      if (link.exiledWithCardId === card.id || link.linkedToCardId === card.id) {
+        const isHidden = link.isHidden === true || link.name === 'Face-down card'
+        affectedByThis.push({
+          label: isHidden ? 'Exiled: Face-down card' : `Exiled: ${link.name}`,
+          linkedCardId: isHidden ? undefined : link.id,
+        })
+      }
+    }
+  }
 
   return {
     cardId: card.id,

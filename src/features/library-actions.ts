@@ -191,21 +191,24 @@ export function initializeLibraryActions(
     const hasPendingLibraryChoice = hasPendingEffectChoice || Boolean(pendingLandcycling)
     const canAct = !readOnly && socket.connected && Boolean(seat) && !pendingInspection && !hasPendingLibraryChoice
     const availableCards = (seat?.deckCount ?? 0) + (seat?.handCount ?? 0)
-    const mulliganWindowOpen = getTurnState().mulliganWindowOpen === true
+    const gameStarted = getTurnState().gameStarted === true
+    const mulliganWindowOpen = getTurnState().mulliganWindowOpen === true && gameStarted
     const rulesEnabled = getTurnState().rulesEnabled === true
     const openingHandLockedIn = seat?.openingHandLockedIn === true
     const mulliganDisabledReason = !socket.connected ? 'Reconnect to the table before taking a mulligan.'
       : !seat ? 'Take a seat before taking a mulligan.'
         : pendingInspection || hasPendingLibraryChoice ? 'Resolve your current library choice first.'
-          : !mulliganWindowOpen ? 'The mulligan window is available only before the first turn begins.'
-            : openingHandLockedIn ? 'You have already locked in your opening hand.'
-              : seat.battlefieldCards.length > 0 ? 'Move all cards off your battlefield before taking a mulligan.'
-                : availableCards < 7 ? 'You need at least 7 cards in your hand and library to mulligan.' : ''
+          : !gameStarted ? 'Click Start game before taking a mulligan.'
+            : !mulliganWindowOpen ? 'The mulligan window is available only before the first turn begins.'
+              : openingHandLockedIn ? 'You have already locked in your opening hand.'
+                : seat.battlefieldCards.length > 0 ? 'Move all cards off your battlefield before taking a mulligan.'
+                  : availableCards < 7 ? 'You need at least 7 cards in your hand and library to mulligan.' : ''
     const lockInDisabledReason = !socket.connected ? 'Reconnect to the table before locking in your opening hand.'
       : !seat ? 'Take a seat before locking in your opening hand.'
         : pendingInspection || hasPendingLibraryChoice ? 'Resolve your current library choice first.'
-          : !mulliganWindowOpen ? 'The mulligan window has closed.'
-            : openingHandLockedIn ? 'You have already locked in your opening hand.' : ''
+          : !gameStarted ? 'Click Start game before locking in your opening hand.'
+            : !mulliganWindowOpen ? 'The mulligan window has closed.'
+              : openingHandLockedIn ? 'You have already locked in your opening hand.' : ''
 
     libraryActionButtons.forEach((button) => {
       const action = button.dataset.libraryAction

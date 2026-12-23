@@ -391,6 +391,64 @@ export function checkPostLoopDesignationsAndLegendRule({
   }
   })
 
+  // Clear CR 903.9a zone-visit decline markers once a commander leaves graveyard/exile.
+  for (const seat of seats) {
+    for (const card of [...(seat.battlefieldCards ?? []), ...(seat.handCards ?? []), ...(seat.mainDeck ?? [])]) {
+      if (card?.commanderZoneChoiceZone !== undefined) delete card.commanderZoneChoiceZone
+    }
+  }
+  for (const item of turnState.stack ?? []) {
+    if (item?.cardSnapshot?.commanderZoneChoiceZone !== undefined) delete item.cardSnapshot.commanderZoneChoiceZone
+  }
+
+  // CR 903.9a: If a commander is in a graveyard or in exile and was put there since
+  // the last time state-based actions were checked, its owner may put it into the command zone.
+  if (!turnState.pendingKeywordChoice && engineSchemas.startProcedure) {
+    const activeSeatIndex = seats.findIndex((seat) => seat.id === turnState.activeSeatId)
+    const orderedSeats = activeSeatIndex < 0
+      ? seats
+      : [...seats.slice(activeSeatIndex), ...seats.slice(0, activeSeatIndex)]
+    let promptedCommander = false
+    for (const seat of orderedSeats) {
+      if (seat.isEliminated || promptedCommander) continue
+      for (const [zone, cards] of [['graveyard', seat.graveyardCards ?? []], ['exile', seat.exileCards ?? []]]) {
+        const commander = cards.find((card) =>
+          card && card.isCommander === true
+          && (card.ownerSeatId === undefined || card.ownerSeatId === null || card.ownerSeatId === seat.id)
+          && card.commanderZoneChoiceZone !== zone)
+        if (!commander) continue
+        startProcedure(seats, turnState, {
+          kind: 'commanderZoneReturn',
+          controllerSeatId: seat.id,
+          sourceCardId: commander.id,
+          label: `Return ${commander.name} to command zone?`,
+          program: [
+            {
+              do: 'chooseOption',
+              chooser: { seat: seat.id },
+              bind: 'commanderZoneDecision',
+              prompt: `Your commander ${commander.name} is in ${zone}. Put it into your command zone?`,
+              from: {
+                values: [
+                  { value: 'return', label: 'Put in command zone' },
+                  { value: 'leave', label: `Leave in ${zone}` },
+                ],
+              },
+            },
+            {
+              op: 'mark',
+              mark: 'commanderZoneReturnApplied',
+              card: commander.id,
+              data: { ownerSeatId: seat.id, zone, binding: 'commanderZoneDecision' },
+            },
+          ],
+        }, events)
+        promptedCommander = true
+        break
+      }
+    }
+  }
+
   // SC2: again, after an Aura left or fell off.
   events.push(...applyStaticControlEffects(seats, turnState))
   // A16: the regeneration shields used since the last check ("when it regenerates this way").

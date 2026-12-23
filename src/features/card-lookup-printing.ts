@@ -20,6 +20,61 @@ export type ChangePrintingTarget = {
   cardName: string
   currentScryfallUri?: string
   currentImageUrl?: string
+  type_line?: string
+  power?: string | number | null
+  toughness?: string | number | null
+  colors?: string[]
+  keywords?: string[]
+  oracle_text?: string
+}
+
+function normalizePrintingText(value: string | undefined): string {
+  return String(value ?? '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .toLocaleLowerCase('en')
+}
+
+function normalizeTypeLine(value: string | undefined): string {
+  return normalizePrintingText(value).replace(/\s*[—-]\s*/g, ' — ')
+}
+
+function sortedLower(values: readonly string[] | undefined): string {
+  return [...(values ?? [])]
+    .map((v) => String(v).trim().toLocaleLowerCase('en'))
+    .filter(Boolean)
+    .sort()
+    .join(',')
+}
+
+export function filterMatchingPrintings(
+  cards: readonly LocalCatalogCard[],
+  target: ChangePrintingTarget,
+): LocalCatalogCard[] {
+  const targetName = normalizePrintingText(target.cardName)
+  const targetType = target.type_line ? normalizeTypeLine(target.type_line) : null
+  const targetPower = target.power !== undefined && target.power !== null && String(target.power) !== ''
+    ? String(target.power).trim()
+    : null
+  const targetToughness = target.toughness !== undefined && target.toughness !== null && String(target.toughness) !== ''
+    ? String(target.toughness).trim()
+    : null
+  const hasTargetColors = Array.isArray(target.colors)
+  const targetColors = hasTargetColors ? sortedLower(target.colors) : ''
+  const targetKeywords = Array.isArray(target.keywords) ? sortedLower(target.keywords) : null
+  const targetOracle = target.oracle_text !== undefined ? normalizePrintingText(target.oracle_text) : null
+  const isToken = Boolean(targetType && /\btoken\b/.test(targetType))
+
+  return cards.filter((card) => {
+    if (normalizePrintingText(card.name) !== targetName) return false
+    if (targetType && normalizeTypeLine(card.type_line) !== targetType) return false
+    if (targetPower !== null && String(card.power ?? '').trim() !== targetPower) return false
+    if (targetToughness !== null && String(card.toughness ?? '').trim() !== targetToughness) return false
+    if (hasTargetColors && Array.isArray(card.colors) && sortedLower(card.colors) !== targetColors) return false
+    if (isToken && targetKeywords !== null && sortedLower(card.keywords) !== targetKeywords) return false
+    if (isToken && targetOracle !== null && normalizePrintingText(card.oracle_text) !== targetOracle) return false
+    return true
+  })
 }
 
 type CardLookupPrintingDeps = {
@@ -211,13 +266,16 @@ export function createCardLookupPrintingController({
         renderLocalCardResults([])
         return
       }
+      const filteredCards = printingTarget && useExact
+        ? filterMatchingPrintings(result.cards, printingTarget)
+        : result.cards
       cardLookupStatus.dataset.state = 'idle'
       const singular = printingTarget ? 'printing' : 'card'
       const plural = printingTarget ? 'printings' : 'cards'
-      cardLookupStatus.textContent = result.cards.length
-        ? `${result.cards.length.toLocaleString()} ${result.cards.length === 1 ? singular : plural}`
+      cardLookupStatus.textContent = filteredCards.length
+        ? `${filteredCards.length.toLocaleString()} ${filteredCards.length === 1 ? singular : plural}`
         : printingTarget ? 'No matching printings.' : 'No matching cards.'
-      renderLocalCardResults(result.cards)
+      renderLocalCardResults(filteredCards)
     } catch (error) {
       if (controller.signal.aborted) return
       cardLookupStatus.dataset.state = 'error'
