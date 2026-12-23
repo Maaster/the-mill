@@ -422,7 +422,7 @@ describe('Remediation B (#414 Item 4): Rules-mode integrity, socket authorizatio
     expect(ts.turnNumber).toBe(1)
 
     // Seat 1 can still import a deck even with rulesEnabled: true and turnNumber: 1 before start-game.
-    const forest = cardByName('Forest', 'forest-pregame-1', 1)
+    const forest = cardByName('Forest', 'forest-pregame-1', 1) as Record<string, unknown>
     const importRes = await c1.emitAck('import-deck', {
       deckName: 'Pre-game Rules Deck',
       mainDeck: [{
