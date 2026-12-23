@@ -121,6 +121,9 @@
   background: rgba(14, 116, 144, 0.92);
   border-color: rgba(103, 232, 249, 0.65);
 }
+.face-up-card.can-attack-outline {
+  box-shadow: 0 0 0 2px rgba(231, 190, 91, 0.9), 0 0 12px rgba(231, 190, 91, 0.45);
+}
 
 .player-panel[data-view-role='self'] .player-zones {
   grid-template-columns: 88px minmax(0, 1fr) 78px;

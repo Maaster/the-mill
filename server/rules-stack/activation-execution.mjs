@@ -379,7 +379,17 @@ export function executeActivationPhase(seats, turnState, request, ctx, response)
             ? 'deal damage to each opponent'
             : ability.effect.some((instruction) => isCreateTokensInstruction(instruction))
               ? 'create creature tokens'
-              : `resolve ${card.name}'s ability`,
+              : (() => {
+                const rawLabel = typeof ability.label === 'string' && ability.label.trim()
+                  ? ability.label.trim()
+                  : ability.effect.find((ins) => typeof ins?.label === 'string' && ins.label.trim())?.label?.trim()
+                const loyaltyPrefix = ability.loyaltyCostX === true
+                  ? '[−X] '
+                  : typeof ability.loyaltyCost === 'number' && Number.isSafeInteger(ability.loyaltyCost)
+                    ? `[${ability.loyaltyCost > 0 ? `+${ability.loyaltyCost}` : ability.loyaltyCost < 0 ? `−${Math.abs(ability.loyaltyCost)}` : '0'}] `
+                    : ''
+                return rawLabel ? `${loyaltyPrefix}${rawLabel}` : `resolve ${card.name}'s ability`
+              })(),
     ...(ability.target.opponentChoosesRedirect === true || ((ability.target.opponentChoosesCreature === true
       || ability.target.opponentChooses === true) && turnState.pendingKeywordChoice)
       ? { waitingForChoice: true } : {}),

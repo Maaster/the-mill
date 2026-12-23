@@ -134,6 +134,8 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
     phaseActionMenu.style.top = `${Math.round(top)}px`
   }
 
+  let lastBlockerCorrectionShown = false
+
   function renderTurnIndicator(): void {
     const tableSeats = store.getSeats()
     const turnState = store.getTurnState()
@@ -201,6 +203,11 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
       ? `STACK ${stack.length}: ${stack.at(-1)?.label ?? 'Resolving'}`
       : ''
     turnStackLabel.title = stack.map((item, index) => `${index + 1}. ${item.label}`).join('\n')
+    const needsBlockerFix = Boolean(rulesEnabled && turnState.step === 'declareBlockers' && turnState.blockerCorrectionRequired === true && prioritySeat?.isMine)
+    if (needsBlockerFix && !lastBlockerCorrectionShown) {
+      showTableNotice('Illegal block declaration: a creature with menace must be blocked by two or more creatures. Adjust your blockers before passing.')
+    }
+    lastBlockerCorrectionShown = needsBlockerFix
     toggleCombatRulesButton.textContent = rulesEnabled ? 'Rules: On' : 'Rules: Off'
     toggleCombatRulesButton.classList.toggle('is-active', rulesEnabled)
     toggleCombatRulesButton.disabled = isReadOnly || !socket.connected || !mineSeat
