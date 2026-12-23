@@ -272,6 +272,20 @@ function renderLoginHtml({ nextPath = '/', errorMessage = '' } = {}) {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="referrer" content="no-referrer" />
+  <meta name="theme-color" content="#0b101d" />
+  <meta name="description" content="The Mill — A Magic: The Gathering tabletop." />
+  <meta property="og:type" content="website" />
+  <meta property="og:url" content="https://mill.wtf/" />
+  <meta property="og:site_name" content="The Mill" />
+  <meta property="og:title" content="The Mill" />
+  <meta property="og:description" content="Browser-based, rules-enforced Magic: The Gathering multiplayer tabletop." />
+  <meta property="og:image" content="https://mill.wtf/og-image.png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:title" content="The Mill" />
+  <meta name="twitter:description" content="Browser-based, rules-enforced Magic: The Gathering multiplayer tabletop." />
+  <meta name="twitter:image" content="https://mill.wtf/og-image.png" />
   <link rel="icon" type="image/png" href="/the-mill-logo.png" />
   <title>The Mill — Sign In</title>
   <style>

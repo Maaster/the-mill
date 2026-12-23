@@ -247,7 +247,7 @@ export function createHttpRequestHandler(ctx, testRouteHandler = null) {
 
     if (siteAuth?.enabled && !siteAuth.isAuthenticated(request)) {
       const isPublicLoginAsset = (request.method === 'GET' || request.method === 'HEAD')
-        && (requestPath === '/the-mill-logo.png' || requestPath === '/favicon.ico')
+        && (requestPath === '/the-mill-logo.png' || requestPath === '/og-image.png' || requestPath === '/favicon.ico')
       if (!isPublicLoginAsset) {
         if (requestPath.startsWith('/api/')) {
           return respondJson(response, 401, { ok: false, error: 'Authentication required.' }, request)
