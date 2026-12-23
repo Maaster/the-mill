@@ -42,6 +42,9 @@ export function countedTargetOf(ability: Pick<LandActivatedAbility, 'instruction
 }
 
 const PERMANENT_FILTERS: [string, NonNullable<LandActivatedAbility['targetFilter']>][] = [
+  ['requireCreatureOrPlaneswalker', 'creatureOrPlaneswalker'],
+  ['requirePlaneswalker', 'planeswalker'],
+  ['requireCreatureOrEnchantment', 'creatureOrEnchantment'],
   ['requireArtifactOrEnchantment', 'artifactOrEnchantment'],
   ['requireArtifactOrCreature', 'artifactOrCreature'],
   ['requireCreatureOrArtifact', 'artifactOrCreature'],
@@ -369,6 +372,9 @@ export function createAbilityTargetChooser(deps: AbilityTargetChooserDeps) {
       : ability.targetArtifact && ability.targetNoncreature ? 'noncreature artifact'
       : ability.targetFilter === 'artifact' ? 'Artifact'
       : ability.targetFilter === 'artifactCreatureOrPlaneswalker' ? 'artifact, creature, or planeswalker'
+      : ability.targetFilter === 'creatureOrPlaneswalker' ? 'creature or planeswalker'
+      : ability.targetFilter === 'planeswalker' ? 'planeswalker'
+      : ability.targetFilter === 'creatureOrEnchantment' ? 'creature or enchantment'
       : ability.targetFilter === 'artifactOrCreature' ? 'artifact or creature'
       : ability.targetFilter === 'vehicle' ? 'Vehicle'
       : ability.targetFilter === 'artifactOrEnchantment' ? 'artifact or enchantment'
@@ -391,6 +397,9 @@ export function createAbilityTargetChooser(deps: AbilityTargetChooserDeps) {
               ? seat.isMine && permanent.card_faces?.length === 2
                 && permanent.card_faces.every((face) => /\bRoom\b/i.test(face.type_line ?? ''))
             : ability.targetFilter === 'artifactCreatureOrPlaneswalker' ? /\b(?:Artifact|Creature|Planeswalker)\b/i.test(typeLine)
+            : ability.targetFilter === 'creatureOrPlaneswalker' ? /\b(?:Creature|Planeswalker)\b/i.test(typeLine)
+            : ability.targetFilter === 'planeswalker' ? /\bPlaneswalker\b/i.test(typeLine)
+            : ability.targetFilter === 'creatureOrEnchantment' ? /\b(?:Creature|Enchantment)\b/i.test(typeLine)
             : ability.targetFilter === 'vehicle' ? /\bVehicle\b/i.test(typeLine)
             : ability.targetFilter === 'artifactOrEnchantment' ? /\b(?:Artifact|Enchantment)\b/i.test(typeLine)
             : ability.targetFilter === 'artifactOrCreature' ? /\b(?:Artifact|Creature)\b/i.test(typeLine)

@@ -509,14 +509,23 @@ export function createEffectDecisionControls(
       return orderControls(decision.options, disabled, onChoose, attachPreview)
     case 'distribute':
       return distributeControls(decision, disabled, onChoose)
-    case 'payCost':
+    case 'payCost': {
       // With hybrid mana, one button per affordable way to pay.
-      return [
+      const controls: HTMLElement[] = [
         ...(decision.ways && decision.ways.length > 0
           ? decision.ways.map((way) => button(way.label, disabled, () => onChoose({ value: way.value })))
           : [button(decision.payLabel, disabled || !decision.canPay, () => onChoose({ value: 'pay' }))]),
         button(decision.declineLabel, disabled, () => onChoose({ value: 'decline' })),
       ]
+      if (!decision.canPay && decision.mana && (!decision.ways || decision.ways.length === 0)) {
+        const hint = document.createElement('p')
+        hint.className = 'decision-pay-hint'
+        hint.style.cssText = 'margin:4px 0 0;font-size:11px;color:var(--muted);'
+        hint.textContent = 'Tap mana sources on the battlefield to float the required mana, then click Pay.'
+        controls.push(hint)
+      }
+      return controls
+    }
     case 'chooseObjects':
     case 'chooseMode': {
       const options = decision.type === 'chooseObjects'

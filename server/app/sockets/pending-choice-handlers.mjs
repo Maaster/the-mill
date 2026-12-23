@@ -4,6 +4,7 @@ import { resumeHaltedProcedure } from '../../engine/index.mjs'
 import { getRedactedFaceDownStackLabel, isFaceDownStackItem } from '../../faces/face-down-identity.mjs'
 import { finalizeProcedureStepResult } from '../../rules-resolution/choice-dispatch.mjs'
 import {
+  beginInspection,
   resolveCascade,
   resolveDiscover,
   resolveInspection,
@@ -345,7 +346,22 @@ export function registerPendingChoiceHandlers(socket, ctx) {
       delete turnState.pendingInspectionReturnPrioritySeatId
       turnState.passedPrioritySeatIds = []
       delete turnState.pendingInspectionStackObjectId
-      if (!pendingResolution && turnState.pendingProcedure?.halted) {
+      // Resume any queued explores (e.g. Hakbal of the Surging Soul exploring multiple Merfolk)
+      while (Array.isArray(turnState.queuedExplores) && turnState.queuedExplores.length > 0 && !seat.pendingInspection) {
+        const nextExplore = turnState.queuedExplores.shift()
+        const exploreSeat = seats.find((s) => s.id === nextExplore?.seatId && !s.isEliminated)
+        if (!exploreSeat) continue
+        const nextRes = beginInspection(exploreSeat, 'explore', 1, nextExplore.creatureCardId)
+        if (!nextRes?.ok || nextRes.completed) continue
+        turnState.pendingInspectionSeatId = exploreSeat.id
+        break
+      }
+      if (Array.isArray(turnState.queuedExplores) && turnState.queuedExplores.length === 0) {
+        delete turnState.queuedExplores
+      }
+      if (turnState.pendingInspectionSeatId) {
+        response.waitingForChoice = true
+      } else if (!pendingResolution && turnState.pendingProcedure?.halted) {
         const finalized = resumeAndFinalizeHaltedProcedure(ctx, seat, response.ruleEvents)
         if (finalized) {
           if (!finalized.ok) return respond(acknowledge, finalized)

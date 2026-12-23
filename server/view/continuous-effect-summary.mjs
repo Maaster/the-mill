@@ -28,6 +28,22 @@ function formatEffectDuration(duration) {
   }
 }
 
+function formatProtectionQuality(quality) {
+  if (typeof quality === 'string') return quality
+  if (quality && typeof quality === 'object') {
+    if (quality.kind === 'hasCounter' && typeof quality.counterType === 'string') {
+      return `permanents with ${quality.counterType} counters on them`
+    }
+    if (quality.kind === 'manaValueOtherThanChosenNumber') {
+      return 'each mana value other than the chosen number'
+    }
+    if (typeof quality.label === 'string' && quality.label.trim()) return quality.label.trim()
+    if (typeof quality.text === 'string' && quality.text.trim()) return quality.text.trim()
+    if (typeof quality.type === 'string' && quality.type.trim()) return quality.type.trim()
+  }
+  return String(quality)
+}
+
 function describeContinuousOperation(operation) {
   if (!operation || typeof operation.type !== 'string') return null
   switch (operation.type) {
@@ -52,7 +68,7 @@ function describeContinuousOperation(operation) {
       return typeof operation.keyword === 'string' ? `Loses ${operation.keyword}` : null
     case 'addProtection':
       return Array.isArray(operation.protections) && operation.protections.length > 0
-        ? `Protection from ${operation.protections.join(', ')}`
+        ? `Protection from ${operation.protections.map(formatProtectionQuality).join(', ')}`
         : null
     case 'addHexproofFrom':
       return Array.isArray(operation.qualities) && operation.qualities.length > 0

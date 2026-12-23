@@ -106,6 +106,13 @@ export const inspectLibrary = defineOp({
     const exploredLand = step.mode === 'explore'
       ? (topBeforeExplore ? /\bLand\b/i.test(String(topBeforeExplore.type_line ?? '').split('//', 1)[0]) : null)
       : undefined
+    // If an earlier explore inspection is still open (e.g. Hakbal exploring multiple Merfolk),
+    // queue this explore so it runs right after the player resolves the current one.
+    if (step.mode === 'explore' && seat.pendingInspection) {
+      ctx.turnState.queuedExplores ??= []
+      ctx.turnState.queuedExplores.push({ seatId: seat.id, creatureCardId })
+      return undefined
+    }
     const response = step.mode === 'explore'
       ? beginInspection(seat, 'explore', 1, creatureCardId)
       : beginInspection(seat, step.mode, count)

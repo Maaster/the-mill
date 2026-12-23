@@ -384,7 +384,7 @@ export type LandActivatedAbility = {
   minimumX?: number
   targetFilter?: 'creature' | 'land' | 'nonbasic-land' | 'nonlandPermanent' | 'vehicle'
     | 'artifactOrEnchantment' | 'artifactOrEnchantmentOrNonbasicLand' | 'permanent'
-    | 'artifactCreatureOrPlaneswalker' | 'artifactOrCreature' | 'artifactOrLand'
+    | 'artifactCreatureOrPlaneswalker' | 'creatureOrPlaneswalker' | 'planeswalker' | 'artifactOrCreature' | 'artifactOrLand'
     | 'artifact' | 'artifactCreature' | 'noncreatureArtifact' | 'creatureOrEnchantment'
     | 'instantOrSorcery' | 'playerOrPlaneswalker' | 'room' | 'anyDamageTarget' | 'anyPermanent'
   targetController?: 'controller' | 'opponent'

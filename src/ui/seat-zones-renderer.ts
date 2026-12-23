@@ -92,12 +92,22 @@ export function createSeatZonesRenderer(deps: SeatZonesRendererDeps) {
       count?: number
       card: SeatSnapshot['commanderCard']
     }[] = [
-      { name: 'commander', label: 'Commander', counter: 'commander', count: seat.commanderCount, card: seat.commanderCard },
+      {
+        name: 'commander',
+        label: 'Commander',
+        counter: 'commander',
+        count: (seat.commanderCard?.id && seat.commanderCastCounts?.[seat.commanderCard.id] !== undefined)
+          ? seat.commanderCastCounts[seat.commanderCard.id]
+          : (seat.commanderCount ?? 0),
+        card: seat.commanderCard,
+      },
       {
         name: 'companion',
         label: seat.partnerCommanderCard ? 'Partner Commander' : seat.companionCard ? 'Companion' : 'Partner Commander',
         counter: 'partner',
-        count: seat.partnerCount,
+        count: (seat.partnerCommanderCard?.id && seat.commanderCastCounts?.[seat.partnerCommanderCard.id] !== undefined)
+          ? seat.commanderCastCounts[seat.partnerCommanderCard.id]
+          : (seat.partnerCount ?? 0),
         card: seat.partnerCommanderCard ?? seat.companionCard,
       },
       {

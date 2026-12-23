@@ -63,8 +63,9 @@ function queueLandManaSpendTriggers(seats, turnState, card, spell, stackObjectId
       && isCreatureSpell
       && (effect.spellType === 'dragon'
         ? hasCreatureSubtype(spell, 'Dragon')
-        : getSeatCommanders(sourceSeat, seats)
-          .some((commander) => commander && sharesCreatureType(spell, commander)))) {
+        : (isCommander && sharesCreatureType(spell, spell))
+          || getSeatCommanders(sourceSeat, seats)
+            .some((commander) => commander && sharesCreatureType(spell, commander)))) {
       instructions = [scryProgram(sourceSeat.id, effect.count ?? 1)]
     } else if (effect.type === 'copyRedInstantSorcery'
       && isInstantOrSorcery
@@ -99,10 +100,13 @@ function queueLandManaSpendTriggers(seats, turnState, card, spell, stackObjectId
     if (effect.type === SPELL_PROGRAM) instructions = spellProgramInstructions(seats, turnState, effect, spell, source.sourceSeatId, source.sourceCardId)
     if (!instructions) continue
     seen.add(key)
+    const sourceLand = (sourceSeat.battlefieldCards ?? []).find((item) => item.id === source.sourceCardId)
     const sourceCardSnapshot = {
       id: source.sourceCardId,
       name: source.sourceCardName,
-      type_line: 'Land',
+      type_line: sourceLand?.type_line ?? 'Land',
+      ...(sourceLand?.imageUrl ? { imageUrl: sourceLand.imageUrl } : {}),
+      ...(sourceLand?.scryfall_uri ? { scryfall_uri: sourceLand.scryfall_uri } : {}),
     }
     // (One event for a source, which each of its triggers matches once.)
     if (!events.some((event) => event.sourceCardId === source.sourceCardId)) events.push({
