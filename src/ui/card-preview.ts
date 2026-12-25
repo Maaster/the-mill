@@ -1,5 +1,6 @@
 import { sanitizeCardImageUrl } from '../domain/card-lookup.ts'
 import { renderCardInspectDetailsInto, type CardInspectData } from './card-inspect.ts'
+import { isLandscapeCardFace } from './card-view.ts'
 
 type CardInspectDetailsSource = CardInspectData | (() => CardInspectData | null) | null | undefined
 
@@ -38,6 +39,9 @@ export function createCardPreview() {
     const resolved = typeof hoveredDetailsSource === 'function'
       ? hoveredDetailsSource()
       : hoveredDetailsSource ?? null
+    const isLandscape = hoveredCard?.dataset.landscapeCard === 'true' || isLandscapeCardFace(resolved)
+    layout.classList.toggle('is-landscape', isLandscape)
+    image.classList.toggle('is-landscape', isLandscape)
     if (resolved) {
       renderCardInspectDetailsInto(infoPanel, resolved, { compact: true })
       infoPanel.hidden = false
@@ -66,7 +70,9 @@ export function createCardPreview() {
     imageUrl: string,
     name: string,
     details?: CardInspectDetailsSource,
+    options?: { ctrlKey?: boolean },
   ): void {
+    if (options?.ctrlKey) ctrlKeyHeld = true
     hoveredCard = element
     hoveredDetailsSource = details ?? null
     image.src = sanitizeCardImageUrl(imageUrl)

@@ -7,6 +7,7 @@ import {
   type CardInspectRelation,
   type InspectableCard,
 } from '../domain/card-inspect-model.ts'
+import { isLandscapeCardFace } from './card-view.ts'
 
 export {
   buildCardInspectData,
@@ -245,11 +246,19 @@ export function createCardInspectDialog(deps: {
   let currentFrontUrl = ''
   let currentBackUrl = ''
   let showingBack = false
+  let currentData: CardInspectData | null = null
 
   function updateArt(): void {
     const activeUrl = showingBack && currentBackUrl ? currentBackUrl : currentFrontUrl
     artImage.src = activeUrl ? sanitizeCardImageUrl(activeUrl) : ''
     artImage.hidden = !activeUrl
+    const landscape = Boolean(
+      activeUrl
+      && currentData
+      && isLandscapeCardFace({ ...currentData, isTransformed: showingBack }),
+    )
+    artImage.classList.toggle('is-landscape', landscape)
+    artImage.parentElement?.classList.toggle('is-landscape', landscape)
     flipButton.hidden = !currentBackUrl
     flipButton.textContent = showingBack ? 'Show front face' : 'Show back face'
   }
@@ -290,6 +299,7 @@ export function createCardInspectDialog(deps: {
   }
 
   function renderData(data: CardInspectData): void {
+    currentData = data
     titleEl.textContent = data.name
     const rawFront = data.frontImageUrl ?? data.imageUrl ?? ''
     const rawBack = data.backImageUrl ?? ''

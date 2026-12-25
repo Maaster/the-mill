@@ -1,21 +1,52 @@
 import type { SeatSnapshot, ServerResponse, TurnState } from '../models.ts'
+import type { CardInspectData } from '../domain/card-inspect-model.ts'
 import { sanitizeCardImageUrl } from '../domain/card-lookup.ts'
 import type { TableSocket } from '../services/socket.ts'
+import type { createCardPreview } from './card-preview.ts'
+import { isLandscapeCardFace } from './card-view.ts'
+
+type CardPreview = ReturnType<typeof createCardPreview>
 
 export type PlanechaseAndSubgameHudParams = {
   turnState: TurnState
+  seats?: SeatSnapshot[]
   mine: SeatSnapshot | undefined
   isConnected: boolean
   isReadOnly?: boolean
   socket: TableSocket
+  cardPreview?: CardPreview
+  getSeatDisplayName?: (seat: Pick<SeatSnapshot, 'id' | 'playerName'>) => string
+}
+
+function buildPlanarInspectData(plane: NonNullable<TurnState['activePlanes']>[number]): CardInspectData {
+  return {
+    cardId: plane.id,
+    name: plane.name,
+    zoneLabel: 'Active Plane · Command Zone',
+    imageUrl: plane.imageUrl ?? '',
+    frontImageUrl: plane.imageUrl ?? '',
+    currentTypeLine: plane.type_line,
+    printedTypeLine: plane.type_line,
+    faces: [{
+      name: plane.name,
+      typeLine: plane.type_line,
+      oracleText: plane.oracle_text,
+      imageUrl: plane.imageUrl,
+    }],
+    affectingThis: [],
+    affectedByThis: [],
+  }
 }
 
 export function renderPlanechaseAndSubgameHud({
   turnState,
+  seats = [],
   mine,
   isConnected,
   isReadOnly = false,
   socket,
+  cardPreview,
+  getSeatDisplayName = (s) => s.playerName || `Seat ${s.id}`,
 }: PlanechaseAndSubgameHudParams): void {
   const subgameBanner = document.querySelector<HTMLElement>('#subgame-banner')
   const depth = turnState.subgameDepth ?? 0
@@ -43,12 +74,76 @@ export function renderPlanechaseAndSubgameHud({
   const showPlanechaseBanner = planechaseEnabled && turnState.gameStarted === true && activePlanes.length > 0
   if (planechaseBanner) {
     planechaseBanner.hidden = !showPlanechaseBanner
+    let latestPlaneForPreview = activePlanes[0] ?? null
+    ;(planechaseBanner as HTMLElement & { __activePlane?: typeof latestPlaneForPreview }).__activePlane = latestPlaneForPreview
+    if (cardPreview && planechaseBanner.dataset.previewBound !== 'true') {
+      planechaseBanner.dataset.previewBound = 'true'
+      planechaseBanner.dataset.landscapeCard = 'true'
+      planechaseBanner.addEventListener('pointerenter', (event) => {
+        const active = (planechaseBanner as HTMLElement & { __activePlane?: typeof latestPlaneForPreview }).__activePlane
+        if (!active?.imageUrl) return
+        const ctrlHeld = 'ctrlKey' in event && (event as MouseEvent).ctrlKey === true
+        planechaseBanner.dataset.landscapeCard = String(isLandscapeCardFace(active))
+        cardPreview.setHoveredCard(
+          planechaseBanner,
+          active.imageUrl,
+          active.name,
+          () => {
+            const cur = (planechaseBanner as HTMLElement & { __activePlane?: typeof latestPlaneForPreview }).__activePlane
+            return cur ? buildPlanarInspectData(cur) : null
+          },
+          { ctrlKey: ctrlHeld },
+        )
+      })
+      planechaseBanner.addEventListener('pointerleave', () => {
+        if (cardPreview.getHoveredCard() === planechaseBanner) {
+          cardPreview.clearWithin(planechaseBanner)
+        }
+      })
+    } else if (cardPreview && cardPreview.getHoveredCard() === planechaseBanner) {
+      if (latestPlaneForPreview?.imageUrl) {
+        planechaseBanner.dataset.landscapeCard = String(isLandscapeCardFace(latestPlaneForPreview))
+        cardPreview.setHoveredCard(
+          planechaseBanner,
+          latestPlaneForPreview.imageUrl,
+          latestPlaneForPreview.name,
+          () => buildPlanarInspectData(latestPlaneForPreview),
+        )
+      } else {
+        cardPreview.clearWithin(planechaseBanner)
+      }
+    }
     if (showPlanechaseBanner) {
       const currentPlane = activePlanes[0]
       const labelEl = planechaseBanner.querySelector<HTMLElement>('#planechase-banner-label')
       if (labelEl) {
         const deckRemaining = turnState.planarDeckCount ?? 0
-        labelEl.textContent = `PLANE: ${currentPlane.name} (${currentPlane.type_line}) · Deck ${deckRemaining}`
+        const namesLabel = activePlanes.length > 1
+          ? `PLANES: ${activePlanes.map((p) => p.name).join(' & ')}`
+          : `PLANE: ${currentPlane.name} (${currentPlane.type_line})`
+        labelEl.textContent = `${namesLabel} · Deck ${deckRemaining}`
+        labelEl.title = 'Hold Ctrl while hovering to view active Plane card'
+      }
+      const choiceChipsEl = planechaseBanner.querySelector<HTMLElement>('#planechase-choice-chips')
+      if (choiceChipsEl) {
+        const rawChoices = turnState.planarPlayerChoices ?? {}
+        const choiceEntries = Object.entries(rawChoices).filter(([, val]) => val === 'greenAnchor' || val === 'redWaterfall')
+        choiceChipsEl.replaceChildren()
+        choiceChipsEl.hidden = choiceEntries.length === 0
+        for (const [rawSeatId, choiceVal] of choiceEntries) {
+          const seatId = Number(rawSeatId)
+          const seat = seats.find((s) => s.id === seatId)
+          if (seat?.isEliminated) continue
+          const playerName = seat ? getSeatDisplayName(seat) : `Seat ${seatId}`
+          const isGreen = choiceVal === 'greenAnchor'
+          const chip = document.createElement('span')
+          chip.className = `planechase-choice-chip ${isGreen ? 'is-green-anchor' : 'is-red-waterfall'}`
+          chip.textContent = `${playerName}: ${isGreen ? '⚓ +1 Land' : '🌊 +2/+0 Haste'}`
+          chip.title = isGreen
+            ? `${playerName} chose Green Anchor (may play an additional land each turn)`
+            : `${playerName} chose Red Waterfall (creatures get +2/+0 and have haste)`
+          choiceChipsEl.append(chip)
+        }
       }
       const dieBadge = planechaseBanner.querySelector<HTMLElement>('#planechase-die-badge')
       if (dieBadge) {
@@ -89,12 +184,19 @@ export function renderPlanechaseAndSubgameHud({
           for (const plane of activePlanes) {
             const cardWrap = document.createElement('article')
             cardWrap.className = 'planechase-card-detail'
+            const landscape = isLandscapeCardFace(plane)
+            if (landscape) cardWrap.classList.add('is-landscape')
             if (plane.imageUrl) {
+              const imgWrap = document.createElement('div')
+              imgWrap.className = `planechase-card-image-wrap${landscape ? ' is-landscape' : ''}`
               const img = document.createElement('img')
-              img.className = 'planechase-card-image'
+              img.className = `planechase-card-image${landscape ? ' is-landscape' : ''}`
               img.src = sanitizeCardImageUrl(plane.imageUrl)
               img.alt = plane.name
-              cardWrap.append(img)
+              if (landscape) img.dataset.landscapeCard = 'true'
+              cardPreview?.attach(img, plane.imageUrl, plane.name, () => buildPlanarInspectData(plane))
+              imgWrap.append(img)
+              cardWrap.append(imgWrap)
             }
             const meta = document.createElement('div')
             meta.className = 'planechase-card-meta'

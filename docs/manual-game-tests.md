@@ -54,4 +54,12 @@ Agents: add an entry (via your batch record in `docs/batches/`) only when a chan
 
 14. Play digitally feasible Un-set cards (`Krark's Other Thumb`, `Squirrel-Powered Scheme`, `Sword of Dungeons & Dragons`, `AWOL`, `Rare-B-Gone`, `Now I Know My ABC's`) and verify die-roll replacements/modifiers, rarity/name filters, and permanent exile resolve cleanly through the effect engine.
 
+## Planechase & Tabletop UX (v1.2.0)
+
+15. Start a Planechase game and hold `CTRL` while hovering `#planechase-banner` (or a `Room`, `Split`, or `Battle` card): verify the `CTRL` preview rotates horizontal card artwork 90° clockwise so it reads upright.
+16. With an effect that reveals or lets you look at the top card of your library (e.g. `Augur of Autumn` or `Windriddle Palaces`), hover your library zone while holding `CTRL` and verify the top card opens in the `CTRL` preview.
+17. On `Two Streams Facility`, verify every player's chosen mode (`⚓ +1 Land` or `🌊 +2/+0 Haste`) appears as chips in `#planechase-banner` and logs to History/`#table-notice`, and rolling `CHAOS` inverts all players' choices.
+18. Resolve a Scry or Surveil effect and verify both `#table-notice` and the History drawer report the exact split (e.g. `1 on top, 2 on bottom` / `1 to graveyard, 1 on top`).
+19. Open the `Table` drawer and click **Ability badges: Added** → **Ability badges: All**; verify creatures on the battlefield display badges for all of their keyword abilities.
+
 <!-- batches:end -->

@@ -44,6 +44,58 @@ export type CardStatsLike = {
   type_line?: string | null
 }
 
+export type LandscapeInspectLike = {
+  type_line?: string | null
+  typeLine?: string | null
+  printedTypeLine?: string | null
+  currentTypeLine?: string | null
+  backImageUrl?: string | null
+  isTransformed?: boolean | null
+  isFaceDown?: boolean | null
+  isFaceDownPeek?: boolean | null
+  peekTypeLine?: string | null
+  imageUrl?: string | null
+  keywords?: readonly string[] | null
+  faces?: readonly { typeLine?: string; oracleText?: string }[] | null
+}
+
+/**
+ * Returns true when the currently displayed card scan is printed sideways in landscape
+ * orientation in Scryfall's vertical card frame (requiring a 90° clockwise rotation to read upright):
+ * - Plane and Phenomenon cards
+ * - Battle front faces (before transforming)
+ * - Single-faced Room cards ("Enchantment — Room // Enchantment — Room")
+ * - Single-faced Split spells ("Instant/Sorcery // Instant/Sorcery" without Aftermath, Adventure, or Omen)
+ */
+export function isLandscapeCardFace(card: LandscapeInspectLike | null | undefined): boolean {
+  if (!card || card.isFaceDown || card.imageUrl === '/card-back.webp') return false
+  const rawType = String(
+    (card.isFaceDownPeek && card.peekTypeLine)
+      ? card.peekTypeLine
+      : (card.printedTypeLine ?? card.type_line ?? card.typeLine ?? card.currentTypeLine ?? ''),
+  ).trim()
+  if (!rawType) return false
+
+  if (/\bPhenomenon\b/i.test(rawType)) return true
+  if (/\bPlane\b/i.test(rawType) && !/\bPlaneswalker\b/i.test(rawType)) return true
+
+  const faceParts = rawType.split(/\s*\/\/\s*/)
+  if (!card.isTransformed && /\bBattle\b/i.test(faceParts[0] ?? '')) return true
+
+  const hasSeparateBackImage = Boolean(card.backImageUrl && card.backImageUrl !== card.imageUrl)
+  if (!hasSeparateBackImage && faceParts.length >= 2) {
+    if (faceParts.every((part) => /\bRoom\b/i.test(part))) return true
+    const hasAftermath = (card.keywords ?? []).some((kw) => /^Aftermath$/i.test(String(kw)))
+      || (card.faces ?? []).some((f) => /\bAftermath\b/i.test(f.oracleText ?? ''))
+    const allInstantOrSorcery = faceParts.every((part) =>
+      /\b(?:Instant|Sorcery)\b/i.test(part)
+      && !/\b(?:Adventure|Omen)\b/i.test(part))
+    if (allInstantOrSorcery && !hasAftermath) return true
+  }
+
+  return false
+}
+
 /** Resolve the displayed image URL (respecting face-down and transformed states). */
 export function resolveCardImageUrl(card: CardImageLike): string {
   if (card.isFaceDown) return '/card-back.webp'
@@ -150,5 +202,8 @@ export function attachCardViewPreview(opts: {
       )
       : undefined
 
+  if (isLandscapeCardFace(inspectCard)) {
+    element.dataset.landscapeCard = 'true'
+  }
   cardPreview.attach(element, imageUrl, name, resolver)
 }

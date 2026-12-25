@@ -160,6 +160,48 @@ function sanitizePlanechaseAndSubgameTurnState(savedTurnState, seats) {
     if (savedTurnState.phenomenonAwaitingPlaneswalk === true) {
       out.phenomenonAwaitingPlaneswalk = true
     }
+    if (typeof savedTurnState.phenomenonTriggerPendingQueue === 'string' && savedTurnState.phenomenonTriggerPendingQueue.length > 0) {
+      out.phenomenonTriggerPendingQueue = savedTurnState.phenomenonTriggerPendingQueue.slice(0, 80)
+    }
+    if (savedTurnState.chaoticAetherActive === true) {
+      out.chaoticAetherActive = true
+    }
+    if (savedTurnState.planarPlayerChoices && typeof savedTurnState.planarPlayerChoices === 'object') {
+      const sanitizedChoices = {}
+      for (const [rawSeatId, val] of Object.entries(savedTurnState.planarPlayerChoices)) {
+        const sid = Number(rawSeatId)
+        if (Number.isSafeInteger(sid) && seatIds.has(sid) && (val === 'greenAnchor' || val === 'redWaterfall')) {
+          sanitizedChoices[sid] = val
+        }
+      }
+      if (Object.keys(sanitizedChoices).length > 0) {
+        out.planarPlayerChoices = sanitizedChoices
+      }
+    }
+  }
+  if (savedTurnState?.queuedExtraSteps && typeof savedTurnState.queuedExtraSteps === 'object') {
+    const q = savedTurnState.queuedExtraSteps
+    if (Number.isSafeInteger(q.turnNumber)) {
+      out.queuedExtraSteps = {
+        turnNumber: q.turnNumber,
+        pending: Array.isArray(q.pending)
+          ? q.pending.slice(0, 30).map((e) => ({
+            after: String(e?.after ?? ''),
+            steps: Array.isArray(e?.steps) ? e.steps.filter((s) => typeof s === 'string').slice(0, 30) : [],
+          }))
+          : [],
+        running: q.running && typeof q.running === 'object'
+          ? {
+            after: String(q.running.after ?? ''),
+            steps: Array.isArray(q.running.steps) ? q.running.steps.filter((s) => typeof s === 'string').slice(0, 30) : [],
+          }
+          : null,
+        began: {
+          upkeep: Number.isSafeInteger(q.began?.upkeep) ? q.began.upkeep : 0,
+          endStep: Number.isSafeInteger(q.began?.endStep) ? q.began.endStep : 0,
+        },
+      }
+    }
   }
   if (Array.isArray(savedTurnState?.subgameStack) && savedTurnState.subgameStack.length > 0) {
     out.subgameStack = savedTurnState.subgameStack

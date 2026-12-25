@@ -7,7 +7,11 @@ import { sanitizeCardImageUrl } from '../domain/card-lookup.ts'
 import type { createCardPreview } from './card-preview.ts'
 import { BATTLEFIELD_CARD_HEIGHT, BATTLEFIELD_CARD_WIDTH } from '../domain/card-placement.ts'
 import { getDungeonRooms, isDungeonCard } from '../../shared/dungeon-rooms.ts'
-import { getClassLevelLabel } from '../../shared/class-level.ts'
+import {
+  buildBattlefieldKeywordBadges,
+  loadShowAllAbilityBadgesPreference,
+  saveShowAllAbilityBadgesPreference,
+} from './battlefield-badges.ts'
 
 type CardPreview = ReturnType<typeof createCardPreview>
 
@@ -57,6 +61,26 @@ export function createBattlefieldRenderer(deps: BattlefieldRendererDeps) {
     adjustCardNumberCounter,
     adjustCardPowerToughness,
   } = deps
+
+  let showAllAbilityBadges = loadShowAllAbilityBadgesPreference()
+  const toggleAllAbilityBadgesBtn = document.querySelector<HTMLButtonElement>('#toggle-all-ability-badges')
+  function syncAbilityBadgesToggleBtn(): void {
+    if (!toggleAllAbilityBadgesBtn) return
+    toggleAllAbilityBadgesBtn.textContent = showAllAbilityBadges ? 'Ability badges: All' : 'Ability badges: Added'
+    toggleAllAbilityBadgesBtn.setAttribute('aria-pressed', String(showAllAbilityBadges))
+    toggleAllAbilityBadgesBtn.classList.toggle('is-active', showAllAbilityBadges)
+  }
+  syncAbilityBadgesToggleBtn()
+  if (toggleAllAbilityBadgesBtn) {
+    toggleAllAbilityBadgesBtn.addEventListener('click', () => {
+      showAllAbilityBadges = !showAllAbilityBadges
+      saveShowAllAbilityBadgesPreference(showAllAbilityBadges)
+      syncAbilityBadgesToggleBtn()
+      for (const seat of store.getSeats()) {
+        renderBattlefield(seat)
+      }
+    })
+  }
 
   function setLinkedHoverCards(sourceCardId: string | null): void {
     document.querySelectorAll<HTMLElement>('.face-up-card.is-linked-hover').forEach((el) => {
@@ -411,72 +435,10 @@ export function createBattlefieldRenderer(deps: BattlefieldRendererDeps) {
         counterDisplay.title = `${minusOneCounterCount} -1/-1 counter${minusOneCounterCount === 1 ? '' : 's'}`
         cardButton.append(counterDisplay)
       }
-      const keywordBadges: HTMLElement[] = []
-      const classLevelLabel = getClassLevelLabel(card)
-      if (classLevelLabel) {
-        const classLevelBadge = document.createElement('span')
-        classLevelBadge.className = 'card-keyword-counter'
-        classLevelBadge.textContent = classLevelLabel
-        classLevelBadge.setAttribute('aria-label', classLevelLabel)
-        keywordBadges.push(classLevelBadge)
-      }
-      for (const [counterName, counterCount] of [
-        ['Fade', card.fadeCounters],
-        ['Time', card.timeCounters],
-        ['Age', card.ageCounters],
-        ['Charge', card.chargeCounters],
-        ['Mining', card.miningCounters],
-        ['Hatchling', card.hatchlingCounters],
-        ['Luck', card.luckCounters],
-        ['Depletion', card.depletionCounters],
-        ['Level', card.levelCounters],
-        ['Indestructible', card.indestructibleCounters],
-      ] as readonly (readonly [string, number | undefined])[]) {
-        if (typeof counterCount !== 'number' || !Number.isInteger(counterCount) || counterCount <= 0) continue
-        const counterDisplay = document.createElement('span')
-        counterDisplay.className = 'card-keyword-counter'
-        counterDisplay.textContent = `${counterName} ${counterCount}`
-        counterDisplay.setAttribute('aria-label', `${counterCount} ${counterName.toLowerCase()} counter${counterCount === 1 ? '' : 's'}`)
-        keywordBadges.push(counterDisplay)
-      }
-      if (card.counters && typeof card.counters === 'object') {
-        for (const [kind, count] of Object.entries(card.counters)) {
-          if (typeof count !== 'number' || !Number.isInteger(count) || count <= 0) continue
-          const lower = kind.toLocaleLowerCase('en')
-          if (['+1/+1', '-1/-1', 'loyalty', 'defense', 'fade', 'time', 'age', 'charge', 'mining', 'hatchling', 'luck', 'depletion', 'level', 'indestructible'].includes(lower)) continue
-          const label = kind.charAt(0).toUpperCase() + kind.slice(1)
-          const counterDisplay = document.createElement('span')
-          counterDisplay.className = 'card-keyword-counter'
-          counterDisplay.textContent = `${label} ${count}`
-          counterDisplay.setAttribute('aria-label', `${count} ${lower} counter${count === 1 ? '' : 's'}`)
-          keywordBadges.push(counterDisplay)
-        }
-      }
-      if (!showFaceDownBack && Array.isArray(card.activeEffects) && card.activeEffects.length > 0) {
-        const seenModLabels = new Set<string>()
-        for (const eff of card.activeEffects) {
-          const desc = String(eff.description ?? '').trim()
-          if (!desc) continue
-          const short = desc.length > 22 ? `${desc.slice(0, 20)}…` : desc
-          if (seenModLabels.has(short) || keywordBadges.length >= 6) continue
-          seenModLabels.add(short)
-          const modBadge = document.createElement('span')
-          modBadge.className = 'card-keyword-counter card-modifier-badge'
-          modBadge.textContent = short
-          modBadge.title = eff.sourceName ? `${eff.sourceName}: ${desc}` : desc
-          modBadge.setAttribute('aria-label', modBadge.title)
-          keywordBadges.push(modBadge)
-        }
-      }
-      if (!showFaceDownBack && ((card.powerModifier ?? 0) !== 0 || (card.toughnessModifier ?? 0) !== 0) && keywordBadges.length < 6) {
-        const pm = card.powerModifier ?? 0
-        const tm = card.toughnessModifier ?? 0
-        const modBadge = document.createElement('span')
-        modBadge.className = 'card-keyword-counter card-modifier-badge'
-        modBadge.textContent = `${pm >= 0 ? '+' : ''}${pm}/${tm >= 0 ? '+' : ''}${tm}`
-        modBadge.title = `Stat modifier ${modBadge.textContent}`
-        keywordBadges.push(modBadge)
-      }
+      const keywordBadges = buildBattlefieldKeywordBadges(card, {
+        showFaceDownBack,
+        showAllAbilityBadges,
+      })
       if (keywordBadges.length > 0) {
         const rail = document.createElement('div')
         rail.className = 'card-keyword-counters-rail'

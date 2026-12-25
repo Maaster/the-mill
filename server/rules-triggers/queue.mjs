@@ -212,6 +212,8 @@ function queueTriggeredAbilitiesInner(seats, turnState, rawEvents, definitions =
         && definition.sourceZone !== 'grinning-totem'
         // B28: a commander's ability that works from the command zone.
         && definition.sourceZone !== 'command'
+        // CR 901 / CR 311.5: an active or departing Plane/Phenomenon in the command zone.
+        && definition.sourceZone !== 'plane'
         && event.cardId !== definition.sourceCardId
         && event.sourceCardId !== definition.sourceCardId
         // CR 603.2 / 704.3: a creature dealt lethal damage was on the battlefield when damaged before SBAs moved it.
@@ -843,6 +845,9 @@ function queueTriggeredAbilitiesInner(seats, turnState, rawEvents, definitions =
   if (queuedAbilityEvents.length > 0) targetEvents.push(...queuedAbilityEvents)
   const targetTriggerCount = targetEvents.length > 0
     ? queueTriggeredAbilities(seats, turnState, targetEvents, definitions) : 0
+  if (turnState?.phenomenonTriggerPendingQueue) {
+    delete turnState.phenomenonTriggerPendingQueue
+  }
   for (const event of events) {
     if (event.type !== 'permanent-entered') continue
     const entered = findBattlefieldCard(seats, event.cardId)?.card

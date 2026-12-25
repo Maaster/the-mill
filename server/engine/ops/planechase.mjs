@@ -3,6 +3,7 @@
 
 import {
   countExtraPlanarDice,
+  getPlanarControllerSeatId,
   hasPlaneswalkLookTopTwo,
   isPlaneCard,
   performPlaneswalk,
@@ -10,7 +11,8 @@ import {
   rollPlanarDieFace,
   triggerChaosEnsues,
 } from '../planechase.mjs'
-import { getCardRuleDefinition } from '../../card-rules.mjs'
+import { getCardRuleDefinition, refreshBattlefieldRuleEffects } from '../../card-rules.mjs'
+import { randomInt } from '../random.mjs'
 import { PLAYER_REF, resolvePlayer } from '../refs.mjs'
 import { boolean, literal, optional, union } from '../schema.mjs'
 import { defineOp } from './define.mjs'
@@ -100,10 +102,71 @@ export const planeswalk = defineOp({
   decides: true,
   fields: {
     optional: optional(boolean()),
+    mode: optional(union(literal('interplanarTunnel'), literal('spatialMerging'))),
   },
   execute(ctx, step, { state, answer } = {}) {
     const seatId = ctx.stackObject.controllerSeatId
     if (!ctx.turnState || ctx.turnState.planechaseEnabled !== true) return undefined
+    const controllerSeatId = getPlanarControllerSeatId(ctx.seats, ctx.turnState) ?? seatId
+    const deck = ctx.turnState.planechaseSharedDeck !== false
+      ? (ctx.turnState.planarDeck ?? [])
+      : ((ctx.seats ?? []).find((s) => s.id === controllerSeatId)?.planarDeck ?? [])
+
+    if (step.mode === 'spatialMerging') {
+      const revealedPlanes = []
+      const otherRevealed = []
+      while (deck.length > 0 && revealedPlanes.length < 2) {
+        const next = deck.shift()
+        if (isPlaneCard(next)) revealedPlanes.push(next)
+        else otherRevealed.push(next)
+      }
+      for (const card of otherRevealed) deck.push(card)
+      if (revealedPlanes.length > 0) {
+        performPlaneswalk(ctx.seats, ctx.turnState, seatId, { arrivedCards: revealedPlanes }, ctx.events)
+      }
+      return undefined
+    }
+
+    if (step.mode === 'interplanarTunnel') {
+      if (state?.stage === 'interplanarPick') {
+        const pickedIdx = Number(answer?.value)
+        const planes = state.planes ?? []
+        const chosen = (Number.isSafeInteger(pickedIdx) && planes[pickedIdx]) ? planes[pickedIdx] : planes[0]
+        const rest = [...planes.filter((p) => p?.id !== chosen?.id), ...(state.others ?? [])]
+        for (let i = rest.length - 1; i > 0; i -= 1) {
+          const j = randomInt(i + 1)
+          ;[rest[i], rest[j]] = [rest[j], rest[i]]
+        }
+        if (chosen) deck.unshift(chosen)
+        for (const card of rest) deck.push(card)
+        return undefined
+      }
+      const planes = []
+      const others = []
+      while (deck.length > 0 && planes.length < 5) {
+        const next = deck.shift()
+        if (isPlaneCard(next)) planes.push(next)
+        else others.push(next)
+      }
+      if (planes.length === 0) {
+        for (const card of others) deck.push(card)
+        return undefined
+      }
+      if (planes.length === 1) {
+        deck.unshift(planes[0])
+        for (const card of others) deck.push(card)
+        return undefined
+      }
+      return {
+        decision: {
+          type: 'chooseOption',
+          chooserSeatId: seatId,
+          prompt: 'Interplanar Tunnel: Choose a revealed Plane card to put on top of the planar deck (you will planeswalk to it):',
+          options: planes.map((p, idx) => ({ value: String(idx), label: p.name })),
+        },
+        state: { stage: 'interplanarPick', planes, others },
+      }
+    }
 
     if (!state && step.optional === true) {
       return {
@@ -241,16 +304,37 @@ export const setPlanarPlayerChoice = defineOp({
     if (!ctx.turnState) return undefined
     ctx.turnState.planarPlayerChoices ??= {}
     if (step.flip === true) {
+      const flipped = {}
       for (const seat of ctx.seats ?? []) {
         const current = ctx.turnState.planarPlayerChoices[seat.id]
-        if (current === 'greenAnchor') ctx.turnState.planarPlayerChoices[seat.id] = 'redWaterfall'
-        else if (current === 'redWaterfall') ctx.turnState.planarPlayerChoices[seat.id] = 'greenAnchor'
+        if (current === 'greenAnchor') {
+          ctx.turnState.planarPlayerChoices[seat.id] = 'redWaterfall'
+          flipped[seat.id] = 'redWaterfall'
+        } else if (current === 'redWaterfall') {
+          ctx.turnState.planarPlayerChoices[seat.id] = 'greenAnchor'
+          flipped[seat.id] = 'greenAnchor'
+        }
       }
+      refreshBattlefieldRuleEffects(ctx.seats ?? [], ctx.turnState)
+      ctx.events.push({
+        type: 'planar-choices-flipped',
+        planeName: ctx.turnState.activePlanes?.[0]?.name ?? 'Two Streams Facility',
+        choices: flipped,
+      })
       return undefined
     }
     if (step.player && step.choice) {
       const seat = resolvePlayer(ctx, step.player)
-      if (seat) ctx.turnState.planarPlayerChoices[seat.id] = step.choice
+      if (seat) {
+        ctx.turnState.planarPlayerChoices[seat.id] = step.choice
+        refreshBattlefieldRuleEffects(ctx.seats ?? [], ctx.turnState)
+        ctx.events.push({
+          type: 'planar-choice-made',
+          seatId: seat.id,
+          choice: step.choice,
+          planeName: ctx.turnState.activePlanes?.[0]?.name ?? 'Two Streams Facility',
+        })
+      }
     }
     return undefined
   },

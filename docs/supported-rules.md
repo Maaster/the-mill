@@ -4,6 +4,11 @@ Earlier Phase 5 and Phase 6 batch sections are kept in the legacy archive reposi
 
 <!-- batches:start (generated from docs/batches/ by `npm run docs:batches`; edit those files, not this region) -->
 
+## Planechase Command-Zone Triggers & Phenomena (CR 901 / CR 704.6f)
+
+- **Active & Departing Plane Triggers:** Face-up Planes and Phenomena in the command zone trigger on `chaos-ensues`, step/phase beginnings (including per-plane `upkeep-begins` and `second-main-phase-begins` extra beginning phases), `planeswalked-to`, `planeswalked-away`, and board events under the current planar controller (active player, CR 901.6).
+- **CR 704.6f Phenomenon SBA & Spatial Merging / Interplanar Tunnel:** Face-up Phenomena wait for their triggered encounter ability to queue and leave the stack before SBA planeswalking, supporting simultaneous two-plane active state (`Spatial Merging`) and top-five plane selection (`Interplanar Tunnel`).
+
 ## Silver-bordered / Acorn Wave 2 (#386)
 
 - **Digitally Feasible Un-sets (`UGL`, `UNH`, `UST`, `UND`, `UNF`, `ULST`, `HHO`):** Full effect-engine coverage across all digitally feasible Silver-bordered and Acorn cards (dice rolling, coin flipping, tokens, modal/split choices, custom lands, and Un-set static/triggered/activated abilities), with genuinely non-feasible physical/Gotcha/dexterity/art-inspection cards cataloged in `docs/silver-bordered-acorn-exclusions.md`.

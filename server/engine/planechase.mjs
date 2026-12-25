@@ -59,6 +59,7 @@ function normalizePlanarCard(raw, ownerSeatId = null) {
     colors: [],
     keywords: [],
     cmc: 0,
+    ...(Array.isArray(raw.tokens) && raw.tokens.length > 0 ? { tokens: raw.tokens } : {}),
     ownerSeatId,
     isPlaneCard: isPlaneCard(raw),
     isPhenomenonCard: isPhenomenonCard(raw),
@@ -285,6 +286,7 @@ export function performPlaneswalk(seats, turnState, seatId, options = {}, events
   const departed = Array.isArray(turnState.activePlanes) ? [...turnState.activePlanes] : []
   turnState.activePlanes = []
   turnState.phenomenonAwaitingPlaneswalk = false
+  delete turnState.phenomenonTriggerPendingQueue
 
   for (const plane of departed) {
     events.push({
@@ -295,6 +297,11 @@ export function performPlaneswalk(seats, turnState, seatId, options = {}, events
       planeName: plane.name,
       cardId: plane.id,
       cardName: plane.name,
+      name: plane.name,
+      typeLine: plane.type_line,
+      oracleText: plane.oracle_text,
+      scryfallUri: plane.scryfall_uri,
+      ...(Array.isArray(plane.tokens) ? { tokens: plane.tokens } : {}),
     })
     returnCardToOwnerPlanarDeckBottom(seats, turnState, plane)
   }
@@ -325,49 +332,70 @@ export function performPlaneswalk(seats, turnState, seatId, options = {}, events
     deck.push(second)
   }
 
-  const nextCard = deck.shift() ?? null
-  if (!nextCard) {
+  const arrivedCards = Array.isArray(options.arrivedCards) && options.arrivedCards.length > 0
+    ? options.arrivedCards
+    : (() => {
+      const next = deck.shift() ?? null
+      return next ? [next] : []
+    })()
+  if (arrivedCards.length === 0) {
     return { ok: true, departed: departed.map((p) => p.name), arrived: null }
   }
 
-  turnState.activePlanes = [nextCard]
+  turnState.activePlanes = arrivedCards
   refreshBattlefieldRuleEffects(seats ?? [], turnState)
-  const encounteredPhenomenon = isPhenomenonCard(nextCard)
+  const encounteredPhenomenon = arrivedCards.some((c) => isPhenomenonCard(c))
   if (encounteredPhenomenon) {
+    const phenom = arrivedCards.find((c) => isPhenomenonCard(c))
     turnState.phenomenonAwaitingPlaneswalk = true
+    turnState.phenomenonTriggerPendingQueue = phenom.id
     events.push({
       type: 'phenomenon-encountered',
       seatId: controllerSeatId,
       controllerSeatId,
-      planeId: nextCard.id,
-      planeName: nextCard.name,
-      cardId: nextCard.id,
-      cardName: nextCard.name,
+      planeId: phenom.id,
+      planeName: phenom.name,
+      cardId: phenom.id,
+      cardName: phenom.name,
+      name: phenom.name,
+      typeLine: phenom.type_line,
+      oracleText: phenom.oracle_text,
+      scryfallUri: phenom.scryfall_uri,
+      ...(Array.isArray(phenom.tokens) ? { tokens: phenom.tokens } : {}),
     })
   }
-  events.push({
-    type: 'planeswalked-to',
-    seatId: controllerSeatId,
-    controllerSeatId,
-    planeId: nextCard.id,
-    planeName: nextCard.name,
-    cardId: nextCard.id,
-    cardName: nextCard.name,
-    isPhenomenon: encounteredPhenomenon,
-  })
+  for (const card of arrivedCards) {
+    events.push({
+      type: 'planeswalked-to',
+      seatId: controllerSeatId,
+      controllerSeatId,
+      planeId: card.id,
+      planeName: card.name,
+      cardId: card.id,
+      cardName: card.name,
+      name: card.name,
+      typeLine: card.type_line,
+      oracleText: card.oracle_text,
+      scryfallUri: card.scryfall_uri,
+      ...(Array.isArray(card.tokens) ? { tokens: card.tokens } : {}),
+      isPhenomenon: isPhenomenonCard(card),
+    })
+  }
   events.push({
     type: 'planeswalked',
     seatId: controllerSeatId,
     controllerSeatId,
     fromPlanes: departed.map((p) => p.name),
-    toPlane: nextCard.name,
+    toPlane: arrivedCards.map((c) => c.name).join(' and '),
+    toPlanes: arrivedCards.map((c) => c.name),
     isPhenomenon: encounteredPhenomenon,
   })
 
   return {
     ok: true,
     departed: departed.map((p) => p.name),
-    arrived: nextCard,
+    arrived: arrivedCards[0],
+    arrivedCards,
     isPhenomenon: encounteredPhenomenon,
   }
 }
@@ -545,12 +573,23 @@ export function checkPhenomenonSba(seats, turnState, events = []) {
   const phenomenon = activePlanes.find((card) => isPhenomenonCard(card))
   if (!phenomenon) {
     turnState.phenomenonAwaitingPlaneswalk = false
+    delete turnState.phenomenonTriggerPendingQueue
     return false
   }
+  // CR 704.6f: Do not SBA-planeswalk away while the Phenomenon's encounter trigger has
+  // triggered and is waiting to be queued, choosing targets, or still on the stack.
   const hasTriggerOnStack = (turnState.stack ?? []).some(
     (item) => item?.sourceCardId === phenomenon.id || item?.sourceName === phenomenon.name,
   )
-  if (hasTriggerOnStack) return false
+  if (hasTriggerOnStack) {
+    if (turnState.phenomenonTriggerPendingQueue === phenomenon.id) {
+      delete turnState.phenomenonTriggerPendingQueue
+    }
+    return false
+  }
+  if (turnState.phenomenonTriggerPendingQueue === phenomenon.id) return false
+  if (turnState.pendingKeywordChoice?.sourceCardId === phenomenon.id) return false
+  if (turnState.pendingProcedure?.stackObject?.sourceCardId === phenomenon.id) return false
   // Phenomenon's encounter trigger has left the stack (or had none); planeswalk now!
   const controllerSeatId = getPlanarControllerSeatId(seats, turnState)
   performPlaneswalk(seats, turnState, controllerSeatId, {}, events)

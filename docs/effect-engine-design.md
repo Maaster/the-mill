@@ -990,4 +990,19 @@ Post-Phase-6 batch entries are kept one file per batch in `docs/batches/` and co
 - **Combined `#386` Total:** 339 newly authored Un-set cards (122 Wave 1 + 217 Wave 2) + 59 already-compiled Un-set cards + 141 Commander-legal Un-set cards in ledger = **539 playable Un-set cards supported**.
 - **Version & Verification:** Bumped `0.27.0` → `0.28.0`; `tests/un-silver-acorn-wave2.test.ts`, `npm run integrate`, `npm run cards:sweeps` (26/26 = 0), and full `npm run validate`.
 
+### 2026-12-25 — Planechase Command-Zone Trigger Fixes, Token Art Fallback, & Tabletop UX Polish
+
+- **Planechase Command-Zone Triggers, Upkeep Events, Phenomena SBAs, & Persistence (CR 901 / CR 311.5 / CR 704.6f):**
+  - Tagged active and departing Planes/Phenomena with `sourceZone: 'plane'` in `server/card-rules/trigger-sources.mjs`, `server/card-rules/triggers.mjs`, and `server/rules-triggers/queue.mjs` so command-zone Plane abilities (`chaos-ensues`, phase triggers, spell/combat/death triggers, and `planeswalked-away` triggers) are no longer dropped by battlefield-only source filtering.
+  - Emitted per-plane `upkeep-begins` events for active Planes in `server/combat-rules/step-begin-handlers.mjs` so all 30 `yourUpkeep` Planes (such as `The Wilds`) trigger for the current planar controller (active player).
+  - Deferred `checkPhenomenonSba` (`server/engine/planechase.mjs`) while a newly encountered Phenomenon's trigger is pending queue or on the stack (CR 704.6f), and implemented multi-plane `spatialMerging` and interactive 5-plane `interplanarTunnel` modes in `server/engine/ops/planechase.mjs`.
+  - Persisted `planarPlayerChoices`, `chaoticAetherActive`, and mid-turn `queuedExtraSteps` (`Temple of Atropos` / `Sphinx of the Second Sun` additional beginning phases) in `server/table/turn-state-persistence.mjs` and `server/engine/turn-step-scheduling.mjs`.
+- **Predefined & Planar Token Art Resolution:**
+  - Hydrated `tokens` on planar catalog cards in `server/card-catalog.mjs` (`findPlanarCards`) and added cached earliest-printing local-catalog token image lookup (`findDefaultTokenImage` + `table-context.mjs` hydration) so tokens like `Food`, `Treasure`, `Clue`, `Blood`, `Map`, `Powerstone`, and `Gold` always render with standard token artwork rather than `/card-back.webp`.
+- **Table Announcements, Horizontal Card Rotation, Top-of-Library Preview, & Creature Ability Badges:**
+  - Logged and broadcast (`table-notice` + History log) Scry and Surveil split outcomes, `Two Streams Facility` player choices and Chaos inversions, and turn-order reversals (`server/app/game-log.mjs`, `src/services/table-socket-sync.ts`).
+  - Added `isLandscapeCardFace` 90° clockwise rotation in `CTRL` hover preview, Card Inspector, and `#planechase-dialog` for sideways-printed scans (`Plane`, `Phenomenon`, `Room`, non-Aftermath `Split`, and `Battle` front faces), plus `CTRL`-hover preview on `#planechase-banner` and visible top-of-library zones (`[data-library-zone]`).
+  - Added per-player ongoing choice chips (`#planechase-choice-chips`) in `#planechase-banner` and a client-side **Ability badges: Added / All** toggle (`#toggle-all-ability-badges`) in the `Table` drawer.
+- **Version & Verification:** Bumped `1.1.29` → `1.2.0`; updated effect migration snapshot; expanded `tests/planechase.test.ts` and `tests/card-preview.test.ts`; ran `npm run integrate`, `npm run cards:sweeps`, and `npm run validate`.
+
 <!-- batches:end -->

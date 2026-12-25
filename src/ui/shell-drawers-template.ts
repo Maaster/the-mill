@@ -30,6 +30,7 @@ export function renderShellDrawersTemplate(players: Player[]): string {
     <div class="planechase-banner" id="planechase-banner" data-testid="planechase-banner" role="status" hidden>
       <span class="planechase-banner-label" id="planechase-banner-label"></span>
       <span class="planechase-die-badge" id="planechase-die-badge" data-testid="planechase-die-badge" hidden></span>
+      <div class="planechase-choice-chips" id="planechase-choice-chips" data-testid="planechase-choice-chips" hidden></div>
       <button type="button" class="planechase-banner-btn" id="planechase-inspect-btn" data-testid="planechase-inspect-btn">View Plane</button>
       <button type="button" class="planechase-banner-btn is-primary" id="planechase-roll-die-btn" data-testid="planechase-roll-die-btn">Roll Planar Die (Free)</button>
     </div>
@@ -113,6 +114,7 @@ export function renderShellDrawersTemplate(players: Player[]): string {
           <button class="topbar-import-button" id="drawer-back-home" data-testid="drawer-back-home" type="button">← Homescreen</button>
           <button class="topbar-import-button" id="toggle-pause-table" data-testid="toggle-pause-table" type="button">Pause game</button>
           <button class="topbar-import-button" id="complete-table-btn" data-testid="complete-table-btn" type="button">Archive game</button>
+          <button class="topbar-import-button" id="toggle-all-ability-badges" data-testid="toggle-all-ability-badges" type="button" aria-pressed="false" title="Show all keyword ability badges on creatures, not only added effects">Ability badges: Added</button>
         </div>
       </div>
       <div class="tools-drawer-section">

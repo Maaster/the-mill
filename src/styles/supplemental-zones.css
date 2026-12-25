@@ -307,6 +307,9 @@
   transform: translateX(-50%);
   z-index: 39;
   display: inline-flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  max-width: calc(100vw - 32px);
   align-items: center;
   gap: 8px;
   padding: 6px 12px;
@@ -317,6 +320,31 @@
   font: 700 12px/1.2 var(--mono);
   letter-spacing: 0.03em;
   box-shadow: 0 4px 18px rgba(0, 0, 0, 0.5);
+}
+
+.planechase-choice-chips {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+}
+
+.planechase-choice-chip {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font: 600 11px/1.2 var(--mono);
+  background: rgba(8, 22, 40, 0.56);
+  border: 1px solid rgba(255, 255, 255, 0.35);
+}
+
+.planechase-choice-chip.is-green-anchor {
+  border-color: rgba(114, 232, 162, 0.85);
+  color: #d8ffe7;
+}
+
+.planechase-choice-chip.is-red-waterfall {
+  border-color: rgba(255, 162, 122, 0.88);
+  color: #ffe2d4;
 }
 
 body.is-subgame-active .planechase-banner {
@@ -374,11 +402,29 @@ body.is-subgame-active .planechase-banner {
   flex-wrap: wrap;
 }
 
+.planechase-card-detail.is-landscape {
+  flex-direction: column;
+  align-items: center;
+}
+
+.planechase-card-image-wrap.is-landscape {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 52px 0;
+  width: 100%;
+}
+
 .planechase-card-image {
   max-width: 340px;
   width: 100%;
   border-radius: 10px;
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+}
+
+.planechase-card-image.is-landscape {
+  max-width: 260px;
+  transform: rotate(90deg);
 }
 
 .planechase-card-meta {
