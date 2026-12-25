@@ -228,11 +228,26 @@ export function resolveInspection(seat, placements, choiceOrder) {
   seat.lastCardsLookedAt = revealedCards.length
   if (mode === 'surveil') seat.lastSurveilTopCount = topCards.length
   delete seat.pendingInspectionTargetCardId
+  const completedEvent = {
+    type: `${mode}-completed`,
+    seatId: seat.id,
+    ...(mode === 'surveil' ? { cardIds: revealedCards.map((c) => c.id) } : {}),
+  }
+  Object.defineProperty(completedEvent, 'inspectionSummary', {
+    value: {
+      count: revealedCards.length,
+      topCount: topCards.length,
+      bottomCount: bottomCards.length,
+      graveyardCount: graveyardCards.length,
+    },
+    enumerable: false,
+    configurable: true,
+  })
   return {
     ok: true,
     ...(['scry', 'surveil'].includes(mode)
       ? { ruleEvents: [
-        { type: `${mode}-completed`, seatId: seat.id, ...(mode === 'surveil' ? { cardIds: revealedCards.map((c) => c.id) } : {}) },
+        completedEvent,
         ...(mode === 'scry' && bottomCards.length > 0
           ? [{ type: 'scry-bottomed', seatId: seat.id, amount: bottomCards.length }]
           : []),

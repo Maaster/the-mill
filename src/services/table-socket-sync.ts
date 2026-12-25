@@ -482,12 +482,18 @@ export function createTableSocketSync(deps: TableSocketSyncDeps) {
     unsubscribers.push(() => socket.off(event, wrapped))
   }
 
+  const handleTableNotice = (payload: { message: string; state?: 'error' | 'success' }): void => {
+    if (destroyed || !payload?.message) return
+    showTableNotice(payload.message, payload.state ?? 'success')
+  }
+
   listen('connect', handleConnect)
   listen('disconnect', handleDisconnect)
   listen('server-version', handleServerVersion)
   listen('table-sync', handleTableSync)
   listen('table-meta', handleTableMeta)
   listen('table-deleted', handleTableDeleted)
+  listen('table-notice', handleTableNotice)
   listen('table-state', handleTableState)
   listen('game-log-history', (entries: GameLogEntry[]) => onRenderGameLog(entries))
   listen('game-log-entry', (entry: GameLogEntry) => onAppendGameLogEntry(entry))

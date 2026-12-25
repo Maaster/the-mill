@@ -133,7 +133,14 @@ export const CONTROLLER_GRANTS = {
       counterType: 'finality', amount: 1, remaining: 1 }, owner.id))
   },
   // The turn order reverses (or reverses back).
-  turnOrderReversed: (ctx) => { ctx.turnState.turnOrderReversed = ctx.turnState.turnOrderReversed !== true },
+  turnOrderReversed: (ctx) => {
+    ctx.turnState.turnOrderReversed = ctx.turnState.turnOrderReversed !== true
+    ctx.events.push({
+      type: 'turn-order-reversed',
+      seatId: ctx.stackObject.controllerSeatId,
+      reversed: ctx.turnState.turnOrderReversed,
+    })
+  },
   topGraveyardSpellPermission: (ctx) => {
     addPlayerEffect(ctx.turnState, { kind: 'mayCastTopGraveyardSpell', seatId: ctx.stackObject.controllerSeatId,
       expires: 'endOfTurn', ...(typeof sourceId(ctx) === 'string' ? { sourceCardId: sourceId(ctx) } : {}) },

@@ -312,6 +312,7 @@ export function createSeatZonesRenderer(deps: SeatZonesRendererDeps) {
     const eliminatedTag = panel.querySelector<HTMLElement>(`[data-eliminated-tag="${seat.id}"]`)!
     const seatButton = panel.querySelector<HTMLButtonElement>(`[data-seat-action="${seat.id}"]`)!
     const isConnected = socket.connected
+    const libraryZone = panel.querySelector<HTMLElement>(`[data-library-zone="${seat.id}"]`)!
     const libraryStack = panel.querySelector<HTMLElement>('[data-library-stack]')!
     const libraryTopButton = panel.querySelector<HTMLButtonElement>('[data-library-top-card]')!
     libraryStack.draggable = !locked && isConnected && seat.isMine && seat.deckCount > 0 && !turnState.rulesEnabled
@@ -322,8 +323,57 @@ export function createSeatZonesRenderer(deps: SeatZonesRendererDeps) {
     libraryTopButton.hidden = !libraryTopCard
     libraryTopButton.textContent = libraryTopCard ? `Top: ${libraryTopCard.name}` : ''
     libraryTopButton.title = libraryTopCard
-      ? `${libraryTopCard.name} is on top of your library. Click to play or cast it if permitted.`
+      ? `${libraryTopCard.name} is on top of ${seat.isMine ? 'your' : `${getSeatDisplayName(seat)}'s`} library (hold Ctrl to inspect).${canCastOrPlayFromTop || plotFromTop ? ' Click to play or cast.' : ''}`
       : ''
+    if (libraryZone.dataset.topPreviewBound !== 'true') {
+      libraryZone.dataset.topPreviewBound = 'true'
+      libraryZone.addEventListener('pointerenter', (event) => {
+        const latestSeat = store.getSeats().find((s) => s.id === seat.id)
+        const top = latestSeat?.libraryTopCard
+        if (!top?.imageUrl) return
+        const ctrlHeld = 'ctrlKey' in event && (event as MouseEvent).ctrlKey === true
+        cardPreview.setHoveredCard(
+          libraryZone,
+          top.imageUrl,
+          top.name,
+          () => {
+            const curSeat = store.getSeats().find((s) => s.id === seat.id)
+            const curTop = curSeat?.libraryTopCard
+            if (!curSeat || !curTop) return null
+            return buildCardInspectData(
+              curTop,
+              store.getSeats(),
+              store.getTurnState(),
+              getSeatDisplayName,
+              `Top of Library · ${getSeatDisplayName(curSeat)}`,
+            )
+          },
+          { ctrlKey: ctrlHeld },
+        )
+      })
+      libraryZone.addEventListener('pointerleave', () => {
+        if (cardPreview.getHoveredCard() === libraryZone) {
+          cardPreview.clearWithin(libraryZone)
+        }
+      })
+    } else if (cardPreview.getHoveredCard() === libraryZone) {
+      if (libraryTopCard?.imageUrl) {
+        cardPreview.setHoveredCard(
+          libraryZone,
+          libraryTopCard.imageUrl,
+          libraryTopCard.name,
+          () => buildCardInspectData(
+            libraryTopCard,
+            store.getSeats(),
+            store.getTurnState(),
+            getSeatDisplayName,
+            `Top of Library · ${getSeatDisplayName(seat)}`,
+          ),
+        )
+      } else {
+        cardPreview.clearWithin(libraryZone)
+      }
+    }
     libraryTopButton.disabled = !isConnected || locked || !seat.isMine || !(canCastOrPlayFromTop || plotFromTop)
     libraryTopButton.onclick = () => {
       if (!libraryTopCard || !seat.isMine || isReadOnly()) return
@@ -482,10 +532,13 @@ export function createSeatZonesRenderer(deps: SeatZonesRendererDeps) {
   function renderPlanechaseHud(): void {
     renderPlanechaseAndSubgameHud({
       turnState: store.getTurnState(),
+      seats: store.getSeats(),
       mine: store.ownedSeat(),
       isConnected: socket.connected,
       isReadOnly: isReadOnly(),
       socket,
+      cardPreview,
+      getSeatDisplayName,
     })
   }
 

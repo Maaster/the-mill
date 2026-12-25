@@ -48,3 +48,5 @@ playwright-report/
 
 # Local scratchpad notes
 docs/openProblems.md
+image*.png
+mtg-boardstate-*.json

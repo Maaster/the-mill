@@ -113,6 +113,10 @@ export function registerPregameAndVariantHandlers(socket, ctx) {
     const sba = performStateBasedActions(seats, turnState)
     if (sba?.events?.length) {
       events.push(...sba.events)
+      const sbaTriggered = getBattlefieldTriggeredAbilities(seats, sba.events, turnState)
+      if (sbaTriggered.length > 0) {
+        queueTriggeredAbilities(seats, turnState, sba.events, sbaTriggered)
+      }
     }
     log.logRulesResolutionEvents({ events, stateBasedActions: sba }, { actingSeat: seat })
     ctx.persistTableState(seats, turnState)

@@ -645,7 +645,7 @@ export default [
   {
     name: "Interplanar Tunnel",
     oracleText: "When you encounter Interplanar Tunnel, reveal cards from the top of your planar deck until you reveal five plane cards. Put a plane card from among them on top of your planar deck, then put the rest of the revealed cards on the bottom in a random order. (Then planeswalk away from this phenomenon.)",
-    face: {"abilities":[{"kind":"triggered","trigger":"planeswalkedTo","effect":[{"type":"effectProgram","label":"Reveal cards from your planar deck until you reveal five planes, put one on top and the rest on the bottom randomly, then planeswalk.","program":[{"op":"planeswalk"}]}]}]},
+    face: {"abilities":[{"kind":"triggered","trigger":"planeswalkedTo","effect":[{"type":"effectProgram","label":"Reveal cards from your planar deck until you reveal five planes, put one on top and the rest on the bottom randomly, then planeswalk.","program":[{"op":"planeswalk","mode":"interplanarTunnel"}]}]}]},
   },
   {
     name: "Interpret the Signs",

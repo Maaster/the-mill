@@ -174,8 +174,11 @@ async function createSqliteCardCatalog(databasePath, { readOnlyOnly = false, fet
   let imageCountCache = null
   let creatureTypesCache
 
+  const defaultTokenImageCache = new Map()
+
   function clearCaches() {
     tokenCache.clear()
+    defaultTokenImageCache.clear()
     imageCountCache = null
     creatureTypesCache = undefined
   }
@@ -461,7 +464,7 @@ async function createSqliteCardCatalog(databasePath, { readOnlyOnly = false, fet
     const cards = []
     const seenNames = new Set()
     for (const row of stmts.planar.all()) {
-      const card = getStoredCard(row)
+      const card = hydrate(row)
       const nameKey = card?.name?.toLocaleLowerCase('en')
       if (!card || !nameKey || seenNames.has(nameKey)) continue
       if (!/\b(?:Plane|Phenomenon)\b/i.test(String(card.type_line ?? ''))) continue
@@ -476,9 +479,53 @@ async function createSqliteCardCatalog(databasePath, { readOnlyOnly = false, fet
         cmc: 0,
         colors: [],
         oracle_text: card.oracle_text,
+        ...(Array.isArray(card.tokens) && card.tokens.length > 0 ? { tokens: card.tokens } : {}),
       })
     }
     return cards
+  }
+
+  function findDefaultTokenImage(tokenSpec) {
+    if (!tokenSpec || typeof tokenSpec !== 'object') return ''
+    const rawName = String(tokenSpec.name ?? '').trim()
+    if (!rawName) return ''
+    const nameKey = rawName.toLocaleLowerCase('en')
+    const p = tokenSpec.power !== undefined && tokenSpec.power !== null ? String(tokenSpec.power) : ''
+    const t = tokenSpec.toughness !== undefined && tokenSpec.toughness !== null ? String(tokenSpec.toughness) : ''
+    const colorsKey = Array.isArray(tokenSpec.colors) ? [...tokenSpec.colors].sort().join('') : ''
+    const cacheKey = `${nameKey}|${p}/${t}|${colorsKey}`
+    if (defaultTokenImageCache.has(cacheKey)) return defaultTokenImageCache.get(cacheKey)
+
+    const rows = stmts.allByName.all(nameKey).filter((row) =>
+      row
+      && typeof row.image_url === 'string'
+      && row.image_url.length > 0
+      && /\bToken\b/i.test(String(row.type_line ?? '')),
+    )
+    if (rows.length === 0) {
+      defaultTokenImageCache.set(cacheKey, '')
+      return ''
+    }
+    rows.sort((a, b) => {
+      const aExact = String(a.name ?? '').toLocaleLowerCase('en') === nameKey ? 0 : 1
+      const bExact = String(b.name ?? '').toLocaleLowerCase('en') === nameKey ? 0 : 1
+      if (aExact !== bExact) return aExact - bExact
+      return compareReleasedAtAsc(a, b)
+    })
+    const ptMatches = (p || t)
+      ? rows.filter((r) => String(r.power ?? '') === p && String(r.toughness ?? '') === t)
+      : rows
+    const pool = ptMatches.length > 0 ? ptMatches : rows
+    const colorMatches = colorsKey
+      ? pool.filter((r) => {
+        const parsed = parseJsonSafe(r.colors, [])
+        return Array.isArray(parsed) && [...parsed].sort().join('') === colorsKey
+      })
+      : pool
+    const best = (colorMatches.length > 0 ? colorMatches : pool)[0]
+    const resolved = best?.image_url ?? ''
+    defaultTokenImageCache.set(cacheKey, resolved)
+    return resolved
   }
 
   let importing = false
@@ -521,6 +568,7 @@ async function createSqliteCardCatalog(databasePath, { readOnlyOnly = false, fet
     findSupplementalCards,
     findCardsByType,
     findPlanarCards,
+    findDefaultTokenImage,
     close: closeDb,
   }
 

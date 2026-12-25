@@ -115,6 +115,16 @@ export function createTableContext({
     if (resolved) dungeonImageCache.set(key, resolved)
     return resolved
   }
+  const lookupFallbackTokenImageUrl = (tokenObj) => {
+    if (typeof cardCatalog?.findDefaultTokenImage === 'function') {
+      return cardCatalog.findDefaultTokenImage(tokenObj)
+    }
+    const name = String(tokenObj?.name ?? '').trim()
+    if (!name || typeof cardCatalog?.findCardsByExactName !== 'function') return ''
+    const candidates = cardCatalog.findCardsByExactName(name)
+      .filter((c) => /\bToken\b/i.test(String(c?.type_line ?? '')) && typeof c?.imageUrl === 'string' && c.imageUrl.length > 0)
+    return candidates.at(-1)?.imageUrl ?? ''
+  }
   const hydrateSystemDungeonImages = (value) => {
     if (!value || typeof value !== 'object') return value
     if (Array.isArray(value)) {
@@ -123,6 +133,10 @@ export function createTableContext({
     }
     if (value.isSystemDungeon === true && !value.imageUrl && typeof value.name === 'string') {
       const url = lookupDungeonImageUrl(value.name)
+      if (url) value.imageUrl = url
+    }
+    if (value.isToken === true && (!value.imageUrl || value.imageUrl === '/card-back.webp') && typeof value.name === 'string') {
+      const url = lookupFallbackTokenImageUrl(value)
       if (url) value.imageUrl = url
     }
     for (const child of Object.values(value)) {

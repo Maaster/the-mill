@@ -313,6 +313,7 @@ export interface ServerToClientEvents {
   'tables-list-updated': (tables: TableSummary[]) => void
   'table-meta': (meta: TableSummary) => void
   'table-deleted': (payload: { tableId: string }) => void
+  'table-notice': (payload: { message: string; state?: 'error' | 'success' }) => void
   'server-version': (payload: ServerVersionPayload) => void
   'table-sync': (payload: TableSyncPayload) => void
   'table-state': (seats: SeatSnapshot[]) => void

@@ -189,7 +189,7 @@ export default [
   {
     name: "Spatial Merging",
     oracleText: "When you encounter Spatial Merging, reveal cards from the top of your planar deck until you reveal two plane cards. Simultaneously planeswalk to both of them. Put all other cards revealed this way on the bottom of your planar deck in any order.",
-    face: {"abilities":[{"kind":"triggered","trigger":"planeswalkedTo","effect":[{"type":"effectProgram","label":"Reveal cards from the top of your planar deck until you reveal two plane cards. Simultaneously planeswalk to both of them.","program":[{"op":"planeswalk"}]}]}]},
+    face: {"abilities":[{"kind":"triggered","trigger":"planeswalkedTo","effect":[{"type":"effectProgram","label":"Reveal cards from the top of your planar deck until you reveal two plane cards. Simultaneously planeswalk to both of them.","program":[{"op":"planeswalk","mode":"spatialMerging"}]}]}]},
   },
   {
     name: "Spawnbroker",

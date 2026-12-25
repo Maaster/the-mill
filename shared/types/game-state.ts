@@ -639,6 +639,7 @@ export type TurnState = CombatState & {
   planarDeckCount?: number
   planarControllerSeatId?: number | null
   planarDieRollsThisTurn?: number
+  planarPlayerChoices?: Record<number, 'greenAnchor' | 'redWaterfall'>
   lastPlanarDieRoll?: {
     seatId: number
     face: 'planeswalk' | 'chaos' | 'blank'

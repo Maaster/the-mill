@@ -198,7 +198,7 @@ function getBattlefieldTriggeredAbilitiesLegacy(seats, events = [], turnState = 
           .filter((ability) => ability.requires?.tappedSource !== true || (card.rotation ?? 0) !== 0)
           .filter((ability) => ability.requires?.creatureSource !== true
             || isCreature(card, deriveCardCharacteristics(card, turnState.continuousEffects ?? [], seats, turnState)))
-          .filter((ability) => sourceZone === undefined || sourceZone === 'stack' || triggersFromZone(ability, 'graveyard')
+          .filter((ability) => sourceZone === undefined || sourceZone === 'plane' || sourceZone === 'stack' || triggersFromZone(ability, 'graveyard')
             || ability.event?.type === 'permanent-entered' && events.some((event) => event?.type === 'permanent-entered' && event.cardId === card.id)
             || Boolean(deathEvent) && ability.event?.type === 'damage-dealt'
               && (ability.event?.damageConditions?.recipientIsSelf === true || ability.requires?.damageToSourceCard === true)
@@ -352,7 +352,7 @@ function getBattlefieldTriggeredAbilitiesLegacy(seats, events = [], turnState = 
               ? ability.attachedCreatureControllerSeatId
               : abilitySeatId,
             ...(sourceZone ? { sourceZone } : {}),
-            ...(createsTokens || eventSnapshot ? { sourceCardSnapshot: card } : {}),
+            ...(createsTokens || eventSnapshot || sourceZone === 'plane' ? { sourceCardSnapshot: card } : {}),
             ...(ability.effect
               ? {
                 effect: ability.effect.map((entry) => entry.mana

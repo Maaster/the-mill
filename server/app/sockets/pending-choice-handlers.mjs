@@ -333,6 +333,9 @@ export function registerPendingChoiceHandlers(socket, ctx) {
         'card',
       )
     }
+    if (Array.isArray(response.ruleEvents) && response.ruleEvents.length > 0) {
+      log.logRulesResolutionEvents({ events: response.ruleEvents }, { actingSeat: seat, includeEvents: true })
+    }
     const isRulesInspection = turnState.pendingInspectionSeatId === seat.id
     let resumedStackResolution
     if (isRulesInspection) {

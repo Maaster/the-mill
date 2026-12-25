@@ -109,7 +109,7 @@ export function collectTriggerSources(seats, events, turnState) {
     if (planarSeatId !== null) {
       sources.push(...turnState.activePlanes
         .filter((card) => card && typeof card.id === 'string')
-        .map((card) => ({ seatId: planarSeatId, card })))
+        .map((card) => ({ seatId: planarSeatId, card, sourceZone: 'plane' })))
     }
   }
   sources.push(...(turnState?.stack ?? [])
@@ -204,6 +204,7 @@ export function collectTriggerSources(seats, events, turnState) {
           ? { card_faces: event.cardSnapshot.card_faces, isTransformed: event.cardSnapshot.isTransformed === true } : {}),
       },
       eventSnapshot: true,
+      ...(['planeswalked-away', 'planeswalked-to', 'phenomenon-encountered'].includes(event.type) ? { sourceZone: 'plane' } : {}),
       ...(['spell-cast', 'spell-copied'].includes(event.type) ? { castSnapshot: true } : {}),
       ...(isDeathEvent(event) ? { deathEvent: event } : {}),
       ...((event.type === 'creature-died'

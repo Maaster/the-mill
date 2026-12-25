@@ -346,6 +346,51 @@ export function createGameLog({ getIo, emitToTable, getSeats, getTurnState, init
             `Chaos ensues${planeLabel} (${getGameLogPlayerName(player)})!`,
             'card',
           )
+        } else if ((event.type === 'scry-completed' || event.type === 'player-scried') && !event._logged) {
+          event._logged = true
+          const player = seats.find((item) => item.id === event.seatId)
+          const sum = event.inspectionSummary ?? event
+          const total = Number.isSafeInteger(sum.count) ? sum.count : ((sum.topCount ?? 0) + (sum.bottomCount ?? 0))
+          const bottomCount = Number.isSafeInteger(sum.bottomCount) ? sum.bottomCount : Math.max(0, total - (sum.topCount ?? 0))
+          const topCount = Number.isSafeInteger(sum.topCount) ? sum.topCount : Math.max(0, total - bottomCount)
+          const msg = `${getGameLogPlayerName(player)} scried ${total}: ${topCount} on top, ${bottomCount} on bottom.`
+          appendGameLogEntry(msg, 'card')
+          emitEvent('table-notice', { message: msg, state: 'success' })
+        } else if (event.type === 'surveil-completed' && !event._logged) {
+          event._logged = true
+          const player = seats.find((item) => item.id === event.seatId)
+          const sum = event.inspectionSummary ?? event
+          const total = Number.isSafeInteger(sum.count) ? sum.count : ((sum.topCount ?? 0) + (sum.graveyardCount ?? 0))
+          const gyCount = Number.isSafeInteger(sum.graveyardCount) ? sum.graveyardCount : 0
+          const topCount = Number.isSafeInteger(sum.topCount) ? sum.topCount : Math.max(0, total - gyCount)
+          const msg = `${getGameLogPlayerName(player)} surveiled ${total}: ${gyCount} to graveyard, ${topCount} on top.`
+          appendGameLogEntry(msg, 'card')
+          emitEvent('table-notice', { message: msg, state: 'success' })
+        } else if (event.type === 'planar-choice-made' && !event._logged) {
+          event._logged = true
+          const player = seats.find((item) => item.id === event.seatId)
+          const choiceLabel = event.choice === 'greenAnchor'
+            ? 'Green Anchor (+1 land/turn)'
+            : 'Red Waterfall (+2/+0 & haste)'
+          const msg = `${getGameLogPlayerName(player)} chose ${choiceLabel} (${event.planeName ?? 'Two Streams Facility'}).`
+          appendGameLogEntry(msg, 'card')
+          emitEvent('table-notice', { message: msg, state: 'success' })
+        } else if (event.type === 'planar-choices-flipped' && !event._logged) {
+          event._logged = true
+          const entries = Object.entries(event.choices ?? {}).map(([sid, val]) => {
+            const p = seats.find((item) => item.id === Number(sid))
+            const label = val === 'greenAnchor' ? 'Green Anchor' : 'Red Waterfall'
+            return `${getGameLogPlayerName(p)} → ${label}`
+          })
+          const detail = entries.length > 0 ? ` (${entries.join('; ')})` : ''
+          const msg = `Chaos on ${event.planeName ?? 'Two Streams Facility'} inverted choices${detail}!`
+          appendGameLogEntry(msg, 'card')
+          emitEvent('table-notice', { message: msg, state: 'success' })
+        } else if (event.type === 'turn-order-reversed' && !event._logged) {
+          event._logged = true
+          const msg = `Turn order reversed (now ${event.reversed ? 'counterclockwise' : 'clockwise'})!`
+          appendGameLogEntry(msg, 'card')
+          emitEvent('table-notice', { message: msg, state: 'success' })
         } else if (event.type === 'creature-died') {
           const owner = seats.find((item) => item.id === event.seatId)
           appendGameLogEntry(`${getGameLogPlayerName(owner)}'s ${event.name} died.`, 'card')

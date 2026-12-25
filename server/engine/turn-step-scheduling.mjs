@@ -34,9 +34,34 @@ const EXTRA_STEPS = Symbol.for('mtg.b23.extraSteps')
 const STEP_KINDS = new Set(['untap', 'upkeep', 'draw', 'endStep'])
 const COUNTED_STEPS = new Set(['upkeep', 'endStep'])
 
+function syncPersistedExtraSteps(turnState, state) {
+  if (!turnState || !state) return
+  if (state.pending.length > 0 || state.running !== null) {
+    turnState.queuedExtraSteps = {
+      turnNumber: state.turnNumber,
+      pending: state.pending.map((e) => ({ after: e.after, steps: [...e.steps] })),
+      running: state.running ? { after: state.running.after, steps: [...state.running.steps] } : null,
+      began: { ...state.began },
+    }
+  } else {
+    delete turnState.queuedExtraSteps
+  }
+}
+
 function extraState(turnState, create = false) {
   let state = turnState[EXTRA_STEPS]
   if (state && state.turnNumber === turnState.turnNumber) return state
+  if (turnState?.queuedExtraSteps && turnState.queuedExtraSteps.turnNumber === turnState.turnNumber) {
+    const saved = turnState.queuedExtraSteps
+    state = {
+      turnNumber: saved.turnNumber,
+      pending: Array.isArray(saved.pending) ? saved.pending.map((e) => ({ after: e.after, steps: [...(e.steps ?? [])] })) : [],
+      running: saved.running ? { after: saved.running.after, steps: [...(saved.running.steps ?? [])] } : null,
+      began: { upkeep: saved.began?.upkeep ?? 0, endStep: saved.began?.endStep ?? 0 },
+    }
+    Object.defineProperty(turnState, EXTRA_STEPS, { value: state, writable: true, configurable: true, enumerable: true })
+    return state
+  }
   if (!create) return null
   state = { turnNumber: turnState.turnNumber, pending: [], running: null, began: { upkeep: 0, endStep: 0 } }
   Object.defineProperty(turnState, EXTRA_STEPS, { value: state, writable: true, configurable: true, enumerable: true })
@@ -52,6 +77,7 @@ export function queueAdditionalSteps(turnState, after, step, count) {
   const waiting = state.pending.reduce((total, entry) => total + entry.steps.length, 0)
   const steps = Array.from({ length: Math.min(count, Math.floor((30 - waiting) / kinds.length)) }, () => kinds).flat()
   if (steps.length) state.pending.push({ after, steps })
+  syncPersistedExtraSteps(turnState, state)
 }
 
 // The route as the current step ends: { step } (the next additional step), { resumeFrom } (the additional steps are done: go on as if
@@ -67,9 +93,13 @@ export function peekExtraStepRoute(turnState) {
 // RV44: the turn is ended (724.1): no additional step is left.
 export function clearExtraSteps(turnState) {
   const state = extraState(turnState)
-  if (!state) return
+  if (!state) {
+    delete turnState?.queuedExtraSteps
+    return
+  }
   state.pending = []
   state.running = null
+  syncPersistedExtraSteps(turnState, state)
 }
 
 // RV44: drop the additional steps that would come next and are skipped (`skipped(step)`).
@@ -78,13 +108,15 @@ export function dropSkippedExtraSteps(turnState, skipped) {
   if (!state) return
   if (state.running) {
     while (state.running.steps.length && skipped(state.running.steps[0])) state.running.steps.shift()
+    syncPersistedExtraSteps(turnState, state)
     return
   }
   for (const entry of state.pending.filter((candidate) => candidate.after === turnState.step)) {
     while (entry.steps.length && skipped(entry.steps[0])) entry.steps.shift()
     if (entry.steps.length) break
   }
-  state.pending = state.pending.filter((entry) => entry.steps.length)
+  state.pending = state.pending.filter((entry) => entry.length > 0 || entry.steps?.length > 0)
+  syncPersistedExtraSteps(turnState, state)
 }
 
 export function takeExtraStepRoute(turnState) {
@@ -93,6 +125,7 @@ export function takeExtraStepRoute(turnState) {
   if (state.running) {
     if (state.running.steps.length) state.running.steps.shift()
     else state.running = null
+    syncPersistedExtraSteps(turnState, state)
     return
   }
   const index = state.pending.findIndex((candidate) => candidate.after === turnState.step)
@@ -102,6 +135,7 @@ export function takeExtraStepRoute(turnState) {
   state.pending = state.pending.filter((candidate) => candidate.after !== turnState.step)
   state.running = { after: turnState.step, steps: entries.flatMap((entry) => entry.steps) }
   state.running.steps.shift()
+  syncPersistedExtraSteps(turnState, state)
 }
 
 // A step began: count the upkeep and end steps of this turn.

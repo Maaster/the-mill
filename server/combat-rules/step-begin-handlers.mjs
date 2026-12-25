@@ -320,6 +320,13 @@ export function applyBeginningOfStepEffects({
         stepEvents.push({ type: 'upkeep-begins', cardId: card.id, seatId: activeSeat.id })
       }
     }
+    if (activeSeat && nextState.planechaseEnabled === true && Array.isArray(nextState.activePlanes)) {
+      for (const plane of nextState.activePlanes) {
+        if (plane && typeof plane.id === 'string' && getCardTriggers(plane).some((ability) => ability.event?.type === 'upkeep-begins')) {
+          stepEvents.push({ type: 'upkeep-begins', cardId: plane.id, seatId: activeSeat.id })
+        }
+      }
+    }
     const tabernacleOnBattlefield = seats.some((seat) =>
       (seat.battlefieldCards ?? []).some((card) =>
         landHasRule(getLandRulesDefinition(card), 'grantsTabernacleUpkeep')))
