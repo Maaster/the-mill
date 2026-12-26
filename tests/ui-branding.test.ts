@@ -7,7 +7,7 @@ import {
   PLAYER_NAME_STORAGE_KEY,
   SEAT_RESUME_TOKEN_KEY,
 } from '../src/state/table-store.ts'
-import { FRONTEND_VERSION } from '../src/version.ts'
+import { FRONTEND_BUILD_DATE, FRONTEND_VERSION } from '../src/version.ts'
 
 const repoRoot = resolve(import.meta.dirname, '..')
 
@@ -42,8 +42,9 @@ describe('The Mill branding & logo (#388)', () => {
     expect(AUTO_PASS_STORAGE_KEY).toBe('the-mill-auto-pass')
   })
 
-  it('keeps src/version.ts fallback in sync with package.json', () => {
+  it('keeps src/version.ts fallback in sync with package.json and exposes a build date', () => {
     const pkg = JSON.parse(readFileSync(resolve(repoRoot, 'package.json'), 'utf8')) as { version: string }
     expect(FRONTEND_VERSION).toBe(pkg.version)
+    expect(FRONTEND_BUILD_DATE.length).toBeGreaterThan(0)
   })
 })

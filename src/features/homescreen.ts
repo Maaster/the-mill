@@ -2,7 +2,7 @@ import { escapeHtml } from '../domain/card-lookup.ts'
 import type { ServerResponse, TableStatus, TableSummary } from '../models.ts'
 import { getCachedServerVersion, socket } from '../services/socket.ts'
 import { clearSeatResumeToken } from '../state/table-store.ts'
-import { FRONTEND_VERSION } from '../version.ts'
+import { FRONTEND_BUILD_DATE, FRONTEND_VERSION } from '../version.ts'
 import { downloadBoardstateExport } from './boardstate-export.ts'
 
 export type HomescreenHandle = {
@@ -70,7 +70,9 @@ function renderHomescreenTemplate(): string {
 
     <footer class="homescreen-footer">
       <span class="homescreen-version" data-testid="home-versions">
-        Frontend <strong>v${escapeHtml(FRONTEND_VERSION)}</strong> · Backend <strong id="home-backend-version">Connecting…</strong>
+        Frontend <strong>v${escapeHtml(FRONTEND_VERSION)}</strong>
+        <span class="homescreen-build-date" data-testid="home-build-date">(built ${escapeHtml(FRONTEND_BUILD_DATE)})</span>
+        · Backend <strong id="home-backend-version">Connecting…</strong>
       </span>
     </footer>
   </div>

@@ -7,6 +7,7 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
 export default defineConfig({
   define: {
     __FRONTEND_VERSION__: JSON.stringify(pkg.version ?? '0.1.0'),
+    __FRONTEND_BUILD_DATE__: JSON.stringify(new Date().toISOString().slice(0, 10)),
   },
   build: {
     rollupOptions: {
