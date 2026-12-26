@@ -19,6 +19,8 @@ import {
 } from '../server/card-rules.mjs'
 import { putFaceDownCardOntoBattlefield } from '../server/rules-permanents/zone-exit-and-lki.mjs'
 import { getPendingRulesChoiceForSeat } from '../server/view/visibility-rules.mjs'
+import { canBlockUnderRagingRiver, setRagingRiverCombat } from '../server/engine/domains/combat-and-damage-shields.mjs'
+import { didSeatActDuringLastTurn } from '../server/engine/combat-restrictions.mjs'
 
 const CARD_NAMES = [
   'Approach of the Second Sun',
@@ -37,6 +39,11 @@ const CARD_NAMES = [
   'Ocelot Pride',
   "Secrets of the Golden City",
   "Yawgmoth's Will",
+  'Hive Mind',
+  'Pramikon, Sky Rampart',
+  'Invasion of Zendikar // Awakened Skyclave',
+  'Shadow of the Second Sun',
+  'Arboria',
   'Forest',
   'Island',
   'Mountain',
@@ -329,5 +336,85 @@ describe('openProblems batch 2 rules & privacy fixes', () => {
     }
     const enrichedOpt = getPendingRulesChoiceForSeat(game.seats[0], pendingOpt, () => true, game.seats, game.state)
     expect(enrichedOpt.decision.options[0].imageUrl).toBe('https://cards.scryfall.io/normal/front/b/e/bear.jpg')
+  })
+
+  it('Raging River stacks multiple triggers in the same combat instead of overwriting', () => {
+    const game = familyTable(cards) as any
+    const atk = game.put(1, 'Grizzly Bears', 'atk-1')
+    const blk = game.put(2, 'Grizzly Bears', 'blk-1')
+    const blkChars = deriveCardCharacteristics(blk, [], game.seats, game.state)
+    // River 1: blk in left, atk in left -> allowed
+    setRagingRiverCombat(game.state, new Map([[2, { left: new Set(['blk-1']), right: new Set() }]]), new Map([['atk-1', 'left']]))
+    expect(canBlockUnderRagingRiver(game.state, blk, blkChars, atk, 2)).toBe(true)
+    // River 2: blk in right, atk in left -> now blocked by River 2 even though River 1 allowed it!
+    setRagingRiverCombat(game.state, new Map([[2, { left: new Set(), right: new Set(['blk-1']) }]]), new Map([['atk-1', 'left']]))
+    expect(canBlockUnderRagingRiver(game.state, blk, blkChars, atk, 2)).toBe(false)
+  })
+
+  it('Pramikon blocks attacking Battles protected by the allowed opponent', () => {
+    const game = familyTable(cards) as any
+    addSeat(game, 3)
+    const pram = game.put(1, 'Pramikon, Sky Rampart', 'pram')
+    pram.chosenOption = 'Left'
+    const bear = game.put(1, 'Grizzly Bears', 'bear')
+    const battle = game.put(2, 'Invasion of Zendikar // Awakened Skyclave', 'battle-1')
+    battle.protectorSeatId = 2
+    refreshBattlefieldRuleEffects(game.seats, game.state)
+    game.state.activeSeatId = 1
+    game.state.prioritySeatId = 1
+    game.state.step = 'declareAttackers'
+    bear.enteredTurnNumber = 0
+    // Attacking Seat 2 directly is allowed (nearest Left)
+    expect((declareAttacker(game.seats, game.state, 1, 'bear', 2) as any).ok).toBe(true)
+    game.state.attackers = []
+    // Attacking a Battle protected by Seat 2 is blocked by Pramikon!
+    expect((declareAttacker(game.seats, game.state, 1, 'bear', 2, null, null, 'battle-1') as any).ok).toBe(false)
+  })
+
+  it('Shadow of the Second Sun extra untap step does not clear combatOccurredThisTurn', () => {
+    const game = familyTable(cards) as any
+    const shadow = game.put(1, 'Shadow of the Second Sun', 'shadow')
+    shadow.attachedToSeatId = 1
+    game.state.activeSeatId = 1
+    game.state.prioritySeatId = 1
+    game.state.step = 'endOfCombat'
+    game.state.combatPhaseNumber = 1
+    game.state.combatOccurredThisTurn = true
+    const toMain2 = advanceCombatStep(game.seats, game.state, getBattlefieldTriggeredAbilities)
+    expect(toMain2.ok, toMain2.error).toBe(true)
+    replaceState(game, toMain2.turnState)
+    game.drain()
+    const res = advanceCombatStep(game.seats, game.state, getBattlefieldTriggeredAbilities)
+    expect(res.ok, res.error).toBe(true)
+    expect(res.turnState.step).toBe('untap')
+    expect(res.turnState.combatOccurredThisTurn).toBe(true)
+  })
+
+  it('Arboria last-turn action state persists across JSON serialization', () => {
+    const game = familyTable(cards) as any
+    replaceState(game, advanceTurnWithCombat(game.seats, game.state)) // Seat 2's turn
+    game.state.spellCastSeatIdsThisTurn = [2]
+    replaceState(game, advanceTurnWithCombat(game.seats, game.state)) // Seat 1's turn
+    const clonedSeats = JSON.parse(JSON.stringify(game.seats))
+    expect(didSeatActDuringLastTurn(clonedSeats, 2)).toBe(true)
+    expect(didSeatActDuringLastTurn(clonedSeats, 1)).toBe(false)
+  })
+
+  it('Hive Mind prompts copy controllers to choose new targets during trigger resolution (CR 707.10c)', () => {
+    const game = familyTable(cards) as any
+    game.put(1, 'Hive Mind', 'hive')
+    expect(game.cast('Lightning Bolt', { targetSeatId: 2 }).ok).toBe(true)
+    // Top of stack is Hive Mind's triggered ability; resolving it must immediately pause for Seat 2's copy target choice!
+    game.resolve()
+    expect(game.state.pendingKeywordChoice).toBeTruthy()
+    expect(game.state.pendingKeywordChoice.chooserSeatId).toBe(2)
+    // Seat 2 retargets their copy to Seat 1
+    const opts = game.state.pendingKeywordChoice.decision?.options ?? []
+    const seat1Opt = opts.find((o: any) => /player 1|seat 1/i.test(o.label ?? '')) ?? opts[0]
+    game.answer(2, { value: seat1Opt.value })
+    // Drain the stack: Seat 2's copy hits Seat 1 (17), Seat 1's original hits Seat 2 (17)
+    game.drain()
+    expect(game.seats[0].lifeTotal).toBe(17)
+    expect(game.seats[1].lifeTotal).toBe(17)
   })
 })

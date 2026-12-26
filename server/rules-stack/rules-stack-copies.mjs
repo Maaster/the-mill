@@ -103,7 +103,7 @@ export function copyStackObjectForRules(seats, turnState, stackObject, instructi
       ...(source.permanentType ? { permanentType: source.permanentType } : {}),
       ...(source.kind === 'spell' ? { spellCopy: true } : { abilityCopy: true }),
       ...paidCostFields(source),
-      ...(source.kind !== 'spell' && source.xValue !== undefined ? { xValue: source.xValue } : {}),
+      ...(source.xValue !== undefined ? { xValue: source.xValue } : {}),
       // A12: "the copy gains haste and 'At the beginning of the end step, sacrifice this token'" (a permanent spell's copy).
       ...(source.permanentType && instruction.grantHaste === true ? { landManaGrantedHaste: true } : {}),
       ...(source.permanentType && instruction.sacrificeAtEndStep === true ? { copySacrificeAtEndStep: true } : {}),

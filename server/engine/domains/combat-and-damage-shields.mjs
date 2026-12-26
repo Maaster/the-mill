@@ -540,26 +540,36 @@ export function getIslandSanctuaryAttackError(turnState, attackerChars, defender
 export function setRagingRiverCombat(turnState, pilesBySeat, attackerChoice) {
   const st = getP65fState(turnState, true)
   if (!st) return
-  st.ragingRiver = {
-    turnNumber: turnNum(turnState),
+  const currentTurn = turnNum(turnState)
+  const existing = Array.isArray(st.ragingRivers)
+    ? st.ragingRivers.filter((entry) => entry.turnNumber === currentTurn)
+    : []
+  existing.push({
+    turnNumber: currentTurn,
     pilesBySeat, // Map<seatId, { left: Set<string>, right: Set<string> }>
     attackerChoice, // Map<cardId, 'left' | 'right'>
-  }
+  })
+  st.ragingRivers = existing
 }
 
 export function canBlockUnderRagingRiver(turnState, blocker, blockerChars, attacker, defendingSeatId) {
   const st = getP65fState(turnState, false)
-  const rr = st?.ragingRiver
-  if (!rr || rr.turnNumber !== turnNum(turnState)) return true
-  const chosenLabel = rr.attackerChoice?.get(attacker?.id)
-  if (!chosenLabel) return true
+  const currentTurn = turnNum(turnState)
+  const rivers = Array.isArray(st?.ragingRivers)
+    ? st.ragingRivers.filter((entry) => entry.turnNumber === currentTurn)
+    : []
+  if (rivers.length === 0) return true
   const blockerHasFlying = (blockerChars?.keywords ?? []).some(
     (k) => String(k).toLocaleLowerCase('en') === 'flying',
   )
   if (blockerHasFlying) return true
-  const seatPiles = rr.pilesBySeat?.get(defendingSeatId)
-  if (!seatPiles) return false
-  return seatPiles[chosenLabel]?.has(blocker?.id) === true
+  for (const rr of rivers) {
+    const chosenLabel = rr.attackerChoice?.get(attacker?.id)
+    if (!chosenLabel) continue
+    const seatPiles = rr.pilesBySeat?.get(defendingSeatId)
+    if (!seatPiles || seatPiles[chosenLabel]?.has(blocker?.id) !== true) return false
+  }
+  return true
 }
 
 export function registerTauntForNextTurn(turnState, targetSeatId, mustAttackSeatId) {
