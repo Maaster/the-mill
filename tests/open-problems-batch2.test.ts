@@ -44,6 +44,10 @@ const CARD_NAMES = [
   'Invasion of Zendikar // Awakened Skyclave',
   'Shadow of the Second Sun',
   'Arboria',
+  'Faithless Looting',
+  'Basking Rootwalla',
+  'Fiery Temper',
+  'Stifle',
   'Forest',
   'Island',
   'Mountain',
@@ -416,5 +420,83 @@ describe('openProblems batch 2 rules & privacy fixes', () => {
     game.drain()
     expect(game.seats[0].lifeTotal).toBe(17)
     expect(game.seats[1].lifeTotal).toBe(17)
+  })
+
+  it('Madness (CR 702.35a): discarding to Faithless Looting exiles to public exileCards and puts Madness triggers on the stack', () => {
+    const game = familyTable(cards) as any
+    game.seats[0].mainDeck.push(
+      { ...structuredClone(cards.get('Island')), id: 'draw-1', ownerSeatId: 1 },
+      { ...structuredClone(cards.get('Mountain')), id: 'draw-2', ownerSeatId: 1 },
+    )
+    const rootwalla = game.put(1, 'Basking Rootwalla', 'rw-1', 'handCards')
+    const temper = game.put(1, 'Fiery Temper', 'ft-1', 'handCards')
+    expect(game.cast('Faithless Looting').ok).toBe(true)
+    game.resolve()
+    // Faithless Looting drew 2 and prompts to discard 2 -> discard both Madness cards
+    game.answer(1, { value: 'rw-1' })
+    game.answer(1, { value: 'ft-1' })
+    // CR 702.35a: both cards are in public exileCards AND both Madness triggers are on the stack!
+    expect(game.seats[0].exileCards.map((c: any) => c.id)).toEqual(expect.arrayContaining(['rw-1', 'ft-1']))
+    expect(game.seats[0].graveyardCards.some((c: any) => c.id === 'rw-1' || c.id === 'ft-1')).toBe(false)
+    const madnessTriggers = game.state.stack.filter((s: any) => s.madnessTrigger === true)
+    expect(madnessTriggers.length).toBe(2)
+
+    // Resolve top Madness trigger (Fiery Temper) -> opens pendingMadness -> cast for {R}
+    game.resolve()
+    expect(game.seats[0].pendingMadness?.card?.id).toBe('ft-1')
+    game.seats[0].manaCounters = { white: 0, blue: 0, black: 0, red: 1, green: 0, colorless: 0 }
+    const castFt = castSpell(
+      game.seats,
+      game.state,
+      1,
+      temper.id,
+      getCardSpellDefinition(temper),
+      { targetSeatId: 2 },
+      getBattlefieldTriggeredAbilities,
+      { sourceZone: 'madness' },
+    )
+    expect(castFt.ok, castFt.error).toBe(true)
+    game.resolve() // resolves Fiery Temper -> 3 damage to Seat 2
+    expect(game.seats[1].lifeTotal).toBe(17)
+
+    // Resolve second Madness trigger (Basking Rootwalla) -> cast for {0}
+    game.resolve()
+    expect(game.seats[0].pendingMadness?.card?.id).toBe('rw-1')
+    const castRw = castSpell(
+      game.seats,
+      game.state,
+      1,
+      rootwalla.id,
+      getCardSpellDefinition(rootwalla),
+      {},
+      getBattlefieldTriggeredAbilities,
+      { sourceZone: 'madness' },
+    )
+    expect(castRw.ok, castRw.error).toBe(true)
+    game.resolve()
+    expect(game.find('rw-1')).toBeTruthy()
+  })
+
+  it('Madness (CR 702.35a): Stifle can counter the Madness trigger on the stack, leaving the card in exile', () => {
+    const game = familyTable(cards) as any
+    game.seats[0].mainDeck.push(
+      { ...structuredClone(cards.get('Island')), id: 'draw-1', ownerSeatId: 1 },
+      { ...structuredClone(cards.get('Mountain')), id: 'draw-2', ownerSeatId: 1 },
+    )
+    game.put(1, 'Basking Rootwalla', 'rw-stifle', 'handCards')
+    expect(game.cast('Faithless Looting').ok).toBe(true)
+    game.resolve()
+    game.answer(1, { value: 'rw-stifle' })
+    game.answer(1, { value: 'draw-1' })
+    const trigger = game.state.stack.find((s: any) => s.madnessTrigger === true)
+    expect(trigger).toBeTruthy()
+    // Opponent counters the Madness trigger with Stifle!
+    game.state.prioritySeatId = 2
+    const stifleRes = game.cast('Stifle', { stackObjectId: trigger.id }, {}, 2)
+    expect(stifleRes.ok, stifleRes.error).toBe(true)
+    game.drain()
+    expect(game.seats[0].pendingMadness).toBeFalsy()
+    expect(game.seats[0].exileCards.some((c: any) => c.id === 'rw-stifle')).toBe(true)
+    expect(game.seats[0].graveyardCards.some((c: any) => c.id === 'rw-stifle')).toBe(false)
   })
 })

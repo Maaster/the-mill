@@ -570,6 +570,25 @@ export const lightningStormRetarget = defineOp({
   describe: () => 'add two charge counters to Lightning Storm and optionally change its target',
 })
 
+const resolveMadnessTrigger = defineOp({
+  op: 'resolveMadnessTrigger',
+  fields: { cardId: string({ maxLength: 64 }) },
+  execute(ctx, step) {
+    const controller = ctx.seats.find((s) => s.id === ctx.stackObject.controllerSeatId && !s.isEliminated)
+    if (!controller || !Array.isArray(controller.exileCards)) return undefined
+    const idx = controller.exileCards.findIndex((c) => c.id === step.cardId && c.madnessExiled === true)
+    if (idx < 0) return undefined
+    const [card] = controller.exileCards.splice(idx, 1)
+    delete card.madnessExiled
+    controller.exileCount = controller.exileCards.length
+    controller.pendingMadness = controller.pendingMadness
+      ? { ...controller.pendingMadness, additionalCards: [...(controller.pendingMadness.additionalCards ?? []), card] }
+      : { card }
+    return undefined
+  },
+  describe: () => 'resolve madness triggered ability',
+})
+
 export const STACK_COUNTER_REDIRECT_OPS = [
   exchangeSpellAndCreatureControl,
   gainControlOfSpell,
@@ -583,5 +602,6 @@ export const STACK_COUNTER_REDIRECT_OPS = [
   p65cExileSpellAndSuspend,
   p65eMindbreakExileSpells,
   redirectEntryToGraveyard,
+  resolveMadnessTrigger,
   tickErtaiDelay,
 ]

@@ -2,6 +2,7 @@
 // library instead" replacements and the discard riders. Shared by the
 // legacy discard choice and the effect engine's `discard` primitive.
 
+import { cardHasEffectiveMadness, exileCardForMadnessTrigger } from '../engine/domains/casting-and-spells.mjs'
 import { landHasRule } from '../engine/card-definition.mjs'
 import { moveCardToGraveyard } from '../table/card-movement.mjs'
 import { cardHasRule, getCardLandRulesDefinition, getCardRuleDefinition } from '../card-rules.mjs'
@@ -58,6 +59,12 @@ export function discardFromHandForRules(seats, turnState, stackObject, seat, car
     seat.handCount = seat.handCards.length
     owner.mainDeck.push(discarded)
     owner.deckCount = owner.mainDeck.length
+  } else if (cardHasEffectiveMadness(seats, turnState, seat, discarded)) {
+    // CR 702.35a: Madness replaces discarding to the graveyard with exiling into the public
+    // exile zone and queuing a Madness triggered ability on the stack.
+    seat.handCards.splice(cardIndex, 1)
+    seat.handCount = seat.handCards.length
+    exileCardForMadnessTrigger(turnState, seat, discarded)
   } else {
     const moved = moveCardToGraveyard(seats, {
       id: discarded.id,
