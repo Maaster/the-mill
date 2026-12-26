@@ -539,12 +539,31 @@ const p65cHiveMindCopy = defineOp({
     const alive = ctx.seats.filter((s) => !s.isEliminated)
     const activeIdx = Math.max(0, alive.findIndex((s) => s.id === ctx.turnState.activeSeatId))
     const ordered = [...alive.slice(activeIdx), ...alive.slice(0, activeIdx)]
+    const createdWithTargets = []
     for (const seat of ordered) {
       if (seat.id === casterSeatId) continue
+      const beforeLen = (ctx.turnState.stack ?? []).length
       copyStackObjectForRules(ctx.seats, ctx.turnState, { ...ctx.stackObject, controllerSeatId: seat.id }, {
         sourceStackObjectSnapshot: structuredClone(original),
-        mayChooseNewTargets: true,
+        mayChooseNewTargets: false,
       }, ctx.events)
+      const created = (ctx.turnState.stack ?? []).slice(beforeLen)
+      for (const copy of created) {
+        if (Array.isArray(copy.targets) && copy.targets.length > 0) {
+          createdWithTargets.push(copy)
+        }
+      }
+    }
+    // CR 707.10c: each copy's controller may choose new targets as the copies are created during Hive Mind's resolution.
+    if (createdWithTargets.length > 0) {
+      return {
+        branch: createdWithTargets.map((copy) => ({
+          op: 'changeTargets',
+          stackObject: copy.id,
+          mode: 'chooseNew',
+          chooser: 'spellController',
+        })),
+      }
     }
     return undefined
   },
@@ -610,7 +629,7 @@ const p65cOcelotPrideCopies = defineOp({
   fields: {},
   execute(ctx) {
     const controller = ctx.seats.find((s) => s.id === ctx.stackObject.controllerSeatId && !s.isEliminated)
-    if (!controller || controller.hasCitysBlessing !== true) return undefined
+    if (!controller || controller.hasCityBlessing !== true) return undefined
     const snapshotIds = (controller.battlefieldCards ?? [])
       .filter((c) => c.isToken === true && c.enteredTurnNumber === ctx.turnState.turnNumber)
       .map((c) => c.id)

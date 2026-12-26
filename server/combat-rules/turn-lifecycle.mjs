@@ -642,6 +642,7 @@ export function advanceTurnWithCombat(seats, turnState, departingSeatId = null, 
     ...(tookExtraTurn ? { isExtraTurn: true } : {}),
     skippedTurnSeatIds,
     turnOrderReversed: turnState.turnOrderReversed === true,
+    nextEffectTimestamp: Number.isSafeInteger(turnState.nextEffectTimestamp) ? turnState.nextEffectTimestamp : 1,
     delayedTriggers: turnState.delayedTriggers ?? [],
     // MY7: the monarch stays the monarch into the next turn (725.1).
     ...(Number.isSafeInteger(turnState.monarchSeatId) ? { monarchSeatId: turnState.monarchSeatId } : {}),
@@ -680,13 +681,15 @@ export function advanceTurnWithCombat(seats, turnState, departingSeatId = null, 
       writable: true,
     })
   }
-  if (turnState?.[Symbol.for('mtg.p65f.state')]) {
-    Object.defineProperty(nextState, Symbol.for('mtg.p65f.state'), {
-      value: turnState[Symbol.for('mtg.p65f.state')],
-      enumerable: true,
-      configurable: true,
-      writable: true,
-    })
+  for (const sym of [Symbol.for('mtg.p65f.state'), Symbol.for('mtg.gameCastHistory'), Symbol.for('mtg.gameFirstSpellId')]) {
+    if (turnState?.[sym]) {
+      Object.defineProperty(nextState, sym, {
+        value: turnState[sym],
+        enumerable: true,
+        configurable: true,
+        writable: true,
+      })
+    }
   }
   const extraTurnsBegunSym = Symbol.for('mtg.extraTurnsBegunSeatIds')
   const prevExtraTurnsBegun = Array.isArray(turnState?.[extraTurnsBegunSym]) ? turnState[extraTurnsBegunSym] : []

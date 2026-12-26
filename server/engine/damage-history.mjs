@@ -445,8 +445,8 @@ export function notYetEntered(events, event) {
 // A8C: Per-game spell cast counts by player and card name (Approach of the Second Sun, etc.).
 // Stored under an enumerable Symbol on turnState (`{ ...turnState }` at each step change keeps it), so serialized turnState snapshots are unaffected.
 
-const GAME_CAST_HISTORY = Symbol('gameCastHistory')
-const GAME_FIRST_SPELL_ID = Symbol('gameFirstSpellId')
+const GAME_CAST_HISTORY = Symbol.for('mtg.gameCastHistory')
+const GAME_FIRST_SPELL_ID = Symbol.for('mtg.gameFirstSpellId')
 
 function getHistory(turnState, create = false) {
   if (!turnState || typeof turnState !== 'object') return null

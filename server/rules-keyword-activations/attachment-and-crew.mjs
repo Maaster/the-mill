@@ -389,9 +389,9 @@ function activateEquip(ctx) {
         events.push(...performStateBasedActions(seats, turnState).events)
       }
       if (equipDiscardCard) {
-        const { discardedCard, destination } = discardHandCardWithMadness(seats, turnState, seat, equipDiscardCard)
+        const { destination, discardEvent } = discardHandCardWithMadness(seats, turnState, seat, equipDiscardCard)
         additionalCostMove = { source: 'hand', destination }
-        events.push({ type: 'card-discarded', seatId: actorSeatId, cardId: discardedCard.id })
+        events.push(discardEvent)
       }
       return { events, additionalCostMove }
     },

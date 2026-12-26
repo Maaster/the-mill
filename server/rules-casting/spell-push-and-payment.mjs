@@ -1,5 +1,5 @@
 import { payCostParts } from '../engine/costs.mjs'
-import { cardHasEffectiveMadness, controlsArtifactManaSplitSecond } from '../engine/domains/casting-and-spells.mjs'
+import { cardHasEffectiveMadness, controlsArtifactManaSplitSecond, exileCardForMadness } from '../engine/domains/casting-and-spells.mjs'
 import { isModifiedPermanentForSeat, markAuguryCardTypeUsed } from '../engine/domains/choices-and-players.mjs'
 import { evidenceCollectedEvents } from '../engine/exile-and-escape-helpers.mjs'
 import { endEffectsUntilCastFromExile } from '../engine/mana-ability-helpers.mjs'
@@ -273,11 +273,17 @@ export function placeSpellOnStackAndPayCosts(ctx) {
     markCardDiscardedThisTurn(turnState, discardedCard.id)
     seat.handCount = seat.handCards.length
     const discardedForMadness = cardHasEffectiveMadness(seats, turnState, seat, discardedCard)
-    if (discardedForMadness) {
-      seat.pendingMadness = { card: discardedCard }
-    } else {
+    const madnessExile = discardedForMadness ? exileCardForMadness(seats, seat, discardedCard) : null
+    if (!discardedForMadness) {
       putCardIntoGraveyard(seat, discardedCard, { from: 'hand', seats, turnState })
     }
+    additionalCostEvents.push({
+      type: 'card-discarded',
+      seatId: actorSeatId,
+      cardId: discardedCard.id,
+      cardName: discardedCard.name,
+      ...(madnessExile?.madnessEventFields ?? {}),
+    })
     additionalCostMoves.push({
       cardName: discardedCard.name,
       source: 'hand',
@@ -366,7 +372,7 @@ export function placeSpellOnStackAndPayCosts(ctx) {
   const spentLandMana = spendManaPayment(seat, payment)
   turnState.spellCastNamesBySeatThisTurn ??= {}
   turnState.spellCastNamesBySeatThisTurn[actorSeatId] ??= []
-  if (typeof card.name === 'string') {
+  if (typeof card.name === 'string' && stackRequest.morphCast !== true && stackRequest.disguiseCast !== true) {
     turnState.spellCastNamesBySeatThisTurn[actorSeatId].push(card.name)
     turnState.spellCastNamesBySeatThisTurn[actorSeatId] =
       turnState.spellCastNamesBySeatThisTurn[actorSeatId].slice(-100)

@@ -134,6 +134,10 @@ export function evaluateCondition(ctx, condition) {
       const spell = ctx.stackObject
       return spell?.kind === 'spell' && spell.spellCopy !== true && spell.sourceZone === 'escape'
     }
+    if (condition.castFrom === 'mayhem') {
+      const spell = ctx.stackObject
+      return spell?.kind === 'spell' && spell.spellCopy !== true && spell.sourceZone === 'mayhem'
+    }
     return condition.castFrom === 'notHand' ? zone !== undefined && zone !== 'hand' : zone === condition.castFrom
   }
   if (condition.wasForetold !== undefined) {

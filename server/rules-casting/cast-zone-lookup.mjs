@@ -333,8 +333,8 @@ export function resolveCastZoneCardAndRestrictions(ctx, definition, choices) {
     return { ok: false, error: 'Abeyance prevents you from casting instant or sorcery spells this turn.' }
   }
   if (isOriginallyPrintedInArabianNights(card)
-    && battlefieldArtifacts.some((permanent) =>
-      cardHasRule(permanent, 'prohibitsArabianNightsSpellsAndLandPlays') === true)) {
+    && seats.some((owner) => (owner.battlefieldCards ?? []).some((permanent) =>
+      cardHasRule(permanent, 'prohibitsArabianNightsSpellsAndLandPlays', seats, turnState) === true))) {
     return { ok: false, error: 'City in a Bottle prevents casting cards originally printed in Arabian Nights.' }
   }
   if (isCorneredMarketProhibited(seats, turnState, card, false, cardHasRule)) {

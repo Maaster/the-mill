@@ -9,6 +9,7 @@ import {
   putCardsIntoGraveyard,
 } from '../../rules-state/graveyard-moves.mjs'
 import { canReplaceDiscardWithLibraryTop, discardFromHandForRules } from '../../rules-state/rules-discard.mjs'
+import { cardHasEffectiveMadness, exileCardForMadness } from '../domains/casting-and-spells.mjs'
 import { opponentsProhibitDiscardOrSacrifice } from '../domains/planeswalkers-and-loyalty.mjs'
 import { recordP65aTurnEvents } from '../domains/trigger-and-counter-statics.mjs'
 import { tagDiscardEventSourceController } from '../domains/zone-and-target-rules.mjs'
@@ -461,17 +462,35 @@ export const discardHand = defineOp({
     const discarded = seat.handCards?.splice(0) ?? []
     if (step.bind) ctx.bindings[step.bind] = discarded.map((card) => ({ cardId: card.id, seatId: seat.id }))
     seat.handCount = seat.handCards?.length ?? 0
-    const releaseChosen = holdChosenGraveyardReplacements(ctx.turnState, chosenMap, ctx.seats)
-    try {
-      putCardsIntoGraveyard(seat, discarded, { from: 'hand', seats: ctx.seats, turnState: ctx.turnState })
-    } finally {
-      releaseChosen()
+    const nonMadnessDiscarded = []
+    const madnessByCardId = new Map()
+    for (const card of discarded) {
+      if (cardHasEffectiveMadness(ctx.seats, ctx.turnState, seat, card)) {
+        madnessByCardId.set(card.id, exileCardForMadness(ctx.seats, seat, card))
+      } else {
+        nonMadnessDiscarded.push(card)
+      }
+    }
+    if (nonMadnessDiscarded.length > 0) {
+      const releaseChosen = holdChosenGraveyardReplacements(ctx.turnState, chosenMap, ctx.seats)
+      try {
+        putCardsIntoGraveyard(seat, nonMadnessDiscarded, { from: 'hand', seats: ctx.seats, turnState: ctx.turnState })
+      } finally {
+        releaseChosen()
+      }
     }
     for (const card of discarded) {
+      const madnessExile = madnessByCardId.get(card.id)
       markCardDiscardedThisTurn(ctx.turnState, card.id)
       recordP65aTurnEvents(ctx.seats, ctx.turnState, [{ type: 'card-discarded', seatId: seat.id, cardId: card.id }])
-      ctx.events.push(tagDiscardEventSourceController({ type: 'card-discarded', seatId: seat.id, cardId: card.id, cardName: card.name,
-        causedByOpponent: ctx.stackObject.controllerSeatId !== seat.id }, ctx.stackObject.controllerSeatId))
+      ctx.events.push(tagDiscardEventSourceController({
+        type: 'card-discarded',
+        seatId: seat.id,
+        cardId: card.id,
+        cardName: card.name,
+        causedByOpponent: ctx.stackObject.controllerSeatId !== seat.id,
+        ...(madnessExile?.madnessEventFields ?? {}),
+      }, ctx.stackObject.controllerSeatId, ctx.turnState))
     }
     return undefined
   },

@@ -39,6 +39,7 @@ export const KEYWORD_ABILITY_SOURCE_ZONES = Object.freeze({
   eternalize: 'graveyard',
   morph: 'battlefield',
   disguise: 'battlefield',
+  turnFaceUp: 'battlefield',
   exhaust: 'battlefield',
   ninjutsu: 'hand',
   commanderNinjutsu: 'commander',
@@ -105,7 +106,7 @@ export function activateKeywordAbility(
     return { ok: false, error: 'Resolve your current library choice before activating an ability.' }
   }
   // Foretelling and turning a permanent face up are special actions, which split second allows (702.61b, 116.2).
-  if (!['morph', 'disguise', 'foretell'].includes(abilityName) && hasSplitSecondOnStack(seats, turnState)) {
+  if (!['morph', 'disguise', 'turnFaceUp', 'foretell'].includes(abilityName) && hasSplitSecondOnStack(seats, turnState)) {
     return { ok: false, error: 'An ability cannot be activated while a spell with split second is on the stack.' }
   }
   const sourceZone = KEYWORD_ABILITY_SOURCE_ZONES[abilityName]

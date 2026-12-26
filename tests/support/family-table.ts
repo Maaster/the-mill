@@ -1,6 +1,6 @@
 // The two-seat table of the authored family tests (round 25 and on): c3-table, the real combat of combat-table, X costs and a drain that answers choices.
 import { expect } from 'vitest'
-import { activateLandAbility, castSpell } from '../../server/rules-engine.mjs'
+import { activateLandAbility, castSpell, resolveMadness } from '../../server/rules-engine.mjs'
 import { getBattlefieldTriggeredAbilities, getCardSpellDefinition, refreshBattlefieldRuleEffects } from '../../server/card-rules.mjs'
 import { advanceCombatStep } from '../../server/combat-rules.mjs'
 import { resolveInspection, resolveLandcycling } from '../../server/table/library-actions.mjs'
@@ -43,9 +43,13 @@ export function familyTable(cards: Map<string, any>) {
           expect(done.ok, done.error).toBe(true)
           delete game.state.pendingInspectionSeatId
         }
+        while (seat.pendingMadness) {
+          const done: any = resolveMadness(seat, 'graveyard')
+          expect(done.ok, done.error).toBe(true)
+        }
       }
     }
-    for (let guard = 0; guard < 60 && (game.state.stack.length || game.state.pendingKeywordChoice || game.seats.some((seat: any) => seat.pendingLandcycling || seat.pendingInspection)); guard += 1) {
+    for (let guard = 0; guard < 60 && (game.state.stack.length || game.state.pendingKeywordChoice || game.seats.some((seat: any) => seat.pendingLandcycling || seat.pendingInspection || seat.pendingMadness)); guard += 1) {
       library()
       const choice = game.state.pendingKeywordChoice
       if (!choice && !game.state.stack.length) continue

@@ -109,8 +109,7 @@ export const staticGrantSurvivesLoss = (characteristics, source) => characterist
 // it is called only for a permanent that has such triggers while something removes abilities.
 export function grantsLeftAfterLoss(card, triggers, turnState, onBattlefield, derive) {
   if (!triggers.some((trigger) => trigger.granted === true)) return triggers
-  const removes = (turnState?.continuousEffects ?? []).some((effect) => effect?.operation?.type === 'removeAllAbilities')
-  const characteristics = !onBattlefield ? lastKnownCharacteristics(turnState, card.id) : removes ? derive(card) : null
+  const characteristics = !onBattlefield ? lastKnownCharacteristics(turnState, card.id) : derive(card)
   return triggers.filter((trigger) => trigger.granted !== true || grantSurvivesLoss(trigger, characteristics))
 }
 

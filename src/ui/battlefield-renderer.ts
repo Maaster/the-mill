@@ -191,7 +191,6 @@ export function createBattlefieldRenderer(deps: BattlefieldRendererDeps) {
         && turnState.step === 'declareAttackers'
         && turnState.activeSeatId === seat.id
         && seat.isMine
-        && !card.isFlipped
         && (card.rotation ?? 0) === 0
         && /\bCreature\b/i.test(card.type_line ?? '')
         && !(card.keywords ?? []).some((k) => k.toLocaleLowerCase('en') === 'defender')

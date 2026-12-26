@@ -362,7 +362,9 @@ export const memoryTestVisit = defineOp({
         decision: {
           type: 'chooseName',
           chooserSeatId: seat.id,
-          nameKind: 'card',
+          nameKind: 'cardName',
+          excludeLandNames: false,
+          suggestions: [],
           prompt: `Memory Test: Name face-down exiled card ${named.length + 1} of ${faceDownExiled.length}.`,
         },
         state: { named },

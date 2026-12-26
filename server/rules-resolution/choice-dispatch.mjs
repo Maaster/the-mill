@@ -321,8 +321,8 @@ export function finalizeProcedureStepResult(
     } else if (stepResult.kind === 'activationTarget') {
       turnState.prioritySeatId = stepResult.controllerSeatId
       turnState.passedPrioritySeatIds = []
-    } else if (stepResult.kind === 'cleanupDiscard' || stepResult.kind === 'copyTargets') {
-      // Cleanup: the active player continues the step.
+    } else if ((stepResult.kind === 'cleanupDiscard' && (turnState.stack ?? []).length === 0) || stepResult.kind === 'copyTargets') {
+      // Cleanup (when no triggers/SBAs put anything on the stack, CR 514.3a): the active player continues the step.
       turnState.prioritySeatId = actorSeatId
       turnState.passedPrioritySeatIds = activePlayers.filter((seat) => seat.id !== actorSeatId).map((seat) => seat.id)
     } else {
@@ -333,11 +333,14 @@ export function finalizeProcedureStepResult(
   }
   const cleanupDiscardedCards = events.filter((event) => event.type === 'card-discarded' && event.cleanupDiscard)
     .map((event) => ({ cardName: event.cardName }))
+  const autoContinueStep = !turnState.pendingKeywordChoice
+    && (stepResult.kind === 'copyTargets'
+      || (stepResult.kind === 'cleanupDiscard' && (turnState.stack ?? []).length === 0))
   return {
     ok: true,
     waitingForChoice: Boolean(turnState.pendingKeywordChoice),
-    // The cleanup step or the copies go on with the answering player's pass (answerKeywordChoice).
-    ...(!turnState.pendingKeywordChoice && ['cleanupDiscard', 'copyTargets'].includes(stepResult.kind) ? { continuePriority: true } : {}),
+    // The cleanup step (with empty stack) or the copies go on with the answering player's pass (answerKeywordChoice).
+    ...(autoContinueStep ? { continuePriority: true } : {}),
     ...(queuedTriggerCount > 0 ? { queuedTriggerCount } : {}),
     ...(cleanupDiscardedCards.length > 0 ? { cleanupDiscardedCards } : {}),
     events,

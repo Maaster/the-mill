@@ -42,7 +42,7 @@ export type KeywordAbilityName =
   | 'ninjutsu' | 'commanderNinjutsu' | 'foretell' | 'plot' | 'forecast'
   | 'suspend' | 'unearth' | 'regenerate' | 'boast' | 'fortify' | 'transfigure'
   | 'transmute' | 'channel' | 'embalm' | 'eternalize' | 'encore' | 'morph'
-  | 'disguise' | 'exhaust'
+  | 'disguise' | 'turnFaceUp' | 'exhaust'
 
 type KeywordActivationDeps = {
   socket: TableSocket

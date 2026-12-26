@@ -6,6 +6,7 @@ import {
   discardCirclingVultures,
   paySearchLockExemption,
   queueTriggeredAbilities,
+  resolveTopOfStack,
 } from '../server/rules-engine.mjs'
 import {
   doesOrbOfDreamsApply,
@@ -308,7 +309,7 @@ describe('Wave 2C-2: Casting, Stack, Card-Rules, Resolution & Triggers Bug Fixes
   })
 
   it('triggers Madness when discarding via discardHand activation cost, discardCirclingVultures, and Retrace', () => {
-    // 1. Lion's Eye Diamond (discardHand: true mana ability) with Fiery Temper in hand resolves mana AND opens pendingMadness.
+    // 1. Lion's Eye Diamond (discardHand: true mana ability) with Fiery Temper in hand resolves mana, exiles Fiery Temper, and queues a CR 702.35a Madness trigger.
     {
       const { seats, state, put } = makeTable()
       const led = put(1, "Lion's Eye Diamond", 'led', 'battlefieldCards')
@@ -320,6 +321,9 @@ describe('Wave 2C-2: Casting, Stack, Card-Rules, Resolution & Triggers Bug Fixes
       )
       expect(res.ok, res.error).toBe(true)
       expect(seats[0].manaCounters.red).toBe(3)
+      expect(seats[0].exileCards.some((c: any) => c.id === temper.id)).toBe(true)
+      expect(state.stack.some((s: any) => s.madnessTrigger === true && s.madnessCardId === temper.id)).toBe(true)
+      expect(resolveTopOfStack(seats, state).ok).toBe(true)
       expect(seats[0].pendingMadness?.card?.id).toBe(temper.id)
       expect(seats[0].graveyardCards.some((c: any) => c.id === temper.id)).toBe(false)
     }
@@ -335,6 +339,9 @@ describe('Wave 2C-2: Casting, Stack, Card-Rules, Resolution & Triggers Bug Fixes
       const res: any = discardCirclingVultures(seats, state, 1, vultures.id)
       expect(res.ok, res.error).toBe(true)
       expect(res.destination).toBe('exile')
+      expect(seats[0].exileCards.some((c: any) => c.id === vultures.id)).toBe(true)
+      expect(state.stack.some((s: any) => s.madnessTrigger === true && s.madnessCardId === vultures.id)).toBe(true)
+      expect(resolveTopOfStack(seats, state).ok).toBe(true)
       expect(seats[0].pendingMadness?.card?.id).toBe(vultures.id)
       expect(seats[0].graveyardCards).toHaveLength(0)
     }
@@ -359,6 +366,9 @@ describe('Wave 2C-2: Casting, Stack, Card-Rules, Resolution & Triggers Bug Fixes
         { sourceZone: 'retrace', discardCardId: madnessLand.id },
       )
       expect(res.ok, res.error).toBe(true)
+      expect(seats[0].exileCards.some((c: any) => c.id === madnessLand.id)).toBe(true)
+      expect(state.stack.at(-1)?.madnessTrigger).toBe(true)
+      expect(resolveTopOfStack(seats, state).ok).toBe(true)
       expect(seats[0].pendingMadness?.card?.id).toBe(madnessLand.id)
       expect(seats[0].graveyardCards.some((c: any) => c.id === madnessLand.id)).toBe(false)
     }

@@ -43,8 +43,8 @@ export function validateCastOptions(ctx) {
     ? controllerPermanents.find((permanent) =>
       cardHasRule(permanent, 'allowsAlternativeCostOfWubrg', seats, turnState) === true)
     : null
-  if (fistOfSunsAlternativeCost && (sourceZone !== 'hand' || !fistOfSunsSource)) {
-    return { ok: false, error: 'Fist of Suns can only cast a spell from your hand for {W}{U}{B}{R}{G}.' }
+  if (fistOfSunsAlternativeCost && !fistOfSunsSource) {
+    return { ok: false, error: 'You need Fist of Suns to cast a spell for {W}{U}{B}{R}{G}.' }
   }
   const spellCharacteristics = deriveCardCharacteristics(
     card,

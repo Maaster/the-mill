@@ -121,6 +121,8 @@ export function rollTurnCombatHistory(seats, turnState, endingSeatId) {
   Object.defineProperty(endingSeat, SEAT_ACTION_LAST_TURN_SYM, {
     value: didAct, writable: true, enumerable: false, configurable: true,
   })
+  if (didAct) endingSeat.actedDuringLastTurn = true
+  else delete endingSeat.actedDuringLastTurn
 }
 
 export function didSeatAttackSeatLastTurn(seats, attackerSeatId, defenderSeatId) {
@@ -130,7 +132,8 @@ export function didSeatAttackSeatLastTurn(seats, attackerSeatId, defenderSeatId)
 
 export function didSeatActDuringLastTurn(seats, seatId) {
   const seat = seats?.find((s) => s.id === seatId)
-  return seat?.[SEAT_ACTION_LAST_TURN_SYM] === true
+  if (seat?.[SEAT_ACTION_LAST_TURN_SYM] !== undefined) return seat[SEAT_ACTION_LAST_TURN_SYM] === true
+  return seat?.actedDuringLastTurn === true
 }
 
 export function recordPermanentTappedThisTurn(turnState, cardId) {
@@ -349,6 +352,12 @@ export function attackDeclarationRestrictionError(
     if (r.kind === 'attackOnlyNearestInChosenDirection') {
       const dir = r.ownerCard?.chosenDirection ?? (typeof r.ownerCard?.chosenOption === 'string' ? r.ownerCard.chosenOption.toLocaleLowerCase('en') : null)
       if (dir === 'left' || dir === 'right') {
+        if (defendingPermanent) {
+          const defType = derivedOf(defendingPermanent.card, seats, turnState).typeLine ?? defendingPermanent.card.type_line ?? ''
+          if (!/\bPlaneswalker\b/i.test(defType)) {
+            return `Each player may attack only the nearest opponent to the ${dir} and planeswalkers they control.`
+          }
+        }
         const allowedSeatId = nearestOpponentInDirection(seats, actorSeatId, dir)
         if (allowedSeatId !== null && defender.id !== allowedSeatId) {
           return `Each player may attack only the nearest opponent to the ${dir} and planeswalkers they control.`

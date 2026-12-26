@@ -2,6 +2,7 @@
 // library instead" replacements and the discard riders. Shared by the
 // legacy discard choice and the effect engine's `discard` primitive.
 
+import { cardHasEffectiveMadness, exileCardForMadness } from '../engine/domains/casting-and-spells.mjs'
 import { landHasRule } from '../engine/card-definition.mjs'
 import { moveCardToGraveyard } from '../table/card-movement.mjs'
 import { cardHasRule, getCardLandRulesDefinition, getCardRuleDefinition } from '../card-rules.mjs'
@@ -53,11 +54,18 @@ export function discardFromHandForRules(seats, turnState, stackObject, seat, car
   }
   const reveal = replaceWithLibraryTop && shouldRevealDiscardPutOnLibraryTop(seat, stackObject)
   const countsAsDiscard = !replaceWithLibraryTop || !reveal
+  let madnessExile = null
   if (replaceWithLibraryTop) {
     seat.handCards.splice(cardIndex, 1)
     seat.handCount = seat.handCards.length
     owner.mainDeck.push(discarded)
     owner.deckCount = owner.mainDeck.length
+  } else if (cardHasEffectiveMadness(seats, turnState, seat, discarded)) {
+    // CR 702.35a: Madness replaces discarding to the graveyard with exiling into the public
+    // exile zone; queueTriggeredAbilities puts the Madness trigger onto the stack in APNAP order.
+    seat.handCards.splice(cardIndex, 1)
+    seat.handCount = seat.handCards.length
+    madnessExile = exileCardForMadness(seats, seat, discarded)
   } else {
     const moved = moveCardToGraveyard(seats, {
       id: discarded.id,
@@ -98,6 +106,7 @@ export function discardFromHandForRules(seats, turnState, stackObject, seat, car
     ok: true,
     discarded,
     countsAsDiscard,
+    madnessExiled: Boolean(madnessExile),
     events: [
       ...(reveal
         ? [{
@@ -112,7 +121,8 @@ export function discardFromHandForRules(seats, turnState, stackObject, seat, car
       ...(countsAsDiscard ? [(() => {
         const evt = tagDiscardEventSourceController({ type: 'card-discarded', seatId: seat.id, cardId: discarded.id,
           cardName: discarded.name, typeLine: discarded.type_line,
-          causedByOpponent: stackObject.controllerSeatId !== seat.id }, stackObject.controllerSeatId, turnState)
+          causedByOpponent: stackObject.controllerSeatId !== seat.id,
+          ...(madnessExile?.madnessEventFields ?? {}) }, stackObject.controllerSeatId, turnState)
         if (riders.atRandom === true) Object.defineProperty(evt, 'atRandom', { value: true, enumerable: false, configurable: true })
         return evt
       })()] : []),

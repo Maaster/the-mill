@@ -6,6 +6,7 @@
 import { LOOK_BACK_EVENT_TYPES, eventPermanentEntry, returnsSourceToHand, withObjectExits } from './shared.mjs'
 import { resolveEventBindings } from './templates.mjs'
 import { LEFT_BATTLEFIELD_EVENTS } from '../engine/delayed.mjs'
+import { buildMadnessTriggeredAbility } from '../engine/domains/casting-and-spells.mjs'
 import { eventObjectAsItLeft } from '../engine/trigger-events.mjs'
 import { combatDamagePlayerTriggerBonus } from '../engine/domains/combat-runtime.mjs'
 import { getSanctumOfAllExtraTriggers } from '../engine/domains/choices-and-players.mjs'
@@ -440,6 +441,17 @@ export function collectDelayedAndSpecialTriggers(
             apnapIndex: orderIndex.get(permission.controllerSeatId),
           })
         }
+      }
+    }
+    if (event.type === 'card-discarded' && event.madnessExiled === true && typeof event.cardId === 'string') {
+      const ownerSeatId = Number.isSafeInteger(event.madnessOwnerSeatId) ? event.madnessOwnerSeatId : event.seatId
+      const ownerSeat = seats.find((s) => s.id === ownerSeatId && !s.isEliminated)
+      if (ownerSeat) {
+        const cardSnap = event.madnessCardSnapshot ?? { id: event.cardId, name: event.cardName ?? 'Card', ownerSeatId }
+        pending.push({
+          ...buildMadnessTriggeredAbility(ownerSeatId, cardSnap, event.madnessExileToken),
+          apnapIndex: orderIndex.get(ownerSeatId) ?? 0,
+        })
       }
     }
     if (event.type === 'initiative-taken' || event.type === 'initiative-upkeep-begins') {

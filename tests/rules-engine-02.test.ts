@@ -1133,9 +1133,10 @@ describe('additional casting keywords', () => {
     seats[0].manaCounters.blue = 1
     seats[0].manaCounters.red = 3
 
+    const state = createTurnState()
     const cast = castSpell(
       seats,
-      createTurnState(),
+      state,
       1,
       insight.id,
       getCardSpellDefinition(insight),
@@ -1145,6 +1146,9 @@ describe('additional casting keywords', () => {
     )
 
     expect(cast.ok).toBe(true)
+    expect(seats[0].exileCards.map((card) => card.id)).toEqual([madnessCard.id])
+    expect(state.stack.at(-1)?.madnessTrigger).toBe(true)
+    expect(resolveTopOfStack(seats, state).ok).toBe(true)
     expect(seats[0].pendingMadness?.card.id).toBe(madnessCard.id)
     expect(seats[0].graveyardCards).toHaveLength(0)
     expect(resolveMadness(seats[0], 'graveyard').ok).toBe(true)

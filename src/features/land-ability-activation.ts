@@ -526,11 +526,7 @@ export async function collectManaAndNameChoices(
       selectedHybridManaPayments.push(symbol[choice])
     }
   }
-  if (ability?.choiceCardName === true) {
-    const name = await ctx.activationDialog.ask({ kind: 'text', question: 'Choose a card name:' })
-    if (name === null) return { ok: false }
-    selectedCardName = name
-  }
+  // CR 608.2d: card-name choices (e.g. The Stone Brain) are chosen on resolution via the chooseName Search Card picker, not at activation time.
 
   return {
     ok: true,

@@ -110,7 +110,7 @@ describe('Cost, casting, and restrictions slice 01', () => {
     expect(profile("God-Pharaoh's Statue")?.triggeredAbilities?.some((ability: any) =>
       ability.eventType === 'end-step-begins')).toBe(true)
     expect(profile('City in a Bottle')?.triggeredAbilities?.some((ability: any) =>
-      ability.filterEventArabianNights === true)).toBe(true)
+      ability.eventType === 'state-check')).toBe(true)
     expect(profile('Panoptic Projektor')?.doublesFaceUpTriggers).toBe(true)
     expect(profile('The Water Crystal')?.activatedAbilities).toHaveLength(1)
     expect(profile('Thrumming Hivepool')?.triggeredAbilities?.some((ability: any) =>

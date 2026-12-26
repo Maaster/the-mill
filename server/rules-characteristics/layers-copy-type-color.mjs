@@ -233,7 +233,7 @@ export function initializeDerivedCharacteristics(ctx) {
     ? applyTextChangesToTypeLine(typeLine, activeTextChanges)
     : typeLine
   const derived = {
-    name: card.name,
+    name: faceDownMorph ? '' : card.name,
     power: monumentAnimated ? 9 + augmentPowerBonus + (numericValue(card.powerModifier) ?? 0)
       + (numericValue(card.enlistPowerBonus) ?? 0) : power === null ? null : power
       + artifactCountBonus

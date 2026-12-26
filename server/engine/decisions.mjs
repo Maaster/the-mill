@@ -147,6 +147,7 @@ export const DECISION = union(
     type: literal('chooseOption'),
     chooserSeatId: integer(),
     prompt: PROMPT,
+    cardPreviewByName: optional(literal(true)),
     options: arrayOf(VALUE_OPTION, { min: 1, max: 300 }),
   }),
   object({

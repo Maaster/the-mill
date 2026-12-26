@@ -90,10 +90,14 @@ describe('Artifact draw/hand follow-up batch 2', () => {
       undefined, [firstDiscard.id, secondDiscard.id])
     expect(activation.ok, activation.error).toBe(true)
     expect(pumpkinBombs.rotation).toBe(90)
-    expect(seats[0].pendingMadness).toMatchObject({ card: firstDiscard,
-      additionalCards: [secondDiscard] })
-    expect(resolveMadness(seats[0], 'graveyard').ok).toBe(true)
+    expect(seats[0].exileCards.map((card) => card.id)).toEqual(
+      expect.arrayContaining([firstDiscard.id, secondDiscard.id]))
+    expect(state.stack.filter((item: any) => item.madnessTrigger === true)).toHaveLength(2)
+    expect(resolveTopOfStack(seats, state).ok).toBe(true)
     expect(seats[0].pendingMadness?.card).toEqual(secondDiscard)
+    expect(resolveMadness(seats[0], 'graveyard').ok).toBe(true)
+    expect(resolveTopOfStack(seats, state).ok).toBe(true)
+    expect(seats[0].pendingMadness?.card).toEqual(firstDiscard)
     expect(resolveMadness(seats[0], 'graveyard').ok).toBe(true)
     expect(seats[0].pendingMadness).toBeNull()
     expect(seats[0].graveyardCards.map((card) => card.id)).toEqual(

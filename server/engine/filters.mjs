@@ -261,6 +261,7 @@ const OBJECT_FILTER_SHAPE = object({
   attachedTo: optional(lazy(() => OBJECT_FILTER)),
   // A name originally printed in the Antiquities expansion (Golgothian Sylex).
   printedInAntiquities: optional(literal(true)),
+  printedInArabianNights: optional(literal(true)),
   // Another permanent sharing a card type (artifact, battle, creature,
   // enchantment, land, planeswalker, kindred) with this permanent.
   sharesCardTypeWith: optional(string({ maxLength: 64 })),

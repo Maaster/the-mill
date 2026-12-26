@@ -1,6 +1,7 @@
 // Comprehensive Rules domain effect operations: stack-counter-redirect.
 
 import { getCardRuleDefinition, getCardSpell } from '../../../card-rules.mjs'
+import { isFaceDownPermanent } from '../../../faces/face-down-identity.mjs'
 import { moveResolvedSpellToGraveyard } from '../../../rules-casting/rules-spell-zones.mjs'
 import { deriveCardCharacteristics, findBattlefieldCard, isCreature } from '../../../rules-characteristics.mjs'
 import { copyStackObjectForRules } from '../../../rules-stack/rules-stack-copies.mjs'
@@ -406,7 +407,8 @@ const p65bMinamosMeddling = defineOp({
     const toDiscard = hand.filter((c) => splicedNames.has(String(c.name ?? '').toLowerCase()))
     for (const card of toDiscard) {
       if ((controller.handCards ?? []).some((c) => c.id === card.id)) {
-        discardFromHandForRules(ctx.seats, ctx.turnState, ctx.stackObject, controller, card.id, false, {}, ctx.events)
+        const res = discardFromHandForRules(ctx.seats, ctx.turnState, ctx.stackObject, controller, card.id, false, {}, ctx.events)
+        if (res?.ok && Array.isArray(res.events)) ctx.events.push(...res.events)
       }
     }
     return undefined
@@ -506,12 +508,17 @@ export const lightningStormRetarget = defineOp({
       storm.chargeCounters = (Number.isSafeInteger(storm.chargeCounters) ? storm.chargeCounters : 0) + 2
       if (storm.cardSnapshot) storm.cardSnapshot.chargeCounters = storm.chargeCounters
       const options = [{ value: '__keep__', label: 'Keep current target' }]
+      const stormController = storm.controllerSeatId
+      const stormSource = storm.cardSnapshot ?? null
       for (const s of ctx.seats) {
-        if (!s.isEliminated) options.push({ value: `seat:${s.id}`, label: `Player ${s.id}` })
+        if (!s.isEliminated && isLegalTarget(ctx.seats, ctx.turnState, { seatId: s.id }, stormController, stormSource, 'spell')) {
+          options.push({ value: `seat:${s.id}`, label: `Player ${s.id}` })
+        }
         for (const p of s.battlefieldCards ?? []) {
           const chars = deriveCardCharacteristics(p, ctx.turnState.continuousEffects ?? [], ctx.seats, ctx.turnState)
-          if (isCreature(p, chars) || /\b(?:Planeswalker|Battle)\b/i.test(chars.typeLine ?? p.type_line ?? '')) {
-            options.push({ value: `card:${p.id}`, label: p.name })
+          if ((isCreature(p, chars) || /\b(?:Planeswalker|Battle)\b/i.test(chars.typeLine ?? p.type_line ?? ''))
+            && isLegalTarget(ctx.seats, ctx.turnState, { cardId: p.id, requirePermanent: true, requireAnyDamageTarget: true }, stormController, stormSource, 'spell')) {
+            options.push({ value: `card:${p.id}`, label: isFaceDownPermanent(p) ? 'Face-down creature' : (chars.name || p.name) })
           }
         }
       }
@@ -565,6 +572,31 @@ export const lightningStormRetarget = defineOp({
   describe: () => 'add two charge counters to Lightning Storm and optionally change its target',
 })
 
+const resolveMadnessTrigger = defineOp({
+  op: 'resolveMadnessTrigger',
+  fields: {
+    cardId: string({ maxLength: 64 }),
+    exileToken: optional(string({ maxLength: 64 })),
+  },
+  execute(ctx, step) {
+    const controller = ctx.seats.find((s) => s.id === ctx.stackObject.controllerSeatId && !s.isEliminated)
+    if (!controller || !Array.isArray(controller.exileCards)) return undefined
+    const idx = controller.exileCards.findIndex((c) => c.id === step.cardId
+      && c.madnessExiled === true
+      && (!step.exileToken || c.madnessExileToken === step.exileToken))
+    if (idx < 0) return undefined
+    const [card] = controller.exileCards.splice(idx, 1)
+    delete card.madnessExiled
+    delete card.madnessExileToken
+    controller.exileCount = controller.exileCards.length
+    controller.pendingMadness = controller.pendingMadness
+      ? { ...controller.pendingMadness, additionalCards: [...(controller.pendingMadness.additionalCards ?? []), card] }
+      : { card }
+    return undefined
+  },
+  describe: () => 'resolve madness triggered ability',
+})
+
 export const STACK_COUNTER_REDIRECT_OPS = [
   exchangeSpellAndCreatureControl,
   gainControlOfSpell,
@@ -578,5 +610,6 @@ export const STACK_COUNTER_REDIRECT_OPS = [
   p65cExileSpellAndSuspend,
   p65eMindbreakExileSpells,
   redirectEntryToGraveyard,
+  resolveMadnessTrigger,
   tickErtaiDelay,
 ]

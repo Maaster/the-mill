@@ -145,7 +145,7 @@ export function applyBeginningOfStepEffects({
     noteP65fUpkeepBegan(nextState, nextState.activeSeatId)
   }
   if (nextStep === 'untap') {
-    delete nextState.combatOccurredThisTurn
+    if ((turnState.combatPhaseNumber ?? 0) === 0) delete nextState.combatOccurredThisTurn
     clearCamouflageThisTurn(nextState)
     untapSeat(seats, seats.find((seat) => seat.id === nextState.activeSeatId), nextState)
   }

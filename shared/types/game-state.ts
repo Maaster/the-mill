@@ -132,7 +132,7 @@ export type EffectDecision =
     optional: boolean
     options: { seatId: number; name: string }[]
   }
-  | { type: 'chooseOption'; chooserSeatId: number; prompt: string; options: { value: string; label: string; imageUrl?: string; cardName?: string }[] }
+  | { type: 'chooseOption'; chooserSeatId: number; prompt: string; cardPreviewByName?: true; options: { value: string; label: string; imageUrl?: string; cardName?: string }[] }
   | { type: 'chooseNumber'; chooserSeatId: number; prompt: string; min: number; max: number }
   | { type: 'orderObjects'; chooserSeatId: number; prompt: string; options: { id: string; name: string; imageUrl?: string }[] }
   | {
@@ -154,9 +154,11 @@ export type EffectDecision =
     type: 'chooseName'
     chooserSeatId: number
     prompt: string
-    nameKind: 'creatureType' | 'cardName' | 'landName'
+    nameKind: 'creatureType' | 'planeswalkerType' | 'cardName' | 'landName'
     excludeLandNames: boolean
     suggestions: string[]
+    suggestionCards?: { name: string; imageUrl: string }[]
+    cardNameFilter?: string
     excludeCreatureTypes?: string[]
   }
   | {

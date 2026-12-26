@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import { isExiledWithEarlierObject } from '../exile-and-escape-helpers.mjs'
 import { isAngelOfJubilationCostProhibited } from './mana-rules.mjs'
 import { hasFirstHistoricSpellConvoke } from './layers-and-text.mjs'
@@ -343,6 +344,69 @@ export function cardHasEffectiveMadness(seats, turnState, ownerSeat, card) {
   if (!card) return false
   if (card.keywords?.some((kw) => typeof kw === 'string' && kw.toLocaleLowerCase('en') === 'madness')) return true
   return getGrantedMadnessCost(seats, turnState, ownerSeat, card) !== null
+}
+
+// CR 702.35a: Madness replacement exiles the discarded card into the public exile zone
+// and queues a triggered ability on the stack ("When this card is exiled this way, its
+// owner may cast it by paying [cost] rather than paying its mana cost. If that player
+// doesn't, they put this card into their graveyard.").
+export function buildMadnessTriggeredAbility(ownerSeatId, card, exileToken = undefined) {
+  return {
+    id: randomUUID(),
+    kind: 'triggeredAbility',
+    controllerSeatId: ownerSeatId,
+    ownerSeatId,
+    sourceCardId: card.id,
+    cardSnapshot: structuredClone(card),
+    label: `Madness — ${card.name}`,
+    madnessTrigger: true,
+    madnessCardId: card.id,
+    instructions: [{
+      type: 'effectProgram',
+      label: `Madness: cast ${card.name} for its madness cost, or put it into your graveyard.`,
+      program: [{
+        op: 'resolveMadnessTrigger',
+        cardId: card.id,
+        ...(typeof exileToken === 'string' ? { exileToken } : {}),
+      }],
+    }],
+  }
+}
+
+export function exileCardForMadness(seats, seat, card) {
+  if (!seat || !card) return null
+  const ownerSeatId = Number.isSafeInteger(card.ownerSeatId) ? card.ownerSeatId : seat.id
+  card.ownerSeatId = ownerSeatId
+  const ownerSeat = (Array.isArray(seats) ? seats.find((s) => s.id === ownerSeatId && !s.isEliminated) : null) ?? seat
+  const exileToken = randomUUID()
+  card.madnessExiled = true
+  card.madnessExileToken = exileToken
+  const cardSnapshot = structuredClone(card)
+  ownerSeat.exileCards ??= []
+  ownerSeat.exileCards.push(card)
+  ownerSeat.exileCount = ownerSeat.exileCards.length
+  return {
+    ownerSeat,
+    ownerSeatId,
+    exileToken,
+    madnessEventFields: {
+      madnessExiled: true,
+      madnessOwnerSeatId: ownerSeatId,
+      madnessExileToken: exileToken,
+      madnessCardSnapshot: cardSnapshot,
+    },
+  }
+}
+
+export function exileCardForMadnessTrigger(turnState, seat, card, seats = null) {
+  const exiled = exileCardForMadness(seats, seat, card)
+  if (!exiled) return null
+  const trigger = buildMadnessTriggeredAbility(exiled.ownerSeatId, card, exiled.exileToken)
+  if (turnState) {
+    turnState.stack ??= []
+    turnState.stack.push(trigger)
+  }
+  return trigger
 }
 
 // Parse printed Miracle cost including {X} and {0} (Bonfire of the Damned, Entreat the Angels, Entreat the Dead)

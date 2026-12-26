@@ -240,6 +240,7 @@ export function executeActivationPhase(seats, turnState, request, ctx, response)
     })
   }
   const graveyardTriggerEvents = events.filter((event) => event.type === 'cards-left-graveyard')
+  const discardCostEvents = events.filter((event) => event.type === 'card-discarded')
   const sacrificeCostEvents = events.filter((event) => event.type === 'creature-died' || isSacrificeEvent(event))
   const counterCostEvents = events.filter((event) => ['counter-added', 'counter-removed'].includes(event.type))
   for (const event of counterCostEvents) if (event.type === 'counter-removed') noteCounterRemover(event, actorSeatId)
@@ -293,6 +294,7 @@ export function executeActivationPhase(seats, turnState, request, ctx, response)
     ...activationEvents,
     ...activationTargetEvents,
     ...graveyardTriggerEvents,
+    ...discardCostEvents,
     ...sacrificeCostEvents,
     ...counterCostEvents,
     ...exileCostEvents,
@@ -304,7 +306,7 @@ export function executeActivationPhase(seats, turnState, request, ctx, response)
     [
       ...getBattlefieldTriggeredAbilities(
         seats, [...activationTapEvents, ...activationEvents, ...activationTargetEvents,
-          ...graveyardTriggerEvents, ...sacrificeCostEvents, ...counterCostEvents,
+          ...graveyardTriggerEvents, ...discardCostEvents, ...sacrificeCostEvents, ...counterCostEvents,
           ...exileCostEvents], turnState,
       ),
       ...copyTriggerDefinitions,

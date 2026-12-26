@@ -54,10 +54,10 @@ function activateReinforce(ctx) {
     payment,
     usedFirstReductions,
     onPlaced: (stackObject) => {
-      const { destination } = discardHandCardWithMadness(seats, turnState, seat, card)
+      const { destination, discardEvent } = discardHandCardWithMadness(seats, turnState, seat, card)
       return {
         additionalCostMove: { source: 'hand', destination },
-        events: [{ type: 'ability-targeted', cardId: card.id, seatId: actorSeatId, targetCardId, stackObjectId: stackObject.id }],
+        events: [discardEvent, { type: 'ability-targeted', cardId: card.id, seatId: actorSeatId, targetCardId, stackObjectId: stackObject.id }],
       }
     },
   })
@@ -89,8 +89,8 @@ function activateTransmute(ctx) {
     payment,
     usedFirstReductions,
     onPlaced: () => {
-      const { destination } = discardHandCardWithMadness(seats, turnState, seat, card)
-      return { additionalCostMove: { source: 'hand', destination } }
+      const { destination, discardEvent } = discardHandCardWithMadness(seats, turnState, seat, card)
+      return { additionalCostMove: { source: 'hand', destination }, events: [discardEvent] }
     },
   })
 }
@@ -161,12 +161,15 @@ function activateChannel(ctx) {
     payment,
     usedFirstReductions,
     onPlaced: (stackObject) => {
-      const { destination } = discardHandCardWithMadness(seats, turnState, seat, card)
+      const { destination, discardEvent } = discardHandCardWithMadness(seats, turnState, seat, card)
       return {
         additionalCostMove: { source: 'hand', destination },
-        events: targetsChannelPermanent
-          ? [{ type: 'ability-targeted', cardId: card.id, seatId: actorSeatId, targetCardId, stackObjectId: stackObject.id }]
-          : [],
+        events: [
+          discardEvent,
+          ...(targetsChannelPermanent
+            ? [{ type: 'ability-targeted', cardId: card.id, seatId: actorSeatId, targetCardId, stackObjectId: stackObject.id }]
+            : []),
+        ],
       }
     },
   })

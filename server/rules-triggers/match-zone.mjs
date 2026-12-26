@@ -35,7 +35,7 @@ export function matchZonePredicates(matchCtx) {
       || event.plusOneCounters <= 0)) return false
   if (definition.event.eventArabianNights === true) {
     const entrant = eventPermanentEntry(seats, turnState, event)?.card
-    if (!entrant || entrant.isToken === true || !isOriginallyPrintedInArabianNights(entrant)) return false
+    if (!entrant || entrant.id === definition.sourceCardId || entrant.isToken === true || !isOriginallyPrintedInArabianNights(entrant)) return false
   }
   if (definition.requires.controllerGraveyardEmpty === true
     && (seats.find((seat) => seat.id === definition.controllerSeatId)?.graveyardCards ?? []).length !== 0) return false

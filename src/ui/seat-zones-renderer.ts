@@ -446,17 +446,37 @@ export function createSeatZonesRenderer(deps: SeatZonesRendererDeps) {
         ['Tickets', 'TK', seat.ticketCounters ?? 0, 'Ticket counters can be spent to place stickers from your sticker sheets.'],
       ]
       const nonZero = entries.filter(([, , value]) => value > 0)
-      inlineCounters.hidden = nonZero.length === 0
-      inlineCounters.replaceChildren(...nonZero.map(([label, symbol, value, explanation]) => {
+      const chips: HTMLElement[] = []
+      if (turnState.monarchSeatId === seat.id) {
+        const monarchChip = document.createElement('span')
+        monarchChip.className = 'seat-inline-counter-chip is-monarch'
+        monarchChip.dataset.seatMonarchBadge = String(seat.id)
+        monarchChip.textContent = '👑 Monarch'
+        monarchChip.title = 'The Monarch — At the beginning of your end step, draw a card. Whenever a creature deals combat damage to you, its controller becomes the Monarch (CR 724).'
+        monarchChip.setAttribute('aria-label', 'The Monarch')
+        chips.push(monarchChip)
+      }
+      if (seat.hasCityBlessing === true) {
+        const blessingChip = document.createElement('span')
+        blessingChip.className = 'seat-inline-counter-chip is-city-blessing'
+        blessingChip.dataset.seatCityBlessingBadge = String(seat.id)
+        blessingChip.textContent = "🏛 City's Blessing"
+        blessingChip.title = "City's Blessing — You have the city's blessing for the rest of the game (CR 702.131)."
+        blessingChip.setAttribute('aria-label', "City's Blessing")
+        chips.push(blessingChip)
+      }
+      for (const [label, symbol, value, explanation] of nonZero) {
         const chip = document.createElement('span')
         chip.className = `seat-inline-counter-chip is-${label.toLowerCase()}`
         chip.textContent = `${symbol} ${value}`
         chip.title = `${label}: ${value} — ${explanation}`
         chip.setAttribute('aria-label', `${value} ${label.toLowerCase()} counter${value === 1 ? '' : 's'}. ${explanation}`)
-        return chip
-      }))
+        chips.push(chip)
+      }
+      inlineCounters.hidden = chips.length === 0
+      inlineCounters.replaceChildren(...chips)
     }
-    document.querySelector<HTMLElement>(`[data-city-blessing="${seat.id}"]`)!.hidden = seat.hasCityBlessing !== true
+    document.querySelector<HTMLElement>(`[data-city-blessing="${seat.id}"]`)!.hidden = true
     document.querySelector<HTMLElement>(`[data-enduring-story="${seat.id}"]`)!.hidden = seat.hasEnduringStory !== true
     document.querySelectorAll<HTMLButtonElement>(`[data-life-seat="${seat.id}"]`).forEach((button) => {
       button.disabled = !isConnected || locked || !seat.isMine || seat.isEliminated

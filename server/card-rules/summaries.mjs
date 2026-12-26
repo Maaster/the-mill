@@ -56,28 +56,29 @@ export function getCardKeywordAbilitySummary(card, seats = [], turnState = undef
         ...(spellDefinition?.castOptions?.morphCostParts ? { costParts: structuredClone(spellDefinition.castOptions.morphCostParts) } : {}),
       }
     }
+    const definedDisguiseCost = spellDefinition?.castOptions?.disguise
+    const disguiseCost = (Array.isArray(definedDisguiseCost?.hybrid) ? definedDisguiseCost : null)
+      ?? card.keywordCosts?.Disguise
+      ?? definedDisguiseCost
+      ?? getCardLandRulesDefinition(card)?.disguiseCost
+    const hasPrintedOrActiveDisguise = Boolean(disguiseCost && (card.isDisguisedFaceDown === true || hasKeyword(card, 'Disguise')))
+    if (hasPrintedOrActiveDisguise) {
+      summary.disguise = {
+        keyword: 'Disguise',
+        sourceZone: 'battlefield',
+        manaCost: disguiseCost,
+        ...(spellDefinition?.castOptions?.disguiseX === true ? { x: true, xMultiplier: spellDefinition.castOptions.disguiseXMultiplier ?? 1 } : {}),
+        ...(spellDefinition?.castOptions?.disguiseCostReduction !== undefined
+          ? { costReduction: structuredClone(spellDefinition.castOptions.disguiseCostReduction) } : {}),
+      }
+    }
     if (card.isCloakedFaceDown === true || card.isManifestedFaceDown === true) {
       const typeLine = card.card_faces?.[0]?.type_line ?? card.type_line?.split('//')[0] ?? ''
       const manaCost = parseFixedManaCost(card.mana_cost)
       if (/\bCreature\b/i.test(typeLine) && manaCost) {
-        summary.disguise = { keyword: 'Turn face up', sourceZone: 'battlefield', manaCost }
-      }
-    }
-    if (!summary.disguise) {
-      const definedDisguiseCost = spellDefinition?.castOptions?.disguise
-      const disguiseCost = (Array.isArray(definedDisguiseCost?.hybrid) ? definedDisguiseCost : null)
-        ?? card.keywordCosts?.Disguise
-        ?? definedDisguiseCost
-        ?? getCardLandRulesDefinition(card)?.disguiseCost
-      if (disguiseCost && (card.isDisguisedFaceDown === true || hasKeyword(card, 'Disguise'))) {
-        summary.disguise = {
-          keyword: 'Disguise',
-          sourceZone: 'battlefield',
-          manaCost: disguiseCost,
-          ...(spellDefinition?.castOptions?.disguiseX === true ? { x: true, xMultiplier: spellDefinition.castOptions.disguiseXMultiplier ?? 1 } : {}),
-          ...(spellDefinition?.castOptions?.disguiseCostReduction !== undefined
-            ? { costReduction: structuredClone(spellDefinition.castOptions.disguiseCostReduction) } : {}),
-        }
+        const turnFaceUpEntry = { keyword: 'Turn face up', sourceZone: 'battlefield', manaCost }
+        if (hasPrintedOrActiveDisguise) summary.turnFaceUp = turnFaceUpEntry
+        else summary.disguise = turnFaceUpEntry
       }
     }
     return Object.keys(summary).length > 0 ? summary : null

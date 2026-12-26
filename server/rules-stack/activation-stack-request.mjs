@@ -297,7 +297,7 @@ export function buildActivatedAbilityStackRequest({
       }
       : {}),
     ...(secondTarget ? { secondTargetCardId: secondTarget.card.id } : {}),
-    ...(ability.choiceCardName === true
+    ...(ability.choiceCardName === true && typeof chosenCardName === 'string' && chosenCardName.trim().length > 0
       ? { chosenCardName: chosenCardName.trim() }
       : {}),
     ...(Number.isSafeInteger(xValue) ? { xValue } : {}),

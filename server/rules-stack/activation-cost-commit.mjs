@@ -2,7 +2,7 @@ import { cardHasRule, getMillReplacementBonus } from '../card-rules.mjs'
 import { recordRestrictedActivation } from '../engine/activation-cost-helpers.mjs'
 import { payCostParts } from '../engine/costs.mjs'
 import { getLoyaltyCostDelta } from '../engine/domains/ability-grants-and-emblems.mjs'
-import { cardHasEffectiveMadness } from '../engine/domains/casting-and-spells.mjs'
+import { cardHasEffectiveMadness, exileCardForMadness } from '../engine/domains/casting-and-spells.mjs'
 import { extractManaColorsFromPayment, snapshotManaPayment } from '../engine/domains/mana-rules.mjs'
 import { recordPermanentActivatedThisTurn } from '../engine/domains/planeswalkers-and-loyalty.mjs'
 import { evidenceCollectedEvents } from '../engine/exile-and-escape-helpers.mjs'
@@ -237,38 +237,44 @@ export function commitActivationCosts(seats, turnState, request, ctx, response, 
     events.push(sacrificedCreatureResult.event)
   }
   if (discardCostCards.length > 0) {
-    const madnessCards = []
     for (const discardedCard of discardCostCards) {
       seat.handCards.splice(seat.handCards.indexOf(discardedCard), 1)
       seat.handCount = seat.handCards.length
       markCardDiscardedThisTurn(turnState, discardedCard.id)
-      if (cardHasEffectiveMadness(seats, turnState, seat, discardedCard)) {
-        madnessCards.push(discardedCard)
-      } else {
+      const madnessExile = cardHasEffectiveMadness(seats, turnState, seat, discardedCard)
+        ? exileCardForMadness(seats, seat, discardedCard)
+        : null
+      if (!madnessExile) {
         putCardIntoGraveyard(seat, discardedCard, { from: 'hand', seats, turnState })
       }
-      events.push({ type: 'card-discarded', seatId: actorSeatId, cardId: discardedCard.id })
-    }
-    if (madnessCards.length > 0) {
-      seat.pendingMadness = { card: madnessCards[0], additionalCards: madnessCards.slice(1) }
+      events.push({
+        type: 'card-discarded',
+        seatId: actorSeatId,
+        cardId: discardedCard.id,
+        cardName: discardedCard.name,
+        ...(madnessExile?.madnessEventFields ?? {}),
+      })
     }
   }
   if (ability.cost.discardHand === true) {
     const discardedCards = [...seat.handCards]
     seat.handCards.length = 0
     seat.handCount = 0
-    const madnessCards = []
     for (const discardedCard of discardedCards) {
       markCardDiscardedThisTurn(turnState, discardedCard.id)
-      if (cardHasEffectiveMadness(seats, turnState, seat, discardedCard)) {
-        madnessCards.push(discardedCard)
-      } else {
+      const madnessExile = cardHasEffectiveMadness(seats, turnState, seat, discardedCard)
+        ? exileCardForMadness(seats, seat, discardedCard)
+        : null
+      if (!madnessExile) {
         putCardIntoGraveyard(seat, discardedCard, { from: 'hand', seats, turnState })
       }
-      events.push({ type: 'card-discarded', seatId: actorSeatId, cardId: discardedCard.id })
-    }
-    if (madnessCards.length > 0) {
-      seat.pendingMadness = { card: madnessCards[0], additionalCards: madnessCards.slice(1) }
+      events.push({
+        type: 'card-discarded',
+        seatId: actorSeatId,
+        cardId: discardedCard.id,
+        cardName: discardedCard.name,
+        ...(madnessExile?.madnessEventFields ?? {}),
+      })
     }
     seat.graveyardCount = seat.graveyardCards.length
   }

@@ -50,7 +50,7 @@ export function getSeatPlayPermissionView(seats, turnState, seat, options = {}) 
     cardHasRule(permanent, 'mayCastColorlessSpellsFromHandWithoutManaOnceEachTurn') === true
     && permanent.darksteelMonolithFreeCastTurnNumber !== turnState.turnNumber)
   const canFistOfSunsAlternativeCost = battlefieldCards.some((permanent) =>
-    cardHasRule(permanent, 'allowsAlternativeCostOfWubrg') === true)
+    cardHasRule(permanent, 'allowsAlternativeCostOfWubrg', seats, turnState) === true)
   const opponentSeatIds = (seats ?? [])
     .filter((other) => Number.isSafeInteger(other?.id) && other.id !== seat.id)
     .map((other) => other.id)
@@ -237,15 +237,33 @@ function withDecisionCardPreviews(pendingChoice, seats, viewerSeat = null, turnS
   }
   const previews = buildCardPreviewLookup(seats, viewerSeat, turnState)
   if (previews.size === 0) return pendingChoice
+  const previewsByName = new Map()
+  for (const preview of previews.values()) {
+    if (preview?.cardName && !previewsByName.has(preview.cardName)) {
+      previewsByName.set(preview.cardName, preview)
+    }
+  }
   if (decision.type === 'chooseOption' && Array.isArray(decision.options)) {
     let changed = false
     const options = decision.options.map((option) => {
       const preview = previews.get(option?.value)
+        ?? (decision.cardPreviewByName === true ? previewsByName.get(option?.value) : undefined)
       if (!preview) return option
       changed = true
       return { ...option, ...preview }
     })
     return changed ? { ...pendingChoice, decision: { ...decision, options } } : pendingChoice
+  }
+  if (decision.type === 'chooseName' && Array.isArray(decision.suggestions) && decision.suggestions.length > 0) {
+    const suggestionCards = decision.suggestions
+      .map((name) => {
+        const preview = previewsByName.get(name)
+        return preview?.imageUrl ? { name, imageUrl: preview.imageUrl } : null
+      })
+      .filter(Boolean)
+    if (suggestionCards.length > 0) {
+      return { ...pendingChoice, decision: { ...decision, suggestionCards } }
+    }
   }
   if ((decision.type === 'chooseObjects' || decision.type === 'orderObjects') && Array.isArray(decision.options)) {
     let changed = false
