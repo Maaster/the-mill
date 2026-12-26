@@ -610,7 +610,7 @@ const p65cOcelotPrideCopies = defineOp({
   fields: {},
   execute(ctx) {
     const controller = ctx.seats.find((s) => s.id === ctx.stackObject.controllerSeatId && !s.isEliminated)
-    if (!controller || controller.hasCitysBlessing !== true) return undefined
+    if (!controller || controller.hasCityBlessing !== true) return undefined
     const snapshotIds = (controller.battlefieldCards ?? [])
       .filter((c) => c.isToken === true && c.enteredTurnNumber === ctx.turnState.turnNumber)
       .map((c) => c.id)

@@ -506,11 +506,16 @@ export const lightningStormRetarget = defineOp({
       storm.chargeCounters = (Number.isSafeInteger(storm.chargeCounters) ? storm.chargeCounters : 0) + 2
       if (storm.cardSnapshot) storm.cardSnapshot.chargeCounters = storm.chargeCounters
       const options = [{ value: '__keep__', label: 'Keep current target' }]
+      const stormController = storm.controllerSeatId
+      const stormSource = storm.cardSnapshot ?? null
       for (const s of ctx.seats) {
-        if (!s.isEliminated) options.push({ value: `seat:${s.id}`, label: `Player ${s.id}` })
+        if (!s.isEliminated && isLegalTarget(ctx.seats, ctx.turnState, { seatId: s.id }, stormController, stormSource, 'spell')) {
+          options.push({ value: `seat:${s.id}`, label: `Player ${s.id}` })
+        }
         for (const p of s.battlefieldCards ?? []) {
           const chars = deriveCardCharacteristics(p, ctx.turnState.continuousEffects ?? [], ctx.seats, ctx.turnState)
-          if (isCreature(p, chars) || /\b(?:Planeswalker|Battle)\b/i.test(chars.typeLine ?? p.type_line ?? '')) {
+          if ((isCreature(p, chars) || /\b(?:Planeswalker|Battle)\b/i.test(chars.typeLine ?? p.type_line ?? ''))
+            && isLegalTarget(ctx.seats, ctx.turnState, { cardId: p.id, requirePermanent: true, requireAnyDamageTarget: true }, stormController, stormSource, 'spell')) {
             options.push({ value: `card:${p.id}`, label: p.name })
           }
         }

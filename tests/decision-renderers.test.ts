@@ -127,9 +127,13 @@ describe('more effect decision renderers', () => {
 
   it('names a suggested card or any typed name', () => {
     const chosen: unknown[] = []
-    const [suggestion, input, confirm] = createEffectDecisionControls({ type: 'chooseName', chooserSeatId: 1,
+    const [wrapper] = createEffectDecisionControls({ type: 'chooseName', chooserSeatId: 1,
       prompt: 'p', nameKind: 'cardName', excludeLandNames: true, suggestions: ['Lightning Bolt'] },
-    (selection) => chosen.push(selection), false) as [HTMLButtonElement, HTMLInputElement, HTMLButtonElement]
+    (selection) => chosen.push(selection), false) as [HTMLDivElement]
+    const buttons = Array.from(wrapper.querySelectorAll('button'))
+    const suggestion = buttons.find((b) => b.textContent === 'Lightning Bolt')!
+    const confirm = buttons.find((b) => b.textContent === 'Choose this name')!
+    const input = wrapper.querySelector('input')!
     suggestion.click()
     confirm.click()
     input.value = '  Counterspell '

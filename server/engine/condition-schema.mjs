@@ -139,7 +139,7 @@ export const CONDITION_SHAPE = lazy(() => union(
   object({ costPaid: string({ maxLength: 40, pattern: /^[A-Za-z][A-Za-z0-9]{0,39}$/ }) }),
   object({ sneakCostPaidThisTurn: literal(true) }),
   object({ opponentDealtNoncombatDamageLastTurn: literal(true) }),
-  object({ castFrom: literal('hand', 'graveyard', 'notHand', 'exile', 'escape') }),
+  object({ castFrom: literal('hand', 'graveyard', 'notHand', 'exile', 'escape', 'mayhem') }),
   object({ spellHasColor: object({ card: union(string({ maxLength: 64 }), object({ binding: string({ maxLength: 40 }) })), color: literal('W', 'U', 'B', 'R', 'G') }) }),
   object({ wasForetold: literal(true) }),
   object({ castDuringYourMainPhase: literal(true) }),

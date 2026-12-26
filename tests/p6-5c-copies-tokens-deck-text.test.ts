@@ -628,7 +628,7 @@ describe('Phase 6.5C: Copies, Custom Tokens & Deck-Construction Rules (91 cards)
   it("#32 Ocelot Pride: creates Cat if gained life this turn, and copies tokens entered this turn with city's blessing", () => {
     const g = familyTable(cards)
     g.put(1, 'Ocelot Pride', 'ocelot')
-    g.seats[0].hasCitysBlessing = true
+    g.seats[0].hasCityBlessing = true
     // Trigger life gain this turn
     g.trigger([{ type: 'life-changed', seatId: 1, delta: 2, life: 42 }])
     g.step('postcombatMain')

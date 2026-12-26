@@ -746,6 +746,8 @@ const p65dDeificationEntry = defineOp({
         type: 'chooseName',
         chooserSeatId: ctx.stackObject.controllerSeatId,
         nameKind: 'planeswalkerType',
+        excludeLandNames: false,
+        suggestions: [],
         prompt: 'Choose a planeswalker type for Deification.',
       },
       state: { phase: 'pwType' },

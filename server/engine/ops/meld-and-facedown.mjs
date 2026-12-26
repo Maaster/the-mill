@@ -431,7 +431,7 @@ export const putMagarPuppet = defineOp({
       ...structuredClone(trigger),
       granted: true,
       exitsAtGrant,
-      grantedAtTimestamp: ctx.turnState.nextEffectTimestamp ?? 1,
+      grantedAtTimestamp: permanent.battlefieldTimestamp ?? ctx.turnState.nextEffectTimestamp ?? 1,
     }))
     permanent.copiedTriggeredAbilities = [...(permanent.copiedTriggeredAbilities ?? []), ...compiled]
     ctx.events.push({

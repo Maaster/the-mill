@@ -556,7 +556,7 @@ export default [
   {
     name: "Sandman's Quicksand",
     oracleText: "Mayhem {3}{B} (You may cast this card from your graveyard for {3}{B} if you discarded it this turn. Timing rules still apply.)\nAll creatures get -2/-2 until end of turn. If this spell's mayhem cost was paid, creatures your opponents control get -2/-2 until end of turn instead.",
-    face: {"abilities":[{"kind":"spell","manaCost":{"generic":1,"black":2},"mayhemCost":{"generic":3,"black":1},"catalogKeywords":["Mayhem"],"effect":[{"type":"effectProgram","label":"All creatures get -2/-2 until end of turn. If this spell's mayhem cost was paid, creatures your opponents control get -2/-2 until end of turn instead.","program":[{"do":"if","condition":{"castFrom":"graveyard"},"then":[{"op":"modify","objects":{"all":{"types":["Creature"],"controller":"opponents"}},"power":-2,"toughness":-2,"duration":"untilEndOfTurn"}],"else":[{"op":"modify","objects":{"all":{"types":["Creature"]}},"power":-2,"toughness":-2,"duration":"untilEndOfTurn"}]}]}]}]},
+    face: {"abilities":[{"kind":"spell","manaCost":{"generic":1,"black":2},"mayhemCost":{"generic":3,"black":1},"catalogKeywords":["Mayhem"],"effect":[{"type":"effectProgram","label":"All creatures get -2/-2 until end of turn. If this spell's mayhem cost was paid, creatures your opponents control get -2/-2 until end of turn instead.","program":[{"do":"if","condition":{"castFrom":"mayhem"},"then":[{"op":"modify","objects":{"all":{"types":["Creature"],"controller":"opponents"}},"power":-2,"toughness":-2,"duration":"untilEndOfTurn"}],"else":[{"op":"modify","objects":{"all":{"types":["Creature"]}},"power":-2,"toughness":-2,"duration":"untilEndOfTurn"}]}]}]}]},
   },
   {
     name: "Sandskin",

@@ -51,12 +51,23 @@ function lastFaceView(card, events) {
 
 export function collectTriggerSources(seats, events, turnState) {
   const sources = seats.flatMap((seat) => seat.battlefieldCards
-    .filter((card) => !isFaceDownPermanent(card)
-      && !hasTappedAbilitySuppressor(card, seats))
-    // RV46R (613.7): one that lost its abilities still has the triggered abilities an effect gave it later.
-    .flatMap((card) => !hasLostAllAbilities(card, seats, turnState) ? [{ seatId: seat.id, card }]
-      : getCopiedTriggers(card, seats, turnState).length > 0 || grantedAbilitiesOf(card, seats, turnState).some((grant) => grant.triggeredAbilities?.length > 0)
-        ? [{ seatId: seat.id, card, onlyGrantedTriggers: true }] : []))
+    .filter((card) => !hasTappedAbilitySuppressor(card, seats))
+    .flatMap((card) => {
+      if (isFaceDownPermanent(card)) {
+        // Face-down permanents have no printed abilities (CR 708.2a), but still keep
+        // triggered abilities granted to them (e.g. Magar of the Magic Strings puppets, or static grants)
+        // and Ward {2} from Disguise/Cloak (CR 702.168a / 701.58a).
+        const hasGranted = getCopiedTriggers(card, seats, turnState).length > 0
+          || grantedAbilitiesOf(card, seats, turnState).some((grant) => grant.triggeredAbilities?.length > 0)
+        const hasFaceDownWard = (card.isDisguisedFaceDown === true || card.isCloakedFaceDown === true)
+          && !hasLostAllAbilities(card, seats, turnState)
+        return (hasGranted || hasFaceDownWard) ? [{ seatId: seat.id, card, onlyGrantedTriggers: true }] : []
+      }
+      // RV46R (613.7): one that lost its abilities still has the triggered abilities an effect gave it later.
+      return !hasLostAllAbilities(card, seats, turnState) ? [{ seatId: seat.id, card }]
+        : getCopiedTriggers(card, seats, turnState).length > 0 || grantedAbilitiesOf(card, seats, turnState).some((grant) => grant.triggeredAbilities?.length > 0)
+          ? [{ seatId: seat.id, card, onlyGrantedTriggers: true }] : []
+    }))
   const yixlidRemovesGraveyardAbilities = isGraveyardAbilitiesRemoved(seats, turnState, { cardHasRule, hasLostAllAbilities })
   sources.push(...seats.flatMap((seat) => (seat.graveyardCards ?? [])
     .map((card) => lastFaceView(card, events))

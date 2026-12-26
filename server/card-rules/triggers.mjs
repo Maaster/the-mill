@@ -44,6 +44,7 @@ import { getBattlefieldContinuousEffects, grantedAbilitiesOf } from './statics.m
 import { tabernacleUpkeepInstruction } from './trigger-programs.mjs'
 import { applyPermanentsEnterTapped } from './entry.mjs'
 import { collectKeywordTriggers } from './combat-keyword-triggers.mjs'
+import { appendWardTriggers } from './spell-keyword-triggers.mjs'
 import { collectLandAndEntryTriggers, getArtifactMovementTriggers } from './land-and-entry-triggers.mjs'
 import { collectTriggerSources } from './trigger-sources.mjs'
 
@@ -372,7 +373,22 @@ function getBattlefieldTriggeredAbilitiesLegacy(seats, events = [], turnState = 
           }
         })
         : []
-      if (onlyGrantedTriggers) return abilities
+      if (onlyGrantedTriggers) {
+        if (sourceZone === undefined && (card.isDisguisedFaceDown === true || card.isCloakedFaceDown === true)) {
+          appendWardTriggers({
+            abilities,
+            battlefieldDerived: deriveCardCharacteristics(card, turnState.continuousEffects ?? [], seats, turnState),
+            card,
+            events,
+            hasKeyword: () => false,
+            seatId,
+            seats,
+            sourceZone,
+            turnState,
+          })
+        }
+        return abilities
+      }
       if (sourceZone === 'mystifying-maze'
         && events.some((event) =>
           event.type === 'mystifying-maze-return' && event.cardId === card.id

@@ -1,4 +1,5 @@
 import { hasNowhereToRunEffect } from '../engine/domains/combat-statics.mjs'
+import { isFaceDownPermanent } from '../faces/face-down-identity.mjs'
 import { parseKeywordManaFallback } from '../engine/domains/ability-grants-and-emblems.mjs'
 import { keywordInstances } from '../engine/keyword-counters.mjs'
 import { expandKeywordAbility } from '../engine/keyword-abilities.mjs'
@@ -507,12 +508,40 @@ export function collectSpellKeywordTriggers({
       })
     }
   }
+  appendWardTriggers({
+    abilities,
+    battlefieldDerived,
+    card,
+    events,
+    hasKeyword,
+    seatId,
+    seats,
+    sourceZone,
+    turnState,
+  })
+}
+
+export function appendWardTriggers({
+  abilities,
+  battlefieldDerived,
+  card,
+  events,
+  hasKeyword,
+  seatId,
+  seats,
+  sourceZone,
+  turnState,
+}) {
   // SC5: the printed ward and each ward a static grants trigger separately.
   if (events.some((event) => (event.type === 'spell-cast' || event.type === 'spell-targeted' || event.type === 'ability-targeted')
     && event.targetCardId === card.id && event.seatId !== seatId && typeof event.stackObjectId === 'string')) {
     const wardDerived = battlefieldDerived
+    const faceDown = isFaceDownPermanent(card)
     const grantedWardAmounts = wardDerived?.grantedWardAmounts ?? []
-    const printedWard = hasKeyword('Ward') ? getKeywordValue(card, 'Ward') : null
+    const printedWard = faceDown
+      ? ((card.isDisguisedFaceDown === true || card.isCloakedFaceDown === true)
+        && wardDerived?.abilitiesRemoved !== true ? 2 : null)
+      : (hasKeyword('Ward') ? getKeywordValue(card, 'Ward') : null)
     const wardAmounts = [...(printedWard !== null && printedWard > 0 ? [printedWard] : []), ...grantedWardAmounts]
     const nowhereSuppressesWard = wardAmounts.length > 0
       && sourceZone === undefined
@@ -537,7 +566,7 @@ export function collectSpellKeywordTriggers({
           ...trigger,
           sourceCardId: card.id,
           controllerSeatId: seatId,
-          label: `${card.name}'s ward`,
+          label: faceDown ? "Face-down creature's ward" : `${card.name}'s ward`,
         })
       }
     }

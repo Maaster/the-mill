@@ -1,0 +1,333 @@
+import { beforeAll, describe, expect, it } from 'vitest'
+import { loadCommanderCardMap } from './support/game-fixtures'
+import { familyTable } from './support/family-table'
+import {
+  activateKeywordAbility,
+  activateLandAbility,
+  castSpell,
+  deriveCardCharacteristics,
+} from '../server/rules-engine.mjs'
+import {
+  advanceCombatStep,
+  advanceTurnWithCombat,
+  declareAttacker,
+} from '../server/combat-rules.mjs'
+import {
+  getBattlefieldTriggeredAbilities,
+  getCardSpellDefinition,
+  refreshBattlefieldRuleEffects,
+} from '../server/card-rules.mjs'
+import { putFaceDownCardOntoBattlefield } from '../server/rules-permanents/zone-exit-and-lki.mjs'
+import { getPendingRulesChoiceForSeat } from '../server/view/visibility-rules.mjs'
+
+const CARD_NAMES = [
+  'Approach of the Second Sun',
+  'Skirk Marauder',
+  'Hunted Bonebrute',
+  'Zoetic Cavern',
+  'Lightning Bolt',
+  'Lightning Storm',
+  'Slippery Bogle',
+  'Time Stop',
+  'Grizzly Bears',
+  'Fist of Suns',
+  'Progenitus',
+  'Elder Deep-Fiend',
+  "Sandman's Quicksand",
+  'Ocelot Pride',
+  "Secrets of the Golden City",
+  "Yawgmoth's Will",
+  'Forest',
+  'Island',
+  'Mountain',
+]
+
+let cards: Map<string, any>
+
+function addSeat(game: any, id: number) {
+  game.seats.push({
+    ...structuredClone(game.seats[0]),
+    id,
+    name: `Seat ${id}`,
+    resumeToken: `token-${id}`,
+    handCards: [],
+    battlefieldCards: [],
+    graveyardCards: [],
+    exileCards: [],
+    mainDeck: [],
+    commandZoneCards: [],
+    lifeTotal: 20,
+  })
+}
+
+function replaceState(game: any, next: any) {
+  Object.keys(game.state).forEach((k) => delete game.state[k])
+  Object.assign(game.state, next)
+}
+
+beforeAll(async () => {
+  cards = await loadCommanderCardMap(CARD_NAMES)
+})
+
+describe('openProblems batch 2 rules & privacy fixes', () => {
+  it('Approach of the Second Sun wins when cast a second time from hand on a later turn', () => {
+    const game = familyTable(cards) as any
+    for (let i = 0; i < 8; i++) {
+      game.seats[0].mainDeck.push({ id: `d${i}`, name: 'Island', type_line: 'Basic Land — Island' })
+    }
+    expect(game.cast('Approach of the Second Sun').ok).toBe(true)
+    game.drain()
+    expect(game.state.gameOver).not.toBe(true)
+    expect(game.seats[0].lifeTotal).toBe(27)
+
+    // Advance across turn boundaries (Turn 1 -> Turn 2 -> Turn 3)
+    replaceState(game, advanceTurnWithCombat(game.seats, game.state))
+    replaceState(game, advanceTurnWithCombat(game.seats, game.state))
+    game.state.step = 'precombatMain'
+    game.state.prioritySeatId = 1
+    expect(game.cast('Approach of the Second Sun').ok).toBe(true)
+    game.drain()
+    expect(game.state.gameOver).toBe(true)
+    expect(game.state.winnerSeatId).toBe(1)
+  })
+
+  it('face-down Morph/Disguise casts do not leak card name in spellCastNamesBySeatThisTurn and are nameless on battlefield', () => {
+    const game = familyTable(cards) as any
+    const skirk = game.put(1, 'Skirk Marauder', 'skirk-1', 'handCards')
+    const castRes = castSpell(
+      game.seats,
+      game.state,
+      1,
+      skirk.id,
+      getCardSpellDefinition(skirk),
+      {},
+      getBattlefieldTriggeredAbilities,
+      { morph: true },
+    )
+    expect(castRes.ok, castRes.error).toBe(true)
+    expect(game.state.spellCastNamesBySeatThisTurn?.[1] ?? []).not.toContain('Skirk Marauder')
+    game.drain()
+    const perm = game.find('skirk-1')
+    expect(perm).toBeTruthy()
+    const chars = deriveCardCharacteristics(perm, game.state.continuousEffects ?? [], game.seats, game.state)
+    expect(chars.name).toBe('')
+  })
+
+  it('face-down Disguise permanent triggers Ward {2} when targeted by opponent without leaking its name', () => {
+    const game = familyTable(cards) as any
+    const brute = game.put(1, 'Hunted Bonebrute', 'brute-1', 'handCards')
+    const castRes = castSpell(
+      game.seats,
+      game.state,
+      1,
+      brute.id,
+      getCardSpellDefinition(brute),
+      {},
+      getBattlefieldTriggeredAbilities,
+      { disguise: true },
+    )
+    expect(castRes.ok, castRes.error).toBe(true)
+    game.drain()
+    const perm = game.find('brute-1')
+    expect(perm?.isDisguisedFaceDown).toBe(true)
+
+    // Opponent casts Lightning Bolt targeting the face-down Disguise creature
+    game.state.prioritySeatId = 2
+    const boltRes = game.cast('Lightning Bolt', { targetCardId: 'brute-1' }, {}, 2)
+    expect(boltRes.ok, boltRes.error).toBe(true)
+    const wardTrigger = game.state.stack.find((s: any) => s.kind === 'triggeredAbility' && /ward/i.test(s.label ?? ''))
+    expect(wardTrigger).toBeTruthy()
+    expect(wardTrigger.label).not.toContain('Hunted Bonebrute')
+  })
+
+  it('manifested card with Morph (Zoetic Cavern) can be turned face up via its Morph cost (CR 701.34b)', () => {
+    const game = familyTable(cards) as any
+    const cavern = { ...structuredClone(cards.get('Zoetic Cavern')), id: 'cavern-1', ownerSeatId: 1 }
+    putFaceDownCardOntoBattlefield(game.seats[0], cavern, 'manifest', game.state)
+    expect(cavern.isManifestedFaceDown).toBe(true)
+    game.seats[0].manaCounters = { white: 0, blue: 0, black: 0, red: 0, green: 0, colorless: 5 }
+    const res = activateKeywordAbility(game.seats, game.state, 1, 'cavern-1', 'morph', undefined, getBattlefieldTriggeredAbilities)
+    expect(res.ok, res.error).toBe(true)
+    expect(cavern.isFlipped).toBe(false)
+    expect(cavern.isManifestedFaceDown).toBeUndefined()
+  })
+
+  it('Lightning Storm retargeting respects Hexproof (Slippery Bogle excluded)', () => {
+    const game = familyTable(cards) as any
+    game.put(2, 'Slippery Bogle', 'bogle-1')
+    game.put(2, 'Grizzly Bears', 'bear-1')
+    game.put(1, 'Mountain', 'mtn-discard', 'handCards')
+    const castRes = game.cast('Lightning Storm', { targetSeatId: 2 })
+    expect(castRes.ok, castRes.error).toBe(true)
+    const stormStack = game.state.stack.find((s: any) => s.cardSnapshot?.name === 'Lightning Storm')
+    expect(stormStack).toBeTruthy()
+    const actRes = game.activate(stormStack.id, { costPayments: [{ cardIds: ['mtn-discard'] }] })
+    expect(actRes.ok, actRes.error).toBe(true)
+    game.resolve()
+    const options = game.state.pendingKeywordChoice?.decision?.options ?? []
+    const values = options.map((o: any) => o.value)
+    expect(values).toContain('card:bear-1')
+    expect(values).not.toContain('card:bogle-1')
+  })
+
+  it('End Turn effects (Time Stop) remove attacking creatures from combat (CR 721.1b)', () => {
+    const game = familyTable(cards) as any
+    const bear = game.put(1, 'Grizzly Bears', 'bear-1')
+    bear.enteredTurnNumber = 0
+    replaceState(game, advanceTurnWithCombat(game.seats, game.state))
+    replaceState(game, advanceTurnWithCombat(game.seats, game.state))
+    game.state.activeSeatId = 1
+    game.state.prioritySeatId = 1
+    game.state.step = 'declareAttackers'
+    expect((declareAttacker(game.seats, game.state, 1, 'bear-1', 2) as any).ok).toBe(true)
+    expect(game.state.attackers.length).toBe(1)
+
+    game.state.attackersFinalized = true
+    expect(game.cast('Time Stop').ok).toBe(true)
+    game.resolve()
+    expect(game.state.attackers).toEqual([])
+    expect(game.state.blockers).toEqual([])
+  })
+
+  it('Fist of Suns allows casting a Commander from the Command Zone for {W}{U}{B}{R}{G}', () => {
+    const game = familyTable(cards) as any
+    game.put(1, 'Fist of Suns', 'fist')
+    refreshBattlefieldRuleEffects(game.seats, game.state)
+    const prog = { ...structuredClone(cards.get('Progenitus')), id: 'cmd-prog', ownerSeatId: 1 }
+    game.seats[0].commanderCard = prog
+    game.seats[0].commanderInCommandZone = true
+    game.seats[0].commanderTaxCount = 0
+    game.seats[0].manaCounters = { white: 1, blue: 1, black: 1, red: 1, green: 1, colorless: 0 }
+    const res = castSpell(
+      game.seats,
+      game.state,
+      1,
+      prog.id,
+      getCardSpellDefinition(prog),
+      {},
+      getBattlefieldTriggeredAbilities,
+      { sourceZone: 'commander', fistOfSunsAlternativeCost: true },
+    )
+    expect(res.ok, res.error).toBe(true)
+  })
+
+  it('Emerge allows sacrificing a face-down creature for 0 generic reduction (CR 702.119 + 708.2)', () => {
+    const game = familyTable(cards) as any
+    const fd = { ...structuredClone(cards.get('Grizzly Bears')), id: 'fd-sac', ownerSeatId: 1 }
+    putFaceDownCardOntoBattlefield(game.seats[0], fd, 'morph', game.state)
+    const edf = game.put(1, 'Elder Deep-Fiend', 'edf', 'handCards')
+    // Emerge {5}{U}{U}, sacrificing face-down creature (MV 0) -> costs {5}{U}{U}
+    game.seats[0].manaCounters = { white: 0, blue: 2, black: 0, red: 0, green: 0, colorless: 5 }
+    const res = castSpell(
+      game.seats,
+      game.state,
+      1,
+      edf.id,
+      getCardSpellDefinition(edf),
+      {},
+      getBattlefieldTriggeredAbilities,
+      { emergeSacrificeCardId: 'fd-sac' },
+    )
+    expect(res.ok, res.error).toBe(true)
+    expect(game.find('fd-sac')).toBeFalsy()
+  })
+
+  it("Sandman's Quicksand only spares controller's creatures when its Mayhem cost was actually paid", () => {
+    const game = familyTable(cards) as any
+    game.put(1, 'Grizzly Bears', 'my-bear')
+    game.put(2, 'Grizzly Bears', 'opp-bear')
+    const sand = game.put(1, "Sandman's Quicksand", 'sand-1', 'graveyardCards')
+    game.seats[0].manaCounters = { white: 0, blue: 0, black: 4, red: 0, green: 0, colorless: 4 }
+    // Cast Yawgmoth's Will so we can cast from graveyard without paying Mayhem
+    expect(game.cast("Yawgmoth's Will").ok).toBe(true)
+    game.drain()
+    const castRes = castSpell(
+      game.seats,
+      game.state,
+      1,
+      sand.id,
+      getCardSpellDefinition(sand),
+      {},
+      getBattlefieldTriggeredAbilities,
+      { sourceZone: 'graveyardPermission' },
+    )
+    expect(castRes.ok, castRes.error).toBe(true)
+    game.drain()
+    expect(game.find('my-bear')).toBeFalsy()
+    expect(game.find('opp-bear')).toBeFalsy()
+  })
+
+  it('Monarch deck-out on end-step draw passes the crown to the next player in turn order (CR 724.4)', () => {
+    const game = familyTable(cards) as any
+    addSeat(game, 3)
+    game.state.activeSeatId = 2
+    game.state.prioritySeatId = 2
+    game.state.monarchSeatId = 2
+    game.state.step = 'postcombatMain'
+    game.seats[1].mainDeck = [] // Seat 2 decks out on Monarch end-step draw!
+    const res = advanceCombatStep(game.seats, game.state, getBattlefieldTriggeredAbilities)
+    expect(res.ok, res.error).toBe(true)
+    expect(game.seats[1].isEliminated).toBe(true)
+    // Next in turn order after Seat 2 is Seat 3 (NOT Seat 1!)
+    expect(res.turnState.monarchSeatId).toBe(3)
+  })
+
+  it('Ocelot Pride checks hasCityBlessing (not typo hasCitysBlessing) and creates token copies', () => {
+    const game = familyTable(cards) as any
+    game.put(1, 'Ocelot Pride', 'ocelot')
+    game.seats[0].hasCityBlessing = true
+    game.state.lifeGainedBySeatThisTurn = { 1: 1 }
+    const tok = game.put(1, 'Grizzly Bears', 'cat-tok')
+    tok.isToken = true
+    tok.enteredTurnNumber = game.state.turnNumber
+    game.trigger([{ type: 'turn-end-step-begins', seatId: 1 }])
+    game.drain()
+    const tokens = game.seats[0].battlefieldCards.filter((c: any) => c.isToken === true)
+    expect(tokens.length).toBeGreaterThanOrEqual(2)
+  })
+
+  it('instant/sorcery Ascend ignores phased-out permanents (CR 702.26b)', () => {
+    const game = familyTable(cards) as any
+    for (let i = 0; i < 10; i++) {
+      const f = game.put(1, 'Forest', `f${i}`)
+      if (i === 9) f.isPhasedOut = true
+      game.seats[0].mainDeck.push({ id: `lib${i}`, name: 'Island', type_line: 'Basic Land — Island' })
+    }
+    expect(game.cast('Secrets of the Golden City').ok).toBe(true)
+    game.drain()
+    expect(game.seats[0].hasCityBlessing).not.toBe(true)
+  })
+
+  it('withDecisionCardPreviews attaches card images to chooseName suggestions and name-valued chooseOption choices', () => {
+    const game = familyTable(cards) as any
+    const bear = game.put(2, 'Grizzly Bears', 'b1')
+    bear.imageUrl = 'https://cards.scryfall.io/normal/front/b/e/bear.jpg'
+    const pendingName = {
+      chooserSeatId: 1,
+      decision: {
+        type: 'chooseName',
+        chooserSeatId: 1,
+        prompt: 'Choose a card name',
+        nameKind: 'cardName',
+        excludeLandNames: false,
+        suggestions: ['Grizzly Bears'],
+      },
+    }
+    const enrichedName = getPendingRulesChoiceForSeat(game.seats[0], pendingName, () => true, game.seats, game.state)
+    expect(enrichedName.decision.suggestionCards).toEqual([
+      { name: 'Grizzly Bears', imageUrl: 'https://cards.scryfall.io/normal/front/b/e/bear.jpg' },
+    ])
+
+    const pendingOpt = {
+      chooserSeatId: 1,
+      decision: {
+        type: 'chooseOption',
+        chooserSeatId: 1,
+        prompt: 'Alhammarret',
+        options: [{ value: 'Grizzly Bears', label: 'Grizzly Bears' }],
+      },
+    }
+    const enrichedOpt = getPendingRulesChoiceForSeat(game.seats[0], pendingOpt, () => true, game.seats, game.state)
+    expect(enrichedOpt.decision.options[0].imageUrl).toBe('https://cards.scryfall.io/normal/front/b/e/bear.jpg')
+  })
+})

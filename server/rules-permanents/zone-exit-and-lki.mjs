@@ -1,8 +1,10 @@
+import { recordSeatCastOrNontokenEntered } from '../engine/combat-restrictions.mjs'
 import { isDynamicNonAura } from '../engine/domains/layers-and-text.mjs'
+import { entersTappedByPlayerEffect, entersUntappedByStatic } from '../engine/land-entries.mjs'
 import { needsLandEquilibriumSacrifice } from '../engine/domains/mana-rules.mjs'
 import { hasLostAllAbilities, deriveCardCharacteristics } from '../rules-characteristics.mjs'
 import { placePrintedEntryCounters } from '../engine/entry-counters.mjs'
-import { cardHasRule, getCardRuleDefinition, isBattlefieldEntryProhibitedFromZone } from '../card-rules.mjs'
+import { cardHasRule, entersTappedByStatic, getCardRuleDefinition, getCardSpell, isBattlefieldEntryProhibitedFromZone, refreshBattlefieldRuleEffects } from '../card-rules.mjs'
 import { getLandEntryTapped, hasSubtype } from '../rules-mana.mjs'
 import { applyShelteredValleyEntryReplacement } from '../rules-state.mjs'
 import { hasLandsCantEnterBattlefield } from '../engine/domains/combat-and-damage-shields.mjs'
@@ -162,6 +164,7 @@ export function putFaceDownCardOntoBattlefield(seat, card, kind, turnState) {
   turnState.nextEffectTimestamp = entryTs + 1
   seat.battlefieldCards.push(card)
   seat.deckCount = seat.mainDeck.length
+  if (card.isToken !== true && seat) recordSeatCastOrNontokenEntered([seat], turnState, seat.id)
   return card
 }
 
@@ -211,6 +214,15 @@ export function putPermanentCardOntoBattlefield(seats, turnState, seat, card, ev
   seat.battlefieldCards ??= []
   seat.battlefieldCards.push(card)
   seat.battlefieldCount = seat.battlefieldCards.length
+  if (card.isToken !== true) recordSeatCastOrNontokenEntered(seats, turnState, seat.id)
+  if (entersUntappedByStatic(seats, turnState, card)) {
+    card.rotation = 0
+  } else if (card.rotation !== 90 && (entersTappedByStatic(seats, turnState, card)
+    || entersTappedByPlayerEffect(seats, turnState, card)
+    || getCardSpell(card)?.entersTapped === true)) {
+    card.rotation = 90
+  }
+  refreshBattlefieldRuleEffects(seats, turnState)
   events.push({
     type: 'permanent-entered',
     cardId: card.id,

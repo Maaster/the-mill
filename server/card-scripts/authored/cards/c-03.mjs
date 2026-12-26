@@ -878,6 +878,14 @@ export default [
     activatedAbilities: [{"kind":"ruleSequence","manaCost":{"generic":0},"tapCost":true,"sacrificeSource":false,"manaAbility":true,"manaChoice":"color","costParts":[{"tapUntapped":{"filter":{"anyTypes":["Artifact","Creature"],"controller":"you"},"count":1}}],"instructions":[{"type":"effectProgram","mana":{"seatId":"controller","color":"white","amount":1},"program":[{"op":"addMana","fromMana":true}]}]}],
   },
   {
+    name: "City in a Bottle",
+    oracleText: "Whenever one or more other nontoken permanents with a name originally printed in the Arabian Nights expansion are on the battlefield, their controllers sacrifice them.\nPlayers can't cast spells or play lands with a name originally printed in the Arabian Nights expansion.",
+    permanentSpell: {"speed":"sorcery","permanentType":"artifact","manaCost":{"generic":2},"instructions":[]},
+    cityInABottle: true,
+    prohibitsArabianNightsSpellsAndLandPlays: true,
+    triggeredAbilities: [{"eventType":"state-check","interveningIf":{"exists":{"another":true,"token":false,"printedInArabianNights":true}},"instructions":[{"type":"effectProgram","label":"Whenever one or more other nontoken permanents with a name originally printed in the Arabian Nights expansion are on the battlefield, their controllers sacrifice them.","program":[{"op":"sacrifice","objects":{"all":{"another":true,"token":false,"printedInArabianNights":true}}}]}]}],
+  },
+  {
     name: "City of Death",
     oracleText: "(As this Saga enters and after your draw step, add a lore counter. Sacrifice after VI.)\nI — Create a Treasure token.\nII, III, IV, V, VI — Create a token that's a copy of target non-Saga token you control.",
     face: {"permanentSpell":{"permanentType":"enchantment","manaCost":{"generic":2,"green":1}},"abilities":[{"kind":"chapter","chapters":[1],"effect":[{"type":"effectProgram","label":"Create a Treasure token.","program":[{"op":"createTokens","amount":1,"token":{"name":"Treasure","typeLine":"Token Artifact — Treasure","colors":[],"keywords":[],"oracleText":"{T}, Sacrifice this token: Add one mana of any color."}}]}]},{"kind":"chapter","chapters":[2,3,4,5,6],"targets":[{"cardId":"targetCard","requirePermanent":true,"where":{"token":true,"controller":"you","not":{"subtype":"Saga"}}}],"effect":[{"type":"effectProgram","label":"Create a token that's a copy of target non-Saga token you control.","targets":[{"cardId":"targetCard","requirePermanent":true,"where":{"token":true,"controller":"you","not":{"subtype":"Saga"}}}],"targetCardId":"targetCard","program":[{"op":"createTokenCopy","of":"any","card":{"slot":"targetCardId"},"targetController":"any"}]}]}]},

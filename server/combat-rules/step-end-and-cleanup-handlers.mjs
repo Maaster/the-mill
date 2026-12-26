@@ -279,12 +279,7 @@ export function collectEndStepAndEndOfCombatEvents({
             },
           }
         }
-        if (stateBasedActions.eliminatedSeatIds.includes(monarch.id)) {
-          nextState.monarchSeatId = seats.find((seat) =>
-            seat.id === nextState.activeSeatId && !seat.isEliminated)?.id
-            ?? seats.find((seat) => !seat.isEliminated)?.id
-            ?? null
-        }
+        // CR 724.4: performStateBasedActions already transferred monarchSeatId via designationHeirSeatId.
       }
     }
     for (const seat of seats) {

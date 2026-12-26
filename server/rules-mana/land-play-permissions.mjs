@@ -161,7 +161,7 @@ export function resolveLandPlaySourceAndPermissions(seats, turnState, seat, acto
   }
   if (isOriginallyPrintedInArabianNights(sourceCard)
     && seats.some((owner) => (owner.battlefieldCards ?? []).some((permanent) =>
-      cardHasRule(permanent, 'prohibitsArabianNightsSpellsAndLandPlays') === true))) {
+      cardHasRule(permanent, 'prohibitsArabianNightsSpellsAndLandPlays', seats, turnState) === true))) {
     return { ok: false, error: 'City in a Bottle prevents playing lands originally printed in Arabian Nights.' }
   }
   if (isCorneredMarketProhibited(seats, turnState, sourceCard, true, cardHasRule)) {

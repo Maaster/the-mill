@@ -1,6 +1,6 @@
 // Per-field dispatch table for matchesObject (O(|filter|) checks per candidate).
 
-import { cardHasRule, getCardRuleDefinition, isOriginallyPrintedInAntiquities } from '../card-rules.mjs'
+import { cardHasRule, getCardRuleDefinition, isOriginallyPrintedInAntiquities, isOriginallyPrintedInArabianNights } from '../card-rules.mjs'
 import { spellFaceKind } from '../faces/spell-faces.mjs'
 import { deriveCardCharacteristics, findBattlefieldCard, isSeatCommanderCard, sharesCreatureType } from '../rules-characteristics.mjs'
 import { canAuraEnchantCreature } from '../rules-permanents.mjs'
@@ -700,6 +700,12 @@ export const OBJECT_FILTER_MATCHERS = Object.assign(Object.create(null), {
     return Boolean(host) && matchesObject(ctx, host.permanent, host.candidate, value)
   },
   printedInAntiquities: (_ctx, card, _seat, value) => value !== true || isOriginallyPrintedInAntiquities(card),
+  printedInArabianNights: (_ctx, card, _seat, value, state) => {
+    if (value !== true) return true
+    if (isFaceDownPermanent(card)) return false
+    const effectiveName = state.getChars().name ?? card.name
+    return isOriginallyPrintedInArabianNights({ ...card, name: effectiveName })
+  },
   sharesColorWith(ctx, card, _seat, value, state) {
     const otherId = value === 'source' ? ctx.stackObject?.sourceCardId : value
     const other = typeof otherId !== 'string' || otherId === card.id ? null : cardAnywhere(ctx, otherId)

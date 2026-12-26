@@ -154,9 +154,11 @@ export type EffectDecision =
     type: 'chooseName'
     chooserSeatId: number
     prompt: string
-    nameKind: 'creatureType' | 'cardName' | 'landName'
+    nameKind: 'creatureType' | 'planeswalkerType' | 'cardName' | 'landName'
     excludeLandNames: boolean
     suggestions: string[]
+    suggestionCards?: { name: string; imageUrl: string }[]
+    cardNameFilter?: string
     excludeCreatureTypes?: string[]
   }
   | {

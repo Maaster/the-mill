@@ -198,9 +198,6 @@ export function parseAlternativeAndAdditionalCostChoices(ctx) {
         ? 'Emerge from artifact requires sacrificing an artifact you control.'
         : 'Emerge requires sacrificing a creature you control.' }
     }
-    if (emergeSacrifice.card.isFlipped === true) {
-      return { ok: false, error: 'A face-down permanent cannot be sacrificed for Emerge.' }
-    }
     if (isCostPaymentProhibited(seats, turnState, 'sacrifice', emergeSacrifice.card, emergeCh)) {
       return { ok: false, error: 'Players cannot sacrifice nonland permanents to cast spells right now.' }
     }

@@ -206,7 +206,7 @@ export function resolveTopOfStack(seats, turnState, triggerDefinitions = [], opt
       typeof keyword === 'string' && keyword.toLocaleLowerCase('en') === 'ascend')) {
     const controller = seats.find((seat) =>
       seat.id === stackObject.controllerSeatId && !seat.isEliminated)
-    if (controller && controller.battlefieldCards.length >= 10 && controller.hasCityBlessing !== true) {
+    if (controller && (controller.battlefieldCards ?? []).filter((card) => card.isPhasedOut !== true).length >= 10 && controller.hasCityBlessing !== true) {
       controller.hasCityBlessing = true
       events.push({ type: 'city-blessing-gained', seatId: controller.id })
     }
@@ -720,6 +720,9 @@ export function resolveTopOfStack(seats, turnState, triggerDefinitions = [], opt
         destination: destination ?? 'exile' })
     }
     stack.length = 0
+    turnState.attackers = []
+    turnState.blockers = []
+    turnState.damageResolved = false
     turnState.step = 'endStep'
     turnState.endTurnCleanupPending = true
     turnState.endTurnRequested = false

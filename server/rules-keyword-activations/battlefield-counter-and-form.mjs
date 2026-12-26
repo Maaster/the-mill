@@ -542,16 +542,19 @@ function activateMorphOrDisguise(ctx) {
   const baseErr = validateBaseAbilityAccess(ctx, ability, { allowFaceDown: true })
   if (baseErr) return baseErr
   if (!ability.manaCost) return { ok: false, error: `${card.name} needs a structured ${ability.keyword} cost.` }
+  const hasPrintedMorph = (card.keywords ?? []).some((kw) => typeof kw === 'string' && /^(?:morph|megamorph)$/i.test(kw))
   const hasPrintedDisguise = (card.keywords ?? []).some((kw) => typeof kw === 'string' && kw.toLocaleLowerCase('en') === 'disguise')
+  const canTurnViaMorph = card.isMorphedFaceDown === true
+    || ((card.isManifestedFaceDown === true || card.isCloakedFaceDown === true || card.isDisguisedFaceDown === true) && hasPrintedMorph)
   const canTurnViaDisguise = card.isDisguisedFaceDown === true || card.isCloakedFaceDown === true
     || card.isManifestedFaceDown === true || (card.isMorphedFaceDown === true && hasPrintedDisguise)
-  if (card.isFlipped === true && ((abilityName === 'morph' && card.isMorphedFaceDown !== true) || (abilityName === 'disguise' && !canTurnViaDisguise))) {
+  if (card.isFlipped === true && ((abilityName === 'morph' && !canTurnViaMorph) || (abilityName === 'disguise' && !canTurnViaDisguise))) {
     return { ok: false, error: 'A face-down creature cannot activate this keyword ability.' }
   }
   if (card.isIllusionaryMaskFaceDown === true) {
     return { ok: false, error: 'Illusionary Mask only turns this creature face up when its effect requires it.' }
   }
-  if (abilityName === 'morph' && card.isMorphedFaceDown !== true) {
+  if (abilityName === 'morph' && !canTurnViaMorph) {
     return { ok: false, error: 'Morph can only turn a face-down creature face up.' }
   }
   if (abilityName === 'disguise' && !canTurnViaDisguise) {

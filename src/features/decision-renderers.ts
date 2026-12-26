@@ -2,6 +2,7 @@
 // decision type; the server validates every submitted answer again.
 
 import { sanitizeCardImageUrl } from '../domain/card-lookup.ts'
+import { cardNameSearchControls } from './decision-card-name-picker.ts'
 import type { EffectDecision, PendingKeywordChoice } from '../models.ts'
 
 type DecisionSelection = { value: string } | { values: string[] }
@@ -323,7 +324,7 @@ function creatureTypeControls(
   onChoose: Choose,
 ): HTMLElement[] {
   const excluded = new Set((decision.excludeCreatureTypes ?? []).map((type) => type.toLocaleLowerCase('en')))
-  const suggested = decision.suggestions.filter((type) => !excluded.has(type.toLocaleLowerCase('en')))
+  const suggested = (Array.isArray(decision.suggestions) ? decision.suggestions : []).filter((type) => !excluded.has(type.toLocaleLowerCase('en')))
   const wrapper = document.createElement('div')
   wrapper.className = 'creature-type-picker'
 
@@ -434,25 +435,16 @@ function creatureTypeControls(
   return [wrapper]
 }
 
-// Suggested names as buttons, plus a text field for any other name.
-function nameControls(decision: Extract<EffectDecision, { type: 'chooseName' }>, disabled: boolean, onChoose: Choose) {
+function nameControls(
+  decision: Extract<EffectDecision, { type: 'chooseName' }>,
+  disabled: boolean,
+  onChoose: Choose,
+  attachPreview?: AttachDecisionPreview,
+) {
   if (decision.nameKind === 'creatureType') {
     return creatureTypeControls(decision, disabled, onChoose)
   }
-  const label = decision.nameKind === 'landName' ? 'Land card name' : 'Card name'
-  const input = document.createElement('input')
-  input.type = 'text'
-  input.maxLength = 120
-  input.disabled = disabled
-  input.setAttribute('aria-label', label)
-  input.placeholder = label
-  const confirm = button('Choose this name', disabled,
-    () => { if (input.value.trim()) onChoose({ value: input.value.trim() }) }, 'load-card-button')
-  return [
-    ...decision.suggestions.map((name) => button(name, disabled, () => onChoose({ value: name }))),
-    input,
-    confirm,
-  ]
+  return cardNameSearchControls(decision, disabled, onChoose, { button, cardOptionButton, wrapCardGrid }, attachPreview)
 }
 
 function renderSingleSelectOptions(
@@ -520,7 +512,7 @@ export function createEffectDecisionControls(
       return [input, confirm]
     }
     case 'chooseName':
-      return nameControls(decision, disabled, onChoose)
+      return nameControls(decision, disabled, onChoose, attachPreview)
     case 'look': {
       if (decision.cards.some((card) => Boolean(card.imageUrl))) {
         const cardItems = decision.cards.map((card) => {

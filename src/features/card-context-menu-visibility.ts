@@ -78,6 +78,7 @@ type MenuBuildContext = {
   isManualTabletopAllowed: boolean
   canActivateAtSorcerySpeed: (seatId: number | undefined) => boolean
   canActivateInZone: (owner: SeatSnapshot | undefined) => boolean
+  canSpecialActionInZone: (owner: SeatSnapshot | undefined) => boolean
 }
 
 function buildCombatAndLandItems(ctx: MenuBuildContext): MenuItemDescriptor[] {
@@ -253,10 +254,11 @@ function buildKeywordAbilityItems(ctx: MenuBuildContext): MenuItemDescriptor[] {
     disabled: !canBF || (!kw?.regenerate?.manaCost && !kw?.regenerate?.manaCosts?.length),
     onSelect: () => actions.regenerate(cardId),
   })
+  const canSpecialBF = ctx.canSpecialActionInZone(cardOwner)
   addItem(items, showBattlefield && kw?.morph,
-    { action: 'morph', label: manaLabel('Turn face up', kw?.morph), disabled: !canBF || !kw?.morph?.manaCost, onSelect: () => actions.morph(cardId) })
+    { action: 'morph', label: manaLabel('Turn face up', kw?.morph), disabled: !canSpecialBF || !kw?.morph?.manaCost, onSelect: () => actions.morph(cardId) })
   addItem(items, showBattlefield && kw?.disguise,
-    { action: 'disguise', label: `Turn face up (${manaCostText(kw?.disguise?.manaCost)})`, disabled: !canBF || !kw?.disguise?.manaCost, onSelect: () => actions.activateSimpleKeyword(cardId, 'disguise') })
+    { action: 'disguise', label: `Turn face up (${manaCostText(kw?.disguise?.manaCost)})`, disabled: !canSpecialBF || !kw?.disguise?.manaCost, onSelect: () => actions.activateSimpleKeyword(cardId, 'disguise') })
 
   if (showBattlefield && kw?.exhaust?.length) {
     for (const [index, ability] of kw.exhaust.entries()) {
@@ -621,6 +623,12 @@ export function buildCardContextMenuItems(
       && deps.socket.connected && Boolean(turnState.rulesEnabled)
       && owner?.isMine === true && turnState.prioritySeatId === owner.id
       && turnState.pendingWardPayment == null && turnState.gameOver !== true && !splitSecondOnStack,
+    // CR 702.61b / 116.2: special actions (turning a face-down Morph/Disguise creature face up) are allowed while Split Second is on the stack.
+    canSpecialActionInZone: (owner) =>
+      !isReadOnly
+      && deps.socket.connected && Boolean(turnState.rulesEnabled)
+      && owner?.isMine === true && turnState.prioritySeatId === owner.id
+      && turnState.pendingWardPayment == null && turnState.gameOver !== true,
   }
 
   const upperItems = [

@@ -366,7 +366,7 @@ export function placeSpellOnStackAndPayCosts(ctx) {
   const spentLandMana = spendManaPayment(seat, payment)
   turnState.spellCastNamesBySeatThisTurn ??= {}
   turnState.spellCastNamesBySeatThisTurn[actorSeatId] ??= []
-  if (typeof card.name === 'string') {
+  if (typeof card.name === 'string' && stackRequest.morphCast !== true && stackRequest.disguiseCast !== true) {
     turnState.spellCastNamesBySeatThisTurn[actorSeatId].push(card.name)
     turnState.spellCastNamesBySeatThisTurn[actorSeatId] =
       turnState.spellCastNamesBySeatThisTurn[actorSeatId].slice(-100)

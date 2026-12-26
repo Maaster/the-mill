@@ -75,7 +75,9 @@ export function applySpellCostReductions({
     }
   }
   if (emerged) {
-    const sacrificedManaValue = emergeSacrifice.card.cmc ?? (emergeSacrifice.card.isToken === true ? 0 : undefined)
+    const sacrificedManaValue = emergeSacrifice.card.isFlipped === true
+      ? 0
+      : emergeSacrifice.card.cmc ?? (emergeSacrifice.card.isToken === true ? 0 : undefined)
     if (!Number.isSafeInteger(sacrificedManaValue) || sacrificedManaValue < 0) {
       return { ok: false, error: 'The sacrificed creature needs a numeric mana value for Emerge.' }
     }
