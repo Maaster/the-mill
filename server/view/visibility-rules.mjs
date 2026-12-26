@@ -50,7 +50,7 @@ export function getSeatPlayPermissionView(seats, turnState, seat, options = {}) 
     cardHasRule(permanent, 'mayCastColorlessSpellsFromHandWithoutManaOnceEachTurn') === true
     && permanent.darksteelMonolithFreeCastTurnNumber !== turnState.turnNumber)
   const canFistOfSunsAlternativeCost = battlefieldCards.some((permanent) =>
-    cardHasRule(permanent, 'allowsAlternativeCostOfWubrg') === true)
+    cardHasRule(permanent, 'allowsAlternativeCostOfWubrg', seats, turnState) === true)
   const opponentSeatIds = (seats ?? [])
     .filter((other) => Number.isSafeInteger(other?.id) && other.id !== seat.id)
     .map((other) => other.id)
@@ -246,7 +246,8 @@ function withDecisionCardPreviews(pendingChoice, seats, viewerSeat = null, turnS
   if (decision.type === 'chooseOption' && Array.isArray(decision.options)) {
     let changed = false
     const options = decision.options.map((option) => {
-      const preview = previews.get(option?.value) ?? previewsByName.get(option?.value)
+      const preview = previews.get(option?.value)
+        ?? (decision.cardPreviewByName === true ? previewsByName.get(option?.value) : undefined)
       if (!preview) return option
       changed = true
       return { ...option, ...preview }

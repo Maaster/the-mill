@@ -124,7 +124,7 @@ function activateSimpleSelfKeyword(ctx) {
         return { additionalCostMove: { source: 'battlefield', destination: sacrificed.destination }, events: [sacrificed.event] }
       }
       if (abilityName === 'blood') {
-        const { discardedCard, hasMadness } = discardHandCardWithMadness(seats, turnState, seat, bloodDiscardCard)
+        const { hasMadness, discardEvent } = discardHandCardWithMadness(seats, turnState, seat, bloodDiscardCard)
         const sacrificed = sacrificePermanentForRules(seats, turnState, card.id)
         if (!sacrificed) return { ok: false, error: 'The Blood token is no longer on the battlefield.' }
         return {
@@ -132,7 +132,7 @@ function activateSimpleSelfKeyword(ctx) {
             { source: 'hand', destination: hasMadness ? 'exile' : 'graveyard' },
             { source: 'battlefield', destination: sacrificed.destination },
           ],
-          events: [{ type: 'card-discarded', seatId: actorSeatId, cardId: discardedCard.id }, sacrificed.event],
+          events: [discardEvent, sacrificed.event],
         }
       }
       if (abilityName === 'transfigure') {
@@ -175,8 +175,8 @@ function activateSpecialize(ctx) {
     usedFirstReductions,
     onPlaced: () => {
       card.specializePending = true
-      const { destination } = discardHandCardWithMadness(seats, turnState, seat, specializeDiscardCard)
-      return { additionalCostMove: { source: 'hand', destination } }
+      const { destination, discardEvent } = discardHandCardWithMadness(seats, turnState, seat, specializeDiscardCard)
+      return { additionalCostMove: { source: 'hand', destination }, events: [discardEvent] }
     },
   })
 }
@@ -539,6 +539,7 @@ function activatePowerUp(ctx) {
 function activateMorphOrDisguise(ctx) {
   const { seats, turnState, actorSeatId, seat, card, keywordAbilities, abilityName, costCardIds, exhaustXValue, triggerDefinitions } = ctx
   const ability = keywordAbilities?.[abilityName]
+    ?? (abilityName === 'disguise' ? keywordAbilities?.turnFaceUp : undefined)
   const baseErr = validateBaseAbilityAccess(ctx, ability, { allowFaceDown: true })
   if (baseErr) return baseErr
   if (!ability.manaCost) return { ok: false, error: `${card.name} needs a structured ${ability.keyword} cost.` }
@@ -548,7 +549,10 @@ function activateMorphOrDisguise(ctx) {
     || ((card.isManifestedFaceDown === true || card.isCloakedFaceDown === true || card.isDisguisedFaceDown === true) && hasPrintedMorph)
   const canTurnViaDisguise = card.isDisguisedFaceDown === true || card.isCloakedFaceDown === true
     || card.isManifestedFaceDown === true || (card.isMorphedFaceDown === true && hasPrintedDisguise)
-  if (card.isFlipped === true && ((abilityName === 'morph' && !canTurnViaMorph) || (abilityName === 'disguise' && !canTurnViaDisguise))) {
+  const canTurnViaManifestOrCloak = card.isCloakedFaceDown === true || card.isManifestedFaceDown === true
+  if (card.isFlipped === true && ((abilityName === 'morph' && !canTurnViaMorph)
+    || (abilityName === 'disguise' && !canTurnViaDisguise)
+    || (abilityName === 'turnFaceUp' && !canTurnViaManifestOrCloak))) {
     return { ok: false, error: 'A face-down creature cannot activate this keyword ability.' }
   }
   if (card.isIllusionaryMaskFaceDown === true) {
@@ -557,7 +561,7 @@ function activateMorphOrDisguise(ctx) {
   if (abilityName === 'morph' && !canTurnViaMorph) {
     return { ok: false, error: 'Morph can only turn a face-down creature face up.' }
   }
-  if (abilityName === 'disguise' && !canTurnViaDisguise) {
+  if ((abilityName === 'disguise' && !canTurnViaDisguise) || (abilityName === 'turnFaceUp' && !canTurnViaManifestOrCloak)) {
     return { ok: false, error: 'Turn face up can only be used on a face-down creature.' }
   }
   if (deriveCardCharacteristics(card, turnState.continuousEffects ?? [], seats, turnState).cantTurnFaceUp === true) {
@@ -761,5 +765,6 @@ export const BATTLEFIELD_COUNTER_AND_FORM_HANDLERS = {
   powerUp: activatePowerUp,
   morph: activateMorphOrDisguise,
   disguise: activateMorphOrDisguise,
+  turnFaceUp: activateMorphOrDisguise,
   craft: activateCraft,
 }

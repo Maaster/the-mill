@@ -62,4 +62,12 @@ Agents: add an entry (via your batch record in `docs/batches/`) only when a chan
 18. Resolve a Scry or Surveil effect and verify both `#table-notice` and the History drawer report the exact split (e.g. `1 on top, 2 on bottom` / `1 to graveyard, 1 on top`).
 19. Open the `Table` drawer and click **Ability badges: Added** → **Ability badges: All**; verify creatures on the battlefield display badges for all of their keyword abilities.
 
+## Name-a-Card Picker, Monarch/City's Blessing Badges, & Face-Down / Madness UX (v1.2.5)
+
+20. Activate `The Stone Brain` (or resolve `Pithing Needle` / `Sorcerous Spyglass` / `Alhammarret, High Arbiter`): verify `The Stone Brain` activates without an upfront text box and opens the **Name a Card** picker on resolution; type 2+ characters to confirm live legal card-art results appear from `/api/cards/search?query=`, and verify `Sorcerous Spyglass` / `Alhammarret` show revealed opponent-hand cards as a clickable card-art gallery.
+21. Become the Monarch (e.g. `Palace Jailer`) and gain the City's Blessing (e.g. `Secrets of the Golden City` with 10+ permanents): verify `👑 Monarch` and `🏛 City's Blessing` chips render clearly in the seat header for all players without a duplicate `Blessing` badge in the life counter.
+22. Cast a Disguise or Morph creature face down, then cast a Split Second spell (e.g. `Krosan Grip`): right-click your face-down creature while holding priority and verify **Turn face up** remains enabled during Split Second, and during `declareAttackers` verify untapped non-sick face-down creatures show the gold `can-attack-outline`.
+23. Discard a Madness card (e.g. `Fiery Temper` or `Basking Rootwalla`) to `Faithless Looting` or `Lightning Storm`: verify the card moves visibly to Exile while a `Madness — ...` triggered ability appears on the stack for responses before the cast-for-Madness prompt opens.
+24. Control `Fist of Suns` in a Commander game and open the cast dialog for your Commander from the Command Zone (or cast `Elder Deep-Fiend` with a face-down creature on board): verify the **Pay `{W}{U}{B}{R}{G}` with Fist of Suns** checkbox appears for your Commander, and the **Emerge** dropdown lists your face-down creature.
+
 <!-- batches:end -->

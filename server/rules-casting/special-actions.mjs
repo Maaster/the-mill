@@ -1,6 +1,6 @@
 import { cardHasRule, getBattlefieldTriggeredAbilities, getCardRuleDefinition } from '../card-rules.mjs'
 import { getGuardianAngelSpecialActions } from '../engine/domains/ability-grants-and-emblems.mjs'
-import { cardHasEffectiveMadness } from '../engine/domains/casting-and-spells.mjs'
+import { cardHasEffectiveMadness, exileCardForMadness } from '../engine/domains/casting-and-spells.mjs'
 import { recordSearchExemptionPaid, unpaidSearchLockArbiters } from '../engine/domains/zone-and-target-rules.mjs'
 import { getSeatSideboardCards, removeSeatSideboardCard } from '../engine/sideboard.mjs'
 import { putCardIntoGraveyard } from '../rules-state/graveyard-moves.mjs'
@@ -121,13 +121,17 @@ export function discardCirclingVultures(seats, turnState, actorSeatId, cardId) {
   seat.handCount = seat.handCards.length
   markCardDiscardedThisTurn(turnState, discarded.id)
   const discardedForMadness = cardHasEffectiveMadness(seats, turnState, seat, discarded)
+  const madnessExile = discardedForMadness ? exileCardForMadness(seats, seat, discarded) : null
   const placed = discardedForMadness
     ? { destination: 'exile' }
     : putCardIntoGraveyard(seat, discarded, { from: 'hand', seats, turnState })
-  if (discardedForMadness) {
-    seat.pendingMadness = { card: discarded }
-  }
-  const events = [{ type: 'card-discarded', seatId: actorSeatId, cardId: discarded.id, cardName: discarded.name }]
+  const events = [{
+    type: 'card-discarded',
+    seatId: actorSeatId,
+    cardId: discarded.id,
+    cardName: discarded.name,
+    ...(madnessExile?.madnessEventFields ?? {}),
+  }]
   queueTriggeredAbilities(seats, turnState, events, getBattlefieldTriggeredAbilities(seats, events, turnState))
   turnState.passedPrioritySeatIds = []
   return {

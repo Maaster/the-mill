@@ -379,7 +379,8 @@ const p64dCreepingDread = defineOp({
       if (!seat || !card) continue
       const typeLine = card.card_faces?.[0]?.type_line ?? card.type_line ?? ''
       discardedBySeat.set(seatId, typeLine)
-      discardFromHandForRules(ctx.seats, ctx.turnState, ctx.stackObject, seat, card.id, false, {}, ctx.events)
+      const res = discardFromHandForRules(ctx.seats, ctx.turnState, ctx.stackObject, seat, card.id, false, {}, ctx.events)
+      if (res?.ok && Array.isArray(res.events)) ctx.events.push(...res.events)
     }
     const controllerTypeLine = discardedBySeat.get(controllerSeatId)
     if (controllerTypeLine) {

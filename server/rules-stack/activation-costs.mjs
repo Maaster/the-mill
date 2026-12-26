@@ -209,9 +209,11 @@ export function validateAndPlanActivationCostsPhase(seats, turnState, request, c
       || (seat.mainDeck?.length ?? 0) < ability.cost.exileTopCards)) {
     return { ok: false, error: 'There are not enough cards in your library to pay that exile cost.' }
   }
+  // CR 608.2d: card-name choices (e.g. The Stone Brain) are chosen on resolution when omitted at activation time.
   if (ability.choiceCardName === true
-    ? typeof chosenCardName !== 'string'
-      || chosenCardName.trim().length === 0 || chosenCardName.trim().length > 200
+    ? chosenCardName !== undefined
+      && (typeof chosenCardName !== 'string'
+        || chosenCardName.trim().length === 0 || chosenCardName.trim().length > 200)
     : chosenCardName !== undefined) {
     return { ok: false, error: 'Choose a valid card name for that ability.' }
   }

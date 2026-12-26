@@ -26,6 +26,10 @@ function matchesCardNameDecisionFilter(
   if (decision.nameKind === 'landName' && !isLand) return false
   if (decision.excludeLandNames && isLand) return false
   switch (decision.cardNameFilter) {
+    case 'creature':
+      return /\bCreature\b/i.test(typeLine)
+    case 'artifact':
+      return /\bArtifact\b/i.test(typeLine)
     case 'nonBasicLand':
       return !isBasicLand
     case 'nonbasicLandCard':
@@ -122,7 +126,7 @@ export function cardNameSearchControls(
     const currentId = ++requestId
     status.textContent = 'Searching cards...'
     try {
-      const response = await fetch(`/api/cards/search?q=${encodeURIComponent(trimmed)}&limit=16`)
+      const response = await fetch(`/api/cards/search?query=${encodeURIComponent(trimmed)}`)
       if (currentId !== requestId) return
       if (!response.ok) {
         status.textContent = ''
@@ -136,7 +140,7 @@ export function cardNameSearchControls(
         if (!matchesCardNameDecisionFilter(card, decision)) return false
         seen.add(card.name)
         return true
-      })
+      }).slice(0, 24)
       status.textContent = legal.length > 0 ? `Matching cards (${legal.length})` : 'No matching legal cards found.'
       const cardButtons: HTMLElement[] = []
       const textButtons: HTMLElement[] = []

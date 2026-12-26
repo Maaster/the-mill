@@ -19,7 +19,7 @@ import { offerDeclaredTargets } from '../engine/target-groups.mjs'
 import { putObjectOnStack, queueTriggeredAbilities } from '../rules-stack.mjs'
 import { hybridCostCombinations, isHybridKeywordCost, payHybridKeywordCost } from '../engine/mana-ability-helpers.mjs'
 import { recordPermanentActivatedThisTurn } from '../engine/domains/planeswalkers-and-loyalty.mjs'
-import { cardHasEffectiveMadness } from '../engine/domains/casting-and-spells.mjs'
+import { cardHasEffectiveMadness, exileCardForMadness } from '../engine/domains/casting-and-spells.mjs'
 import { recordActivatedAbilityFromGraveyard } from '../engine/domains/trigger-and-counter-statics.mjs'
 import { hasNowhereToRunEffect, hasPerSeatShroudBypass } from '../engine/domains/combat-statics.mjs'
 import {
@@ -206,13 +206,13 @@ export function resolveSingleDeclaredTarget(ctx, ability, declaredTargets) {
 
 export function keywordManaRestrictions(ctx, characteristics) {
   const { card, seat, abilityName } = ctx
-  if (abilityName === 'morph' || abilityName === 'disguise') {
+  if (abilityName === 'morph' || abilityName === 'disguise' || abilityName === 'turnFaceUp') {
     const isFaceDownCreature = isCreature(card, characteristics)
     const kinds = [
       'turn-face-up',
       ...(isFaceDownCreature ? ['turn-creature-face-up'] : []),
       ...(abilityName === 'morph' ? ['morph-cost'] : []),
-      ...(abilityName === 'disguise' && card.isManifestedFaceDown === true && isFaceDownCreature
+      ...((abilityName === 'disguise' || abilityName === 'turnFaceUp') && card.isManifestedFaceDown === true && isFaceDownCreature
         ? ['turn-manifested-face-up'] : []),
     ]
     return [...kinds, ...Object.keys(seat?.restrictedManaCounters ?? {}).filter((restriction) =>
@@ -343,12 +343,18 @@ export function discardHandCardWithMadness(seats, turnState, seat, cardToDiscard
   seat.handCount = seat.handCards.length
   markCardDiscardedThisTurn(turnState, discardedCard.id)
   const hasMadness = cardHasEffectiveMadness(seats, turnState, seat, discardedCard)
-  if (hasMadness) {
-    seat.pendingMadness = { card: discardedCard }
-  } else {
+  const madnessExile = hasMadness ? exileCardForMadness(seats, seat, discardedCard) : null
+  if (!hasMadness) {
     putCardIntoGraveyard(seat, discardedCard, { from: 'hand', seats, turnState })
   }
-  return { discardedCard, hasMadness, destination: hasMadness ? 'exile' : 'graveyard' }
+  const discardEvent = {
+    type: 'card-discarded',
+    seatId: seat.id,
+    cardId: discardedCard.id,
+    cardName: discardedCard.name,
+    ...(madnessExile?.madnessEventFields ?? {}),
+  }
+  return { discardedCard, hasMadness, destination: hasMadness ? 'exile' : 'graveyard', discardEvent }
 }
 
 export function exileGraveyardCard(seat, card) {

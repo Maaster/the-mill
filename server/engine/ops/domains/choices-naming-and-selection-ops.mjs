@@ -272,6 +272,7 @@ const p65dAlhammarretEntry = defineOp({
         type: 'chooseOption',
         chooserSeatId: controllerSeatId,
         prompt: "Choose the name of a nonland card revealed from an opponent's hand.",
+        cardPreviewByName: true,
         options: names.map((n) => ({ value: n, label: n })),
       },
       state: { phase: 'chooseName' },

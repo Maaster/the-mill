@@ -373,7 +373,7 @@ export function registerCastingAndAbilityHandlers(socket, ctx) {
     }
     seat.priorityPassTarget = null
     log.appendGameLogEntry(
-      abilityName === 'morph' || abilityName === 'disguise'
+      abilityName === 'morph' || abilityName === 'disguise' || abilityName === 'turnFaceUp'
         ? `${log.getGameLogPlayerName(seat)} activated an ability of a face-down creature.`
         : abilityName === 'ninjutsu'
           ? `${log.getGameLogPlayerName(seat)} activated a Ninjutsu ability.`
@@ -408,7 +408,7 @@ export function registerCastingAndAbilityHandlers(socket, ctx) {
       typeof payload?.sacrificeCardId === 'string' ? { sacrificeCardId: payload.sacrificeCardId } : {},
     )
     if (!response.ok) return respond(acknowledge, response)
-    log.recordCardMove(seat, response.cardName, 'hand', response.pendingMadness ? 'exile' : 'graveyard')
+    log.recordCardMove(seat, response.cardName, 'hand', response.exiledForMadness || response.pendingMadness ? 'exile' : 'graveyard')
     log.appendGameLogEntry(`${log.getGameLogPlayerName(seat)} activated ${response.cardName}'s ${response.ability} ability.`, 'card')
     ctx.commitUndoSnapshot?.(undoSnapshot)
     ctx.broadcastTable()
@@ -544,7 +544,7 @@ export function registerCastingAndAbilityHandlers(socket, ctx) {
     }
     const response = discardMadnessCard(seat, payload?.cardId, turnState)
     if (!response.ok) return respond(acknowledge, response)
-    log.recordCardMove(seat, response.cardName, 'hand', response.pendingMadness ? 'exile' : 'graveyard')
+    log.recordCardMove(seat, response.cardName, 'hand', response.exiledForMadness || response.pendingMadness ? 'exile' : 'graveyard')
     log.appendGameLogEntry(
       `${log.getGameLogPlayerName(seat)} discarded ${response.cardName}${response.pendingMadness
         ? '; Madness is pending.'

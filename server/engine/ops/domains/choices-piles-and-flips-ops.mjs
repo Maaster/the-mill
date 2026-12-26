@@ -336,7 +336,8 @@ const p65bKindleTheCarnage = defineOp({
     const pickIdx = randomInt(hand.length)
     const chosen = hand[pickIdx]
     const mv = cardManaValue(chosen)
-    discardFromHandForRules(ctx.seats, ctx.turnState, ctx.stackObject, seat, chosen.id, false, {}, ctx.events)
+    const res = discardFromHandForRules(ctx.seats, ctx.turnState, ctx.stackObject, seat, chosen.id, false, {}, ctx.events)
+    if (res?.ok && Array.isArray(res.events)) ctx.events.push(...res.events)
     if (mv > 0) {
       const targets = []
       for (const s of ctx.seats ?? []) {

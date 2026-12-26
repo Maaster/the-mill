@@ -133,6 +133,7 @@ export type RulesKeywordAbilitySummary = Partial<Record<
   | 'encore'
   | 'morph'
   | 'disguise'
+  | 'turnFaceUp'
   | 'ninjutsu'
   | 'commanderNinjutsu'
   | 'craft'

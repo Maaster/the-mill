@@ -193,10 +193,12 @@
   font-size: 12px;
 }
 
-.creature-type-picker-status {
-  font: 11px var(--mono);
-  color: var(--muted);
-}
+.creature-type-picker-status,
+.card-name-search-status { font: 11px var(--mono); color: var(--muted); }
+.card-name-search-picker { display: flex; flex-direction: column; gap: 8px; width: 100%; }
+.card-name-search-row { display: flex; gap: 8px; align-items: center; width: 100%; }
+.card-name-search-input { flex: 1 1 auto; min-width: 0; min-height: 36px; padding: 0 10px; border: 1px solid var(--line-strong); border-radius: 6px; color: var(--ink); background: var(--bg-deep); font: 12px var(--mono); }
+.card-name-search-results { display: flex; flex-wrap: wrap; gap: 8px; max-height: min(44vh, 320px); overflow-y: auto; }
 
 .combat-choice-dialog select,
 .card-name-input,

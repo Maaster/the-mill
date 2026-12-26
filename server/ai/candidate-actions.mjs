@@ -297,7 +297,7 @@ function getActivateAbilityActions(seats, turnState, seat, rng, failedKeys, acti
       if (ability.sorceryOnly && !canSorcery) return
       if (ability.discardCardCount || ability.graveyardCostCount || ability.additionalPermanentCost
         || ability.sacrificeLandCost || ability.sacrificeDesertCost || ability.exileSpellYouControlCost
-        || ability.choiceCardName || ability.manaChoice) {
+        || ability.manaChoice) {
         return
       }
       if ((ability.lifeCost ?? 0) > 0 && (seat.lifeTotal ?? 20) <= ability.lifeCost + 3) return

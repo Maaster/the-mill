@@ -336,7 +336,7 @@ export function analyzeSpellCostFlags(
   const hasDarksteelMonolithFreeCast = sourceZone === 'hand'
     && seat?.canDarksteelMonolithFreeCast === true
     && (card.derivedColors ?? card.colors ?? []).length === 0
-  const hasFistOfSunsAlternativeCost = sourceZone === 'hand' && seat?.canFistOfSunsAlternativeCost === true
+  const hasFistOfSunsAlternativeCost = ALT_COST_CLIENT_ZONES.has(sourceZone) && seat?.canFistOfSunsAlternativeCost === true
   const hasGrantedConvoke = (turnState.nextSpellConvokePermissions ?? []).some((permission) =>
     permission.controllerSeatId === seat?.id && permission.grantedAtTurnNumber === turnState.turnNumber)
   const hasOptionalCosts = Boolean(card.rulesSpell?.kickerCost

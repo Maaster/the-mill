@@ -476,7 +476,7 @@ export function createSeatZonesRenderer(deps: SeatZonesRendererDeps) {
       inlineCounters.hidden = chips.length === 0
       inlineCounters.replaceChildren(...chips)
     }
-    document.querySelector<HTMLElement>(`[data-city-blessing="${seat.id}"]`)!.hidden = seat.hasCityBlessing !== true
+    document.querySelector<HTMLElement>(`[data-city-blessing="${seat.id}"]`)!.hidden = true
     document.querySelector<HTMLElement>(`[data-enduring-story="${seat.id}"]`)!.hidden = seat.hasEnduringStory !== true
     document.querySelectorAll<HTMLButtonElement>(`[data-life-seat="${seat.id}"]`).forEach((button) => {
       button.disabled = !isConnected || locked || !seat.isMine || seat.isEliminated

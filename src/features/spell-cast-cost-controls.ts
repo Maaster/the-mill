@@ -111,7 +111,7 @@ export function populateSpellCastCostControls(
   const seats = getSeats()
   const spell = card.rulesSpell
   const opponents = seats.filter((candidate) => candidate.occupied && !candidate.isEliminated && candidate.id !== seat?.id)
-  const ownCreatures = (seat?.battlefieldCards ?? []).filter((permanent) => /\bCreature\b/i.test(permanent.type_line) && !permanent.isFlipped)
+  const ownCreatures = (seat?.battlefieldCards ?? []).filter((permanent) => /\bCreature\b/i.test(permanent.type_line))
 
   const syncEntwineModes = (checked: boolean) => {
     controls.modes?.querySelectorAll<HTMLInputElement>('input[type="checkbox"]').forEach((checkbox) => {

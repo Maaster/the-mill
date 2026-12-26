@@ -256,9 +256,11 @@ function buildKeywordAbilityItems(ctx: MenuBuildContext): MenuItemDescriptor[] {
   })
   const canSpecialBF = ctx.canSpecialActionInZone(cardOwner)
   addItem(items, showBattlefield && kw?.morph,
-    { action: 'morph', label: manaLabel('Turn face up', kw?.morph), disabled: !canSpecialBF || !kw?.morph?.manaCost, onSelect: () => actions.morph(cardId) })
+    { action: 'morph', label: manaLabel(kw?.turnFaceUp || kw?.disguise ? 'Turn face up (Morph)' : 'Turn face up', kw?.morph), disabled: !canSpecialBF || !kw?.morph?.manaCost, onSelect: () => actions.morph(cardId) })
   addItem(items, showBattlefield && kw?.disguise,
-    { action: 'disguise', label: `Turn face up (${manaCostText(kw?.disguise?.manaCost)})`, disabled: !canSpecialBF || !kw?.disguise?.manaCost, onSelect: () => actions.activateSimpleKeyword(cardId, 'disguise') })
+    { action: 'disguise', label: manaLabel(kw?.turnFaceUp || kw?.morph ? 'Turn face up (Disguise)' : 'Turn face up', kw?.disguise), disabled: !canSpecialBF || !kw?.disguise?.manaCost, onSelect: () => actions.activateSimpleKeyword(cardId, 'disguise') })
+  addItem(items, showBattlefield && kw?.turnFaceUp,
+    { action: 'turn-face-up', label: manaLabel('Turn face up', kw?.turnFaceUp), disabled: !canSpecialBF || !kw?.turnFaceUp?.manaCost, onSelect: () => actions.activateSimpleKeyword(cardId, 'turnFaceUp') })
 
   if (showBattlefield && kw?.exhaust?.length) {
     for (const [index, ability] of kw.exhaust.entries()) {
@@ -272,7 +274,7 @@ function buildKeywordAbilityItems(ctx: MenuBuildContext): MenuItemDescriptor[] {
   }
 
   addItem(items, handOwner?.isMine && kw?.foretell,
-    { action: 'foretell', label: manaLabel('Foretell', kw?.foretell), disabled: !canHand || turnState.activeSeatId !== handOwner?.id && kw?.foretell?.anyTurn !== true || !kw?.foretell?.manaCost, onSelect: () => actions.activateSimpleKeyword(cardId, 'foretell') })
+    { action: 'foretell', label: manaLabel('Foretell', kw?.foretell), disabled: !ctx.canSpecialActionInZone(handOwner) || turnState.activeSeatId !== handOwner?.id && kw?.foretell?.anyTurn !== true || !kw?.foretell?.manaCost, onSelect: () => actions.activateSimpleKeyword(cardId, 'foretell') })
   addItem(items, handOwner?.isMine && kw?.plot,
     { action: 'plot', label: manaLabel('Plot', kw?.plot), disabled: !canHand || !handSorcery, onSelect: () => actions.activateSimpleKeyword(cardId, 'plot') })
   addItem(items, handOwner?.isMine && kw?.suspend, {

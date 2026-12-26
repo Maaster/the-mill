@@ -128,20 +128,24 @@ function activateExileGraveyardTokenKeyword(ctx) {
     payment,
     usedFirstReductions,
     onPlaced: () => {
+      let discardEvt = null
       if (eternalizeDiscardCard) {
         const hIdx = seat.handCards.findIndex((item) => item.id === eternalizeDiscardCard.id)
-        if (hIdx >= 0) discardHandCardWithMadness(seats, turnState, seat, eternalizeDiscardCard)
+        if (hIdx >= 0) discardEvt = discardHandCardWithMadness(seats, turnState, seat, eternalizeDiscardCard).discardEvent
       }
       exileGraveyardCard(seat, card)
       return {
         additionalCostMove: { source: 'graveyard', destination: 'exile' },
-        events: [{
-          type: 'keyword-ability-activated',
-          keyword: abilityName === 'eternalize' ? 'Eternalize' : abilityName === 'embalm' ? 'Embalm' : (ability.keyword ?? abilityName),
-          cardId: card.id,
-          seatId: actorSeatId,
-          sourceZone: 'graveyard',
-        }],
+        events: [
+          ...(discardEvt ? [discardEvt] : []),
+          {
+            type: 'keyword-ability-activated',
+            keyword: abilityName === 'eternalize' ? 'Eternalize' : abilityName === 'embalm' ? 'Embalm' : (ability.keyword ?? abilityName),
+            cardId: card.id,
+            seatId: actorSeatId,
+            sourceZone: 'graveyard',
+          },
+        ],
       }
     },
   })

@@ -25,6 +25,7 @@ import {
   isSeatCommanderCard,
   sharesCreatureType,
 } from '../rules-characteristics.mjs'
+import { isFaceDownPermanent } from '../faces/face-down-identity.mjs'
 import { declaredTargetCardIds, declaredTargetSeatIds, spellTargetsMatch } from './shared.mjs'
 
 export function applySpellCostReductions({
@@ -75,7 +76,7 @@ export function applySpellCostReductions({
     }
   }
   if (emerged) {
-    const sacrificedManaValue = emergeSacrifice.card.isFlipped === true
+    const sacrificedManaValue = isFaceDownPermanent(emergeSacrifice.card)
       ? 0
       : emergeSacrifice.card.cmc ?? (emergeSacrifice.card.isToken === true ? 0 : undefined)
     if (!Number.isSafeInteger(sacrificedManaValue) || sacrificedManaValue < 0) {

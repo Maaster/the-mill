@@ -14,11 +14,13 @@ import {
 } from '../server/combat-rules.mjs'
 import {
   getBattlefieldTriggeredAbilities,
+  getCardKeywordAbilitySummary,
   getCardSpellDefinition,
   refreshBattlefieldRuleEffects,
 } from '../server/card-rules.mjs'
 import { putFaceDownCardOntoBattlefield } from '../server/rules-permanents/zone-exit-and-lki.mjs'
-import { getPendingRulesChoiceForSeat } from '../server/view/visibility-rules.mjs'
+import { getPendingRulesChoiceForSeat, getSeatPlayPermissionView } from '../server/view/visibility-rules.mjs'
+import { cycleCard } from '../server/rules-stack.mjs'
 import { canBlockUnderRagingRiver, setRagingRiverCombat } from '../server/engine/domains/combat-and-damage-shields.mjs'
 import { didSeatActDuringLastTurn } from '../server/engine/combat-restrictions.mjs'
 
@@ -33,6 +35,7 @@ const CARD_NAMES = [
   'Time Stop',
   'Grizzly Bears',
   'Fist of Suns',
+  'Jodah, Archmage Eternal',
   'Progenitus',
   'Elder Deep-Fiend',
   "Sandman's Quicksand",
@@ -48,6 +51,11 @@ const CARD_NAMES = [
   'Basking Rootwalla',
   'Fiery Temper',
   'Stifle',
+  'The Stone Brain',
+  'Dress Down',
+  'Krosan Grip',
+  'Ichor Slick',
+  'Wheel of Fortune',
   'Forest',
   'Island',
   'Mountain',
@@ -335,11 +343,27 @@ describe('openProblems batch 2 rules & privacy fixes', () => {
         type: 'chooseOption',
         chooserSeatId: 1,
         prompt: 'Alhammarret',
+        cardPreviewByName: true,
         options: [{ value: 'Grizzly Bears', label: 'Grizzly Bears' }],
       },
     }
     const enrichedOpt = getPendingRulesChoiceForSeat(game.seats[0], pendingOpt, () => true, game.seats, game.state)
     expect(enrichedOpt.decision.options[0].imageUrl).toBe('https://cards.scryfall.io/normal/front/b/e/bear.jpg')
+
+    // Non-card chooseOption prompts must NOT match hidden deck/hand cards by name
+    const hiddenForest = { ...structuredClone(cards.get('Forest')), id: 'hidden-forest', ownerSeatId: 2, imageUrl: 'https://cards.scryfall.io/normal/front/f/o/forest.jpg' }
+    game.seats[1].handCards.push(hiddenForest)
+    const nonCardOpt = {
+      chooserSeatId: 1,
+      decision: {
+        type: 'chooseOption',
+        chooserSeatId: 1,
+        prompt: 'Choose a basic land type.',
+        options: [{ value: 'Forest', label: 'Forest' }, { value: 'Island', label: 'Island' }],
+      },
+    }
+    const enrichedNonCard = getPendingRulesChoiceForSeat(game.seats[0], nonCardOpt, () => true, game.seats, game.state)
+    expect(enrichedNonCard.decision.options[0].imageUrl).toBeUndefined()
   })
 
   it('Raging River stacks multiple triggers in the same combat instead of overwriting', () => {
@@ -498,5 +522,112 @@ describe('openProblems batch 2 rules & privacy fixes', () => {
     expect(game.seats[0].pendingMadness).toBeFalsy()
     expect(game.seats[0].exileCards.some((c: any) => c.id === 'rw-stifle')).toBe(true)
     expect(game.seats[0].graveyardCards.some((c: any) => c.id === 'rw-stifle')).toBe(false)
+  })
+
+  it('The Stone Brain activates without upfront card name and prompts via chooseName on resolution (CR 608.2d)', () => {
+    const game = familyTable(cards) as any
+    const brain = game.put(1, 'The Stone Brain', 'brain-1')
+    game.put(2, 'Lightning Bolt', 'opp-bolt-hand', 'handCards')
+    game.put(2, 'Lightning Bolt', 'opp-bolt-gy', 'graveyardCards')
+    game.seats[1].mainDeck.push(
+      { ...structuredClone(cards.get('Island')), id: 'opp-draw-1', ownerSeatId: 2 },
+      { ...structuredClone(cards.get('Lightning Bolt')), id: 'opp-bolt-lib', ownerSeatId: 2 },
+    )
+    game.seats[0].manaCounters = { white: 0, blue: 0, black: 0, red: 0, green: 0, colorless: 2 }
+    // Activate with undefined chosenCardName (exact client payload after removing activation-time prompt)
+    const act = activateLandAbility(game.seats, game.state, 1, brain.id, 0, undefined, undefined, 2)
+    expect(act.ok, act.error).toBe(true)
+    expect(game.seats[0].exileCards.some((c: any) => c.id === 'brain-1')).toBe(true)
+    game.resolve()
+    expect(game.state.pendingKeywordChoice?.decision?.type).toBe('chooseName')
+    game.answer(1, { type: 'chooseName', value: 'Lightning Bolt' })
+    expect(game.seats[1].exileCards.filter((c: any) => c.name === 'Lightning Bolt')).toHaveLength(3)
+    expect(game.seats[1].handCards).toHaveLength(1)
+  })
+
+  it('Lightning Storm retargeting masks face-down opponent creature names', () => {
+    const game = familyTable(cards) as any
+    const oppMorph = { ...structuredClone(cards.get('Skirk Marauder')), id: 'opp-fd', ownerSeatId: 2 }
+    putFaceDownCardOntoBattlefield(game.seats[1], oppMorph, 'morph', game.state)
+    game.put(1, 'Mountain', 'mtn-discard', 'handCards')
+    expect(game.cast('Lightning Storm', { targetSeatId: 2 }).ok).toBe(true)
+    const stormStack = game.state.stack.find((s: any) => s.cardSnapshot?.name === 'Lightning Storm')
+    expect(game.activate(stormStack.id, { costPayments: [{ cardIds: ['mtn-discard'] }] }).ok).toBe(true)
+    game.resolve()
+    const options = game.state.pendingKeywordChoice?.decision?.options ?? []
+    const fdOpt = options.find((o: any) => o.value === 'card:opp-fd')
+    expect(fdOpt).toBeTruthy()
+    expect(fdOpt.label).toBe('Face-down creature')
+    expect(fdOpt.label).not.toContain('Skirk Marauder')
+  })
+
+  it('Fist of Suns / Jodah rejects combining with Flashback (CR 118.9a) and respects Dress Down ability removal in static view', () => {
+    const game = familyTable(cards) as any
+    game.put(1, 'Jodah, Archmage Eternal', 'jodah')
+    refreshBattlefieldRuleEffects(game.seats, game.state)
+    expect(getSeatPlayPermissionView(game.seats, game.state, game.seats[0]).canFistOfSunsAlternativeCost).toBe(true)
+
+    const looting = game.put(1, 'Faithless Looting', 'gy-loot', 'graveyardCards')
+    game.seats[0].manaCounters = { white: 1, blue: 1, black: 1, red: 1, green: 1, colorless: 0 }
+    const fbRes = castSpell(
+      game.seats,
+      game.state,
+      1,
+      looting.id,
+      getCardSpellDefinition(looting),
+      {},
+      getBattlefieldTriggeredAbilities,
+      { sourceZone: 'graveyard', fistOfSunsAlternativeCost: true },
+    )
+    expect(fbRes.ok).toBe(false)
+
+    // Dress Down removes Jodah's abilities, disabling canFistOfSunsAlternativeCost in static view
+    expect(game.cast('Dress Down').ok).toBe(true)
+    game.drain()
+    expect(getSeatPlayPermissionView(game.seats, game.state, game.seats[0]).canFistOfSunsAlternativeCost).toBeUndefined()
+  })
+
+  it('Manifested creature with printed Disguise offers both turnFaceUp and disguise, including under Split Second', () => {
+    const game = familyTable(cards) as any
+    const brute = { ...structuredClone(cards.get('Hunted Bonebrute')), id: 'man-brute', ownerSeatId: 1 }
+    putFaceDownCardOntoBattlefield(game.seats[0], brute, 'manifest', game.state)
+    const summary = getCardKeywordAbilitySummary(brute, game.seats, game.state)
+    expect(summary?.turnFaceUp?.manaCost).toMatchObject({ generic: 2, black: 1 })
+    expect(summary?.disguise?.manaCost).toMatchObject({ generic: 1, black: 1 })
+
+    // Put a Split Second spell on the stack; special action turnFaceUp is still legal (CR 702.61b)
+    game.put(1, 'Fist of Suns', 'target-art')
+    expect(game.cast('Krosan Grip', { targetCardId: 'target-art' }).ok).toBe(true)
+    game.seats[0].manaCounters = { white: 0, blue: 0, black: 1, red: 0, green: 0, colorless: 2 }
+    const turnRes = activateKeywordAbility(game.seats, game.state, 1, 'man-brute', 'turnFaceUp', undefined, getBattlefieldTriggeredAbilities)
+    expect(turnRes.ok, turnRes.error).toBe(true)
+    expect(brute.isFlipped).toBe(false)
+  })
+
+  it('Madness CR 702.35a triggers on Cycling (Ichor Slick) and orders Wheel of Fortune multi-player discards in APNAP order', () => {
+    const game = familyTable(cards) as any
+    const slick = game.put(1, 'Ichor Slick', 'slick-1', 'handCards')
+    game.seats[0].mainDeck.push({ ...structuredClone(cards.get('Island')), id: 'cyc-draw', ownerSeatId: 1 })
+    game.seats[0].manaCounters = { white: 0, blue: 0, black: 0, red: 0, green: 0, colorless: 2 }
+    const cyc = cycleCard(game.seats, game.state, 1, slick.id, getBattlefieldTriggeredAbilities)
+    expect(cyc.ok, cyc.error).toBe(true)
+    expect(game.seats[0].exileCards.some((c: any) => c.id === 'slick-1')).toBe(true)
+    expect(game.state.stack.some((s: any) => s.madnessTrigger === true && s.madnessCardId === 'slick-1')).toBe(true)
+
+    // Multi-player Wheel of Fortune: draws 7 before queueing Madness triggers in APNAP order (Seat 1 bottom, Seat 2 top)
+    const game2 = familyTable(cards) as any
+    for (let i = 0; i < 8; i++) {
+      game2.seats[0].mainDeck.push({ ...structuredClone(cards.get('Mountain')), id: `p1-d${i}`, ownerSeatId: 1 })
+      game2.seats[1].mainDeck.push({ ...structuredClone(cards.get('Forest')), id: `p2-d${i}`, ownerSeatId: 2 })
+    }
+    game2.put(1, 'Fiery Temper', 'p1-ft', 'handCards')
+    game2.put(2, 'Basking Rootwalla', 'p2-rw', 'handCards')
+    expect(game2.cast('Wheel of Fortune').ok).toBe(true)
+    game2.resolve()
+    // Both players already drew 7 cards while both Madness triggers sit on the stack!
+    expect(game2.seats[0].handCards).toHaveLength(7)
+    expect(game2.seats[1].handCards).toHaveLength(7)
+    const mTriggers = game2.state.stack.filter((s: any) => s.madnessTrigger === true)
+    expect(mTriggers.map((t: any) => t.controllerSeatId)).toEqual([1, 2])
   })
 })

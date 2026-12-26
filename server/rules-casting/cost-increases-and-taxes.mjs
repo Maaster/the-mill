@@ -94,7 +94,16 @@ export function calculateSpellCostModifiers(ctx) {
   if (overloaded && (castWithoutPayingManaCost || sourceZone === 'landImpulse' && freeLandPermissionCast)) {
     return { ok: false, error: 'Overload cannot be combined with casting the spell without paying its mana cost.' }
   }
+  const usesZoneAlternativeCost = Boolean(selfCastZonePermission?.alternativeCost)
+    || Boolean(effectCastOffer?.free || effectCastOffer?.manaCost)
+    || Boolean(wishingWellFreeCast)
+    || (sourceZone === 'landImpulse' && Boolean(freeLandPermissionCast))
+    || (sourceZone === 'graveyardPermission' && Boolean(cardGraveyardCastPermission) && card.graveyardCastPermission?.free === true)
+    || (sourceZone === 'graveyard' && !vengeanceSpellFace && !selfCastZonePermission
+      && !indomitableGraveyardCastPermission && !abandonedSarcophagusPermission && !undeadSprinterGraveyardPermission)
+    || ['foretell', 'escape', 'madness', 'harmonize', 'beamMeUp', 'disturb', 'aftermath', 'mayhem', 'airbend', 'cascade', 'discover'].includes(sourceZone)
   if (fistOfSunsAlternativeCost && (castWithoutPayingManaCost
+    || usesZoneAlternativeCost
     || awakened || warped || cleaved || overloaded || morphed || disguised
     || prototyped || impendingPaid || evoked || blitzed || dashed || spectacled
     || surged || emerged || freerunning || prowled || sneaked || webSlinging

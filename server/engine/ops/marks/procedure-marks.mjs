@@ -21,6 +21,7 @@ import { returnLinkedExileCards } from '../../../rules-state/rules-linked-exile.
 import { moveCardToExile, moveCardToGraveyard, moveCardToLibrary } from '../../../table/card-movement.mjs'
 import { noteCompletedDungeonName, noteMonarchChange } from '../../cycling-and-designations.mjs'
 import { recordDilemmaFaced } from '../../damage-history.mjs'
+import { cardHasEffectiveMadness, exileCardForMadness } from '../../domains/casting-and-spells.mjs'
 import { devourCounterCount, getDevourSpec, isValidDevourSacrifice } from '../../domains/combat-runtime.mjs'
 import { placePrintedEntryCounters } from '../../entry-counters.mjs'
 import { clearExileState } from '../../exile-and-escape-helpers.mjs'
@@ -239,12 +240,27 @@ export const PROCEDURE_MARKS = {
     const seat = ctx.seats.find((item) => item.id === ctx.stackObject.controllerSeatId && !item.isEliminated)
     if (!seat) return undefined
     for (const cardId of step.data?.selectedCardIds ?? []) {
-      const card = seat.handCards?.find((item) => item.id === cardId)
-      if (!card) continue
-      const moved = moveCardToGraveyard(ctx.seats, { id: card.id, targetSeatId: seat.id, sourceZone: 'hand' }, { turnState: ctx.turnState })
-      if (!moved.ok) return moved.error
+      const cardIndex = seat.handCards?.findIndex((item) => item.id === cardId) ?? -1
+      if (cardIndex < 0) continue
+      const card = seat.handCards[cardIndex]
+      let madnessExile = null
+      if (cardHasEffectiveMadness(ctx.seats, ctx.turnState, seat, card)) {
+        seat.handCards.splice(cardIndex, 1)
+        seat.handCount = seat.handCards.length
+        madnessExile = exileCardForMadness(ctx.seats, seat, card)
+      } else {
+        const moved = moveCardToGraveyard(ctx.seats, { id: card.id, targetSeatId: seat.id, sourceZone: 'hand' }, { turnState: ctx.turnState })
+        if (!moved.ok) return moved.error
+      }
       markCardDiscardedThisTurn(ctx.turnState, card.id)
-      ctx.events.push({ type: 'card-discarded', seatId: seat.id, cardId: card.id, cardName: card.name, cleanupDiscard: true })
+      ctx.events.push({
+        type: 'card-discarded',
+        seatId: seat.id,
+        cardId: card.id,
+        cardName: card.name,
+        cleanupDiscard: true,
+        ...(madnessExile?.madnessEventFields ?? {}),
+      })
     }
     return undefined
   },

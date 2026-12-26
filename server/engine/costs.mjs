@@ -297,7 +297,7 @@ export function payCostParts(seats, turnState, seatId, sourceCardId, parts, paym
         const discarded = discardFromHandForRules(seats, turnState, stackObject, seat, cardId, false, {}, [])
         if (discarded.ok) {
           events.push(...(discarded.events ?? []))
-          moves.push({ cardName: card?.name, source: 'hand', destination: 'graveyard' })
+          moves.push({ cardName: card?.name, source: 'hand', destination: discarded.madnessExiled ? 'exile' : 'graveyard' })
         }
       } else if (kind === 'putCounter') {
         const found = findBattlefieldCard(seats, cardId)

@@ -16,7 +16,7 @@ import { cardHasRule, getCardRuleDefinition, getCardKeywordAbilitySummary } from
 import { hasUnpredictableCycloneReplacement } from '../engine/domains/zone-and-target-rules.mjs'
 import { putObjectOnStack } from './core.mjs'
 import { queueTriggeredAbilities } from '../rules-triggers/queue.mjs'
-import { cardHasEffectiveMadness, hasSplitSecondOnStack, isCostPaymentProhibited } from '../engine/domains/casting-and-spells.mjs'
+import { cardHasEffectiveMadness, exileCardForMadness, hasSplitSecondOnStack, isCostPaymentProhibited } from '../engine/domains/casting-and-spells.mjs'
 import { getBlockingPendingInteractionError, hasPendingInteraction } from '../rules-state/pending-interaction.mjs'
 
 const activeRuleOf = (seats, turnState) => (permanent) => (hasLostAllAbilities(permanent, seats, turnState) ? null : getCardRuleDefinition(permanent))
@@ -247,9 +247,8 @@ export function cycleCard(seats, turnState, actorSeatId, cardId, triggerDefiniti
     if (sacrificed?.event) variantEvents.push(sacrificed.event)
   }
   const hasMadness = cardHasEffectiveMadness(seats, turnState, seat, card)
-  if (hasMadness) {
-    seat.pendingMadness = { card }
-  } else {
+  const madnessExile = hasMadness ? exileCardForMadness(seats, seat, card) : null
+  if (!hasMadness) {
     putCardIntoGraveyard(seat, card, { from: 'hand', seats, turnState })
   }
   // Cycling discards the card as a cost (702.29a): "whenever you discard a
@@ -260,6 +259,7 @@ export function cycleCard(seats, turnState, actorSeatId, cardId, triggerDefiniti
     cardName: card.name,
     seatId: actorSeatId,
     cycled: true,
+    ...(madnessExile?.madnessEventFields ?? {}),
   }, {
     type: 'card-cycled',
     cardId: card.id,
@@ -273,7 +273,8 @@ export function cycleCard(seats, turnState, actorSeatId, cardId, triggerDefiniti
     ability: keyword,
     stackObject: response.stackObject,
     queuedTriggerCount,
-    ...(hasMadness ? { pendingMadness: seat.pendingMadness } : {}),
+    ...(hasMadness ? { exiledForMadness: true } : {}),
+    ...(seat.pendingMadness ? { pendingMadness: seat.pendingMadness } : {}),
   }
 }
 

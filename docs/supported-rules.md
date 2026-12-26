@@ -4,6 +4,12 @@ Earlier Phase 5 and Phase 6 batch sections are kept in the legacy archive reposi
 
 <!-- batches:start (generated from docs/batches/ by `npm run docs:batches`; edit those files, not this region) -->
 
+## CR 702.35a Madness Triggers, Face-Down Privacy, & openProblems CR Parity
+
+- **Madness Exile & Stack Trigger (CR 702.35a / CR 514.3a):** Discarding a card with Madness (to spells, abilities, costs, cycling, special actions, or cleanup hand-size discard) exiles it into public exile and queues its Madness triggered ability on the stack in APNAP order; countering the trigger leaves the card in exile, and resolving it offers casting for its Madness cost or moving it to its owner's graveyard.
+- **Face-Down Characteristics, Ward {2}, & Turn-Face-Up Special Actions (CR 708.2a / CR 701.34b / CR 702.61b):** Face-down permanents have an empty name (`""`), trigger Disguise/Cloak `Ward {2}` without revealing printed names, may be sacrificed to `Emerge` for 0 mana value, offer independent `Turn face up` (Manifest/Cloak mana cost), `Morph`, and `Disguise` special actions (including while Split Second is on the stack), and never leak printed names in cast history or retarget menus.
+- **Alternative Cost Zone & Non-Stacking Rules (`Fist of Suns`, CR 118.9a):** `Fist of Suns` / `Jodah, Archmage Eternal` / `Leyline of Mutation` `{W}{U}{B}{R}{G}` alternative cost applies from non-hand zones (such as the Command Zone plus commander tax, or graveyard/exile cast permissions without their own alternative cost) and cannot combine with zone-granting alternative costs (`Flashback`, `Escape`, `Madness`, `Foretell`, `Mayhem`, `Disturb`, `Aftermath`).
+
 ## Planechase Command-Zone Triggers & Phenomena (CR 901 / CR 704.6f)
 
 - **Active & Departing Plane Triggers:** Face-up Planes and Phenomena in the command zone trigger on `chaos-ensues`, step/phase beginnings (including per-plane `upkeep-begins` and `second-main-phase-begins` extra beginning phases), `planeswalked-to`, `planeswalked-away`, and board events under the current planar controller (active player, CR 901.6).
