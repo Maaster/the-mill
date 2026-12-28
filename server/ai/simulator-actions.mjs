@@ -5,8 +5,10 @@
 // undo snapshots, replay persistence, or game-log I/O.
 
 import {
-  applyTargetGroupToPayload, createRng, pickAttackSacrificeAnswer, pickTargetGroupAnswer, solveManaForCost,
-} from './bot-core.mjs'
+  applyTargetGroupToPayload, pickAttackSacrificeAnswer, pickTargetGroupAnswer,
+} from './decision-responder.mjs'
+import { solveManaForCost } from './mana-solver.mjs'
+import { createRng } from './rng.mjs'
 import {
   cardHasRule, getBattlefieldTriggeredAbilities, getCardAdventureSpellDefinition, getCardLandRulesDefinitions,
   getCardRuleDefinition, getCardRuleDefinitionRaw, getCardSpellDefinition, refreshBattlefieldRuleEffects,
@@ -230,26 +232,37 @@ function resolveLocalLandNameFallback(seats, name, customResolver) {
 }
 
 function executeSingleManaActivation(seats, turnState, seatId, payload, collectedEvents) {
+  const isAbility = payload?.kind === 'ability'
+  const chosenColor = payload?.manaColor ?? payload?.chosenManaColor
   const response = withTriggeredManaChoice(turnState, payload?.triggeredManaColors, () =>
-    activateManaAbility(
-      seats, turnState, seatId,
-      payload?.cardId, payload?.manaColor, payload?.manaOptionIndex, payload?.manaAmount,
-      payload?.tappedCreatureCardId, payload?.sacrificeCardId, payload?.graveyardCardIds,
-      payload?.manaColors, payload?.creatureType,
-    ),
+    isAbility
+      ? activateLandAbility(
+          seats, turnState, seatId,
+          payload?.cardId, payload?.abilityIndex ?? payload?.manaOptionIndex ?? 0,
+          undefined, undefined, undefined, undefined, undefined,
+          undefined, undefined, undefined, undefined, undefined,
+          undefined, chosenColor, payload?.manaColors,
+        )
+      : activateManaAbility(
+          seats, turnState, seatId,
+          payload?.cardId, chosenColor, payload?.manaOptionIndex, payload?.manaAmount,
+          payload?.tappedCreatureCardId, payload?.sacrificeCardId, payload?.graveyardCardIds,
+          payload?.manaColors, payload?.creatureType,
+        ),
   )
   if (!response?.ok) return response ?? { ok: false, error: 'Mana ability failed.' }
-  if (Array.isArray(response.events) && response.events.length > 0) collectedEvents.push(...response.events)
+  const events = [...(response.events ?? []), ...(response.event ? [response.event] : [])]
+  if (events.length > 0) collectedEvents.push(...events)
   if (response.pendingReplacementOrder || response.pendingKeywordChoice) {
     return { ...response, ok: true, pendingReplacementOrder: true, waitingForChoice: true }
   }
-  const events = response.events ?? []
   if (events.length > 0) {
     const triggered = getSimTriggeredAbilities(seats, events, turnState)
     response.queuedTriggerCount = triggered.length > 0
       ? queueTriggeredAbilities(seats, turnState, events, triggered)
       : 0
   }
+  if (isAbility) applySbaIfReady(seats, turnState, collectedEvents)
   return response
 }
 

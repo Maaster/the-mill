@@ -10,7 +10,9 @@ import {
 } from './ai-card-helpers.mjs'
 import { evaluatePermanentThreat } from './heuristics-policy.mjs'
 import { analyzeAbilitySemantics } from './card-semantics.mjs'
-import { buildAdditionalCostPayments, pickInitialTargetVariantsForSpell } from './spell-casting-planner.mjs'
+import {
+  buildAdditionalCostPayments, getOpponentTargetedCardIdsOnStack, pickInitialTargetVariantsForSpell,
+} from './spell-casting-planner.mjs'
 
 const COLOR_CODE_MAP = {
   W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green',
@@ -242,13 +244,17 @@ function matchesAdditionalPermFilter(p, card, spec) {
   return true
 }
 
-function pickAdditionalPermanentCostPayload(seat, card, ability, sourceLeavesOrTaps, expand) {
+function pickAdditionalPermanentCostPayload(seat, card, ability, sourceLeavesOrTaps, expand, turnState = null) {
+  const doomedIds = turnState ? getOpponentTargetedCardIdsOnStack(turnState, seat?.id) : new Set()
+  if (turnState?.step === 'declareBlockers') {
+    for (const b of turnState.blockers ?? []) if (typeof b?.cardId === 'string') doomedIds.add(b.cardId)
+  }
   if (ability.sacrificeCreaturePowerDraw === true) {
     const creatures = (seat.battlefieldCards ?? []).filter((p) =>
-      p.id !== card.id && isCreature(p) && seat.commanderCard?.id !== p.id && seat.partnerCommanderCard?.id !== p.id)
+      p.id !== card.id && isCreature(p) && (doomedIds.has(p.id) || (seat.commanderCard?.id !== p.id && seat.partnerCommanderCard?.id !== p.id)))
     if (creatures.length === 0) return null
-    creatures.sort((a, b) => evaluatePermanentThreat(a, seat) - evaluatePermanentThreat(b, seat))
-    if (!creatures[0].isToken && evaluatePermanentThreat(creatures[0], seat) > (expand ? 5.5 : 3.5)) return null
+    creatures.sort((a, b) => (doomedIds.has(a.id) ? -25 : evaluatePermanentThreat(a, seat)) - (doomedIds.has(b.id) ? -25 : evaluatePermanentThreat(b, seat)))
+    if (!doomedIds.has(creatures[0].id) && !creatures[0].isToken && evaluatePermanentThreat(creatures[0], seat) > (expand ? 5.5 : 3.5)) return null
     return { payload: { sacrificeCreatureCardId: creatures[0].id }, excludedIds: [creatures[0].id] }
   }
   const spec = ability.additionalPermanentCost
@@ -265,14 +271,16 @@ function pickAdditionalPermanentCostPayload(seat, card, ability, sourceLeavesOrT
   const isDestructive = ['sacrifice', 'exile', 'returnToHand'].includes(spec.action)
   const pool = (seat.battlefieldCards ?? []).filter((p) => {
     if (!p || p.isFlipped || (p.id === card.id && !allowSource)) return false
-    if (isDestructive && (seat.commanderCard?.id === p.id || seat.partnerCommanderCard?.id === p.id)) return false
+    if (isDestructive && !doomedIds.has(p.id) && (seat.commanderCard?.id === p.id || seat.partnerCommanderCard?.id === p.id)) return false
     return matchesAdditionalPermFilter(p, card, spec)
   })
   if (pool.length < spec.count) return null
-  const score = (p) => (p.isToken && !isCreature(p) ? -3 : p.isToken ? -1 + Math.max(0, getEffectivePower(p)) * 0.4 : evaluatePermanentThreat(p, seat))
+  const score = (p) => (isDestructive && doomedIds.has(p.id)
+    ? -25
+    : p.isToken && !isCreature(p) ? -3 : p.isToken ? -1 + Math.max(0, getEffectivePower(p)) * 0.4 : evaluatePermanentThreat(p, seat))
   pool.sort((a, b) => score(a) - score(b))
   const picked = pool.slice(0, spec.count)
-  if (isDestructive && picked.some((p) => !p.isToken && evaluatePermanentThreat(p, seat) > (expand ? 4.5 : 2.5))) return null
+  if (isDestructive && picked.some((p) => !doomedIds.has(p.id) && !p.isToken && evaluatePermanentThreat(p, seat) > (expand ? 4.5 : 2.5))) return null
   const ids = picked.map((p) => p.id)
   return { payload: { additionalPermanentCostCardIds: ids }, excludedIds: (isDestructive || spec.action === 'tap') ? ids : [] }
 }
@@ -429,12 +437,15 @@ export function getActivateAbilityActions(seats, turnState, seat, rng, failedKey
       const discardPayload = manaChoicePayload && pickDiscardCostPayload(seat, card, ability, expand)
       const sacLand = discardPayload && pickSacrificeLandPayload(seat, ability, isLandFetch, expand)
       const sourceLeavesOrTaps = tapsSource || sacrificesSource || ability.exileSource === true || ability.returnSourceToHand === true
-      const addPerm = sacLand && pickAdditionalPermanentCostPayload(seat, card, ability, sourceLeavesOrTaps, expand)
+      const addPerm = sacLand && pickAdditionalPermanentCostPayload(seat, card, ability, sourceLeavesOrTaps, expand, turnState)
       if (!manaChoicePayload || !discardPayload || !sacLand || !addPerm) return
 
       let costPaymentsPayload = {}
       if (Array.isArray(ability.costPartDescriptions) && ability.costPartDescriptions.length > 0) {
-        const payments = buildAdditionalCostPayments(seat, card.id, ability.costPartDescriptions, { excludeIds: [...sacLand.excludedIds, ...addPerm.excludedIds] })
+        const payments = buildAdditionalCostPayments(seat, card.id, ability.costPartDescriptions, {
+          excludeIds: [...sacLand.excludedIds, ...addPerm.excludedIds],
+          turnState,
+        })
         if (payments === null) return
         costPaymentsPayload = { costPayments: payments }
       }

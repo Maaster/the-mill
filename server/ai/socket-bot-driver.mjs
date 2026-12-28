@@ -12,6 +12,7 @@ import {
   normalizeAiPolicy,
   pickAttackSacrificeAnswer,
   pickTargetGroupAnswer,
+  selectHardActionInWorker,
   solveManaForCost,
 } from './bot-core.mjs'
 import { resolveEffectiveActingSeatId } from './heuristics-policy.mjs'
@@ -290,6 +291,63 @@ export function selectBotAction({
     policy,
     candidates: filtered,
     failedActionKeys,
+  })
+}
+
+export async function selectBotActionAsync(params = {}) {
+  const {
+    seats,
+    turnState,
+    seatId,
+    rng,
+    policy = 'v1',
+    failedActionKeys,
+    activationCounts,
+    payCostAttempts,
+    failedPayCostIds,
+    mulligansTaken = 0,
+    forcePass = false,
+    expandCandidates = undefined,
+    allowMultiBlock = undefined,
+    maxVariantsPerSpell = undefined,
+    timeBudgetMs = undefined,
+    workerTimeoutMs = undefined,
+    useWorker = true,
+  } = params
+
+  const policyId = typeof policy === 'function' ? null : normalizeAiPolicy(policy, 'v0')
+  if (policyId !== 'hard' || useWorker === false || forcePass) {
+    return selectBotAction(params)
+  }
+
+  const candidates = getCandidateActions(seats, turnState, seatId, {
+    rng,
+    failedActionKeys,
+    activationCounts,
+    payCostAttempts,
+    failedPayCostIds,
+    mulligansTaken,
+    expandCandidates: expandCandidates ?? true,
+    allowMultiBlock: allowMultiBlock ?? true,
+    ...(maxVariantsPerSpell !== undefined ? { maxVariantsPerSpell } : {}),
+  })
+  if (candidates.length === 0) return null
+  if (candidates.length === 1 && !MANDATORY_DECISION_KINDS.has(candidates[0].kind)) {
+    return candidates[0]
+  }
+
+  return selectHardActionInWorker(seats, turnState, seatId, {
+    rng,
+    failedActionKeys,
+    activationCounts,
+    payCostAttempts,
+    failedPayCostIds,
+    mulligansTaken,
+    expandCandidates: expandCandidates ?? true,
+    allowMultiBlock: allowMultiBlock ?? true,
+    ...(maxVariantsPerSpell !== undefined ? { maxVariantsPerSpell } : {}),
+    ...(timeBudgetMs !== undefined ? { timeBudgetMs } : {}),
+    ...(workerTimeoutMs !== undefined ? { workerTimeoutMs } : {}),
   })
 }
 

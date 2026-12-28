@@ -333,8 +333,38 @@ function matchesSimpleCostFilter(card, filter) {
   return !(filter.colorless === true && (card?.colors ?? []).length > 0)
 }
 
-function scoreFodderCost(card, seat, zone) {
+export function getOpponentTargetedCardIdsOnStack(turnState, seatId) {
+  const ids = new Set()
+  const stack = turnState?.stack
+  if (!Array.isArray(stack) || stack.length === 0) return ids
+  const addId = (val) => {
+    if (typeof val === 'string' && val.length > 0) ids.add(val)
+  }
+  const addList = (arr) => {
+    if (Array.isArray(arr)) for (const item of arr) addId(typeof item === 'string' ? item : item?.cardId)
+  }
+  for (const obj of stack) {
+    if (!obj || obj.controllerSeatId === seatId) continue
+    addId(obj.targetCardId)
+    addId(obj.secondTargetCardId)
+    addList(obj.targetCardIds)
+    addList(obj.targets)
+    for (const inst of obj.instructions ?? []) {
+      if (!inst || typeof inst !== 'object') continue
+      addId(inst.targetCardId)
+      addId(inst.secondTargetCardId)
+      addId(inst.thirdTargetCardId)
+      addList(inst.targetCardIds)
+      addList(inst.secondTargetCardIds)
+      addList(inst.targets)
+    }
+  }
+  return ids
+}
+
+function scoreFodderCost(card, seat, zone, doomedCardIds = null) {
   if (zone === 'battlefield') {
+    if (doomedCardIds?.has(card?.id)) return -25 + (card?.isToken ? -2 : 0)
     return evaluatePermanentThreat(card, seat) - (card?.isToken ? 2.5 : 0)
       + (seat?.commanderCard?.id === card?.id || seat?.partnerCommanderCard?.id === card?.id ? 20 : 0)
   }
@@ -345,10 +375,14 @@ function scoreFodderCost(card, seat, zone) {
   return (rs?.flashback || rs?.madness || rs?.escapeCost || rs?.disturb) ? -2 : isLand(card) ? 0 : 2 + Number(card?.cmc ?? 0) * 0.3
 }
 
-export function buildAdditionalCostPayments(seat, sourceCardId, additionalCosts, { excludeIds = [] } = {}) {
+export function buildAdditionalCostPayments(seat, sourceCardId, additionalCosts, { excludeIds = [], turnState = null } = {}) {
   if (!Array.isArray(additionalCosts) || additionalCosts.length === 0) return null
   const payments = []
   const usedIds = new Set([...(sourceCardId ? [sourceCardId] : []), ...excludeIds])
+  const doomedIds = turnState ? getOpponentTargetedCardIdsOnStack(turnState, seat?.id) : null
+  if (turnState?.step === 'declareBlockers') {
+    for (const b of turnState.blockers ?? []) if (typeof b?.cardId === 'string') doomedIds.add(b.cardId)
+  }
   for (const part of additionalCosts) {
     if (!part || typeof part !== 'object') { payments.push({}); continue }
     const zone = part.zone
@@ -359,7 +393,7 @@ export function buildAdditionalCostPayments(seat, sourceCardId, additionalCosts,
         && !(part.kind === 'tapUntapped' && !isUntapped(c)) && !(part.kind === 'untapTapped' && isUntapped(c))
         && matchesSimpleCostFilter(c, part.filter))
       if (eligible.length < count) return null
-      eligible.sort((a, b) => scoreFodderCost(a, seat, zone) - scoreFodderCost(b, seat, zone))
+      eligible.sort((a, b) => scoreFodderCost(a, seat, zone, doomedIds) - scoreFodderCost(b, seat, zone, doomedIds))
       const pickedIds = eligible.slice(0, count).map((c) => c.id)
       for (const id of pickedIds) usedIds.add(id)
       payments.push({ cardIds: pickedIds })
@@ -463,7 +497,7 @@ export function planSpellCast({
   }
 
   if (Array.isArray(summary?.additionalCosts) && summary.additionalCosts.length > 0 && !castOptions.costs) {
-    const payments = buildAdditionalCostPayments(seat, sourceCardId, summary.additionalCosts)
+    const payments = buildAdditionalCostPayments(seat, sourceCardId, summary.additionalCosts, { turnState })
     if (payments === null) return null
     castOptions.costs = { payments }
   }
@@ -614,6 +648,7 @@ export function planSpellCastVariants({
     if (Array.isArray(summary.additionalCosts) && summary.additionalCosts.length > 0 && !baseCastOptions.costs) {
       const payments = buildAdditionalCostPayments(seat, sourceCardId, summary.additionalCosts, {
         excludeIds: baseCastOptions.bargainSacrificeCardId ? [baseCastOptions.bargainSacrificeCardId] : [],
+        turnState,
       })
       if (payments === null) continue
       baseCastOptions.costs = { payments }

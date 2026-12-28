@@ -35,6 +35,16 @@ import {
   rankMediumCandidates,
   refineDecisionActionMedium,
 } from './medium-policy.mjs'
+import { evaluateBoardStateV2, evaluatePermanentQualityV2 } from './board-evaluator.mjs'
+import {
+  HARD_DEFAULT_TIME_BUDGET_MS,
+  chooseActionHard,
+  rankHardCandidates,
+} from './hard-policy.mjs'
+import {
+  selectHardActionInWorker,
+  terminateHardAiWorker,
+} from './hard-worker.mjs'
 
 export const AI_DIFFICULTIES = Object.freeze(['easy', 'medium', 'hard'])
 export const AI_POLICY_IDS = Object.freeze(['v0', 'v1', 'easy', 'medium', 'hard'])
@@ -88,11 +98,13 @@ export function resolveAiSeatConfig({ difficulty = undefined, policy = undefined
 
 export {
   EASY_DEFAULT_TEMPERATURE,
+  HARD_DEFAULT_TIME_BUDGET_MS,
   MANDATORY_DECISION_KINDS,
   applyTargetGroupToPayload,
   buildInspectionResolution,
   canBlockerBlockAttacker,
   chooseActionEasy,
+  chooseActionHard,
   chooseActionMedium,
   chooseActionV1,
   collectAiManaSources,
@@ -100,7 +112,9 @@ export {
   createRng,
   estimateTotalAvailableMana,
   evaluateBoardState,
+  evaluateBoardStateV2,
   evaluateHandCardValue,
+  evaluatePermanentQualityV2,
   evaluatePermanentThreat,
   getCandidateActions,
   getEffectDecisionActions,
@@ -111,11 +125,14 @@ export {
   pickTargetGroupAnswer,
   planManaForCost,
   planSpellCast,
+  rankHardCandidates,
   rankMediumCandidates,
   refineDecisionActionMedium,
+  selectHardActionInWorker,
   simulateCombatExchange,
   softmaxPick,
   solveManaForCost,
+  terminateHardAiWorker,
 }
 
 export function chooseAction(seats, turnState, seatId, options = {}) {
@@ -139,9 +156,11 @@ export function chooseAction(seats, turnState, seatId, options = {}) {
   if (policyId === 'easy') {
     return chooseActionEasy(seats, turnState, seatId, candidates, { ...options, policy: 'easy', rng })
   }
-  // 'medium' (and 'hard' fallback until Wave 3) route to tactical Medium policy
-  if (policyId === 'medium' || policyId === 'hard') {
-    return chooseActionMedium(seats, turnState, seatId, candidates, { ...options, policy: policyId, rng })
+  if (policyId === 'hard') {
+    return chooseActionHard(seats, turnState, seatId, candidates, { ...options, policy: 'hard', rng })
+  }
+  if (policyId === 'medium') {
+    return chooseActionMedium(seats, turnState, seatId, candidates, { ...options, policy: 'medium', rng })
   }
   if (policyId === 'v1') {
     return chooseActionV1(seats, turnState, seatId, candidates, { ...options, policy: 'v1', rng })

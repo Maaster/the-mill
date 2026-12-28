@@ -68,16 +68,21 @@ test.describe('AI Phase 4: Playable AI Opponent in Table UI', () => {
     await expect(addAiBtn).toBeVisible()
     await addAiBtn.click()
 
-    // 4. Verify AI setup dialog opens, lists Commander decks, and adds AI Opponent
+    // 4. Verify AI setup dialog opens, defaults difficulty to Medium, allows selecting Hard, and adds AI Opponent
     const aiDialog = page.locator('[data-testid="ai-seat-dialog"]')
     await expect(aiDialog).toBeVisible()
+    const diffSelect = page.locator('[data-testid="ai-difficulty-select"]')
+    await expect(diffSelect).toBeVisible()
+    await expect(diffSelect).toHaveValue('medium')
+    await diffSelect.selectOption('hard')
     const confirmBtn = page.locator('[data-testid="confirm-add-ai"]')
     await expect(confirmBtn).toBeEnabled({ timeout: 10_000 })
     await confirmBtn.click()
     await expect(aiDialog).toBeHidden({ timeout: 15_000 })
 
-    // Seat 2 now shows the AI tag and Remove AI button
+    // Seat 2 now shows the AI tag, Hard difficulty badge, and Remove AI button
     await expect(page.locator('[data-testid="player-tile-2"] .switcher-seat-tag.is-ai')).toHaveText('AI')
+    await expect(page.locator('[data-testid="ai-difficulty-badge-2"]')).toHaveText('Hard')
     await expect(page.locator('[data-testid="remove-ai-seat-2"]')).toBeVisible()
 
     // 5. Start the game and keep human opening hand

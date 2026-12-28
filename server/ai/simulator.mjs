@@ -2,12 +2,10 @@
 // Executes candidate AI actions and bounded stack/phase rollouts directly against
 // determinized `(seats, turnState)` snapshots in memory without mutating live table state.
 
-import {
-  chooseActionV1,
-  createRng,
-  getCandidateActions,
-} from './bot-core.mjs'
-import { resolveEffectiveActingSeatId } from './heuristics-policy.mjs'
+import { performance } from 'node:perf_hooks'
+import { getCandidateActions } from './candidate-actions.mjs'
+import { chooseActionV1, resolveEffectiveActingSeatId } from './heuristics-policy.mjs'
+import { createRng } from './rng.mjs'
 import {
   dispatchSimulatedEvent,
   executeSimulatedManaPlan,
@@ -259,6 +257,7 @@ export function simulateActionBranch(seats, turnState, seatId, action, options =
             ...(options.stopAtPhaseChange !== undefined ? { stopAtPhaseChange: options.stopAtPhaseChange } : {}),
             ...(options.maxSteps !== undefined ? { maxSteps: options.maxSteps } : {}),
             ...(options.decideSubAction ? { decideSubAction: options.decideSubAction } : {}),
+            ...(typeof options.deadlineMs === 'number' ? { deadlineMs: options.deadlineMs } : {}),
             ...(options.rng ? { rng: options.rng } : {}),
             ...(options.seed !== undefined ? { seed: options.seed } : {}),
           }
@@ -362,6 +361,9 @@ export function rolloutUntilStable(simSeats, simTurnState, perspectiveSeatId, op
   const decideSubAction = typeof options.decideSubAction === 'function'
     ? options.decideSubAction
     : null
+  const deadlineMs = typeof options.deadlineMs === 'number' && Number.isFinite(options.deadlineMs)
+    ? options.deadlineMs
+    : null
   const events = []
 
   try {
@@ -384,6 +386,17 @@ export function rolloutUntilStable(simSeats, simTurnState, perspectiveSeatId, op
     let steps = 0
 
     while (steps < maxSteps) {
+      if (deadlineMs !== null && performance.now() >= deadlineMs) {
+        return {
+          ok: true,
+          stable: (simTurnState.stack?.length ?? 0) === 0 && !hasOpenPendingDecision(simSeats, simTurnState),
+          reason: 'deadline',
+          steps,
+          seats: simSeats,
+          turnState: simTurnState,
+          events,
+        }
+      }
       if (simTurnState.gameOver) {
         return {
           ok: true,

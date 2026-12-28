@@ -13,6 +13,7 @@ import {
   emitAck,
   executeActionWithRetries,
   selectBotAction,
+  selectBotActionAsync,
 } from './socket-bot-driver.mjs'
 
 const MAX_SAME_FP_ATTEMPTS = 25
@@ -265,28 +266,30 @@ export function createAiSeatManager({
         return
       }
 
-      const action = selectBotAction({
-        seats: sView,
-        turnState: tView,
-        seatId,
-        rng: bot.rng,
-        policy: bot.policy,
-        failedActionKeys: bot.failedActionKeys,
-        activationCounts: bot.activationCounts,
-        payCostAttempts: bot.payCostAttempts,
-        mulligansTaken: bot.mulligansTaken,
-        forcePass: bot.actionsThisTurn >= 60,
-      })
-      if (!action) {
-        if (bot.consecutiveRejections > 0 || bot.failedActionKeys.size > 0) {
-          haltUntilNewState(fp)
-        }
-        return
-      }
-
       bot.busy = true
       const preVersionTag = getVersionTag()
       try {
+        const action = await selectBotActionAsync({
+          seats: sView,
+          turnState: tView,
+          seatId,
+          rng: bot.rng,
+          policy: bot.policy,
+          failedActionKeys: bot.failedActionKeys,
+          activationCounts: bot.activationCounts,
+          payCostAttempts: bot.payCostAttempts,
+          mulligansTaken: bot.mulligansTaken,
+          forcePass: bot.actionsThisTurn >= 60,
+        })
+        if (bot.stopped || startEpoch !== lifecycleEpoch) return
+        if (getVersionTag() !== preVersionTag) return
+        if (!action) {
+          if (bot.consecutiveRejections > 0 || bot.failedActionKeys.size > 0) {
+            haltUntilNewState(fp)
+          }
+          return
+        }
+
         bot.sameFpCount += 1
         bot.actionsThisTurn += 1
         if (action.kind === 'mulligan') bot.mulligansTaken += 1
