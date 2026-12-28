@@ -82,7 +82,7 @@ function enumerateCandidateBlockerGroups(aInfo, availBlockers, lockedIndices, ge
     if (cheapestChump) pushGroup(cheapestChump)
   }
   if (freeEligible.length >= (lockedIndices.length === 0 ? 2 : 1)) {
-    const topPool = freeEligible.slice(0, 7)
+    const topPool = freeEligible.slice(0, 5)
     if (lockedIndices.length <= 1 && topPool.length >= 2) {
       const pairCandidates = []
       for (let i = 0; i < topPool.length; i += 1) {
@@ -100,7 +100,7 @@ function enumerateCandidateBlockerGroups(aInfo, availBlockers, lockedIndices, ge
       pairCandidates.sort((a, b) => b.val - a.val)
       let addedPairs = 0
       for (const pc of pairCandidates) {
-        if (addedPairs >= 4) break
+        if (addedPairs >= 3) break
         if (pc.sim.attackerDies || isMenace || aProf.trample) {
           pushGroup(pc.grp)
           addedPairs += 1
@@ -108,7 +108,7 @@ function enumerateCandidateBlockerGroups(aInfo, availBlockers, lockedIndices, ge
       }
     }
     if (lockedIndices.length === 0 && !aProf.ind && aProf.tou >= 4 && topPool.length >= 3) {
-      const triplePool = topPool.slice(0, 6)
+      const triplePool = topPool.slice(0, 4)
       let bestTriple = null
       let bestTripleVal = -Infinity
       for (let i = 0; i < triplePool.length; i += 1) {
@@ -441,8 +441,8 @@ export function planBlockAssignments(seats, turnState, defendingSeatId, options 
     planeswalkerLoyaltyById,
     preLockedBlockerIndices: [...preLockedBlockerIndices],
   }, {
-    maxNodes: options.maxNodes ?? 2000,
-    beamWidth: options.beamWidth ?? 18,
+    maxNodes: options.maxNodes ?? 1200,
+    beamWidth: options.beamWidth ?? 12,
   })
 }
 export function selectNextBlockAction(seats, turnState, defendingSeatId, candidates, options = {}) {
@@ -486,7 +486,9 @@ function getOpponentThreatBonus(opponentThreatScores, oppId) {
 function buildOpponentDefenseEnv(opp, activeSeat, attackerPool, turnState) {
   const candidateBlockers = (opp.battlefieldCards ?? []).filter((c) => isCreature(c) && isUntapped(c))
   const blockerProfiles = candidateBlockers.map((c, idx) => buildCombatantProfile(c, idx, opp, activeSeat))
-  const threatByBlockerId = new Map(blockerProfiles.map((bp) => [bp.id, bp.threat]))
+  const threatByBlockerId = new Map(
+    blockerProfiles.map((bp) => [bp.id, bp.isExpendableToken ? bp.threat * 0.45 : bp.threat]),
+  )
   const menaceIds = new Set(turnState?.menaceAttackerIds ?? [])
   const eligByAttackerId = new Map()
   const cmdrDmgByAttackerId = new Map()
@@ -593,6 +595,7 @@ function evaluateAttackSubsetAgainstOpponent(attackerProfiles, env) {
     killedBlockerValue,
     deadAttackerCost,
     deadAttackerIds: defPlan.deadAttackerIds,
+    deadBlockerIds: defPlan.deadBlockerIds,
     score,
   }
   env.subsetCache.set(cacheKey, out)
@@ -647,6 +650,7 @@ export function planAttackPackage(seats, turnState, activeSeatId, options = {}) 
   const envByOppId = new Map(
     opponents.map((opp) => [opp.id, buildOpponentDefenseEnv(opp, activeSeat, attackerPool, turnState)]),
   )
+  const zeroAttackCrackBack = estimateCrackBackRisk(seats, turnState, activeSeatId, [])
   const scoreAssignmentMap = (assignmentMap) => {
     const byOpp = new Map()
     for (const [p, oppId] of assignmentMap.entries()) {
@@ -656,10 +660,12 @@ export function planAttackPackage(seats, turnState, activeSeatId, options = {}) 
     let totalScore = 0
     let totalLifeGained = 0
     const killedOpps = new Set()
+    const deadOppCardIds = new Set()
     for (const opp of opponents) {
       const subset = byOpp.get(opp.id) ?? []
       if (subset.length === 0) continue
       const res = evaluateAttackSubsetAgainstOpponent(subset, envByOppId.get(opp.id))
+      for (const bId of res.deadBlockerIds ?? []) deadOppCardIds.add(bId)
       const focusBonus = Math.max(0, getOpponentThreatBonus(options.opponentThreatScores, opp.id))
       const focusGain = res.damageDealt * focusBonus * 0.08
         + res.poisonDealt * focusBonus * 0.16
@@ -674,10 +680,17 @@ export function planAttackPackage(seats, turnState, activeSeatId, options = {}) 
     }
     const crackBack = estimateCrackBackRisk(seats, turnState, activeSeatId, tappedIds, {
       eliminatedOpponentIds: killedOpps,
+      deadOpponentCardIds: deadOppCardIds,
       lifeDelta: totalLifeGained,
     })
-    if (crackBack.isLethalCrackBack) totalScore -= 8500 + crackBack.expectedCrackBackDamage * 20
-    else if (crackBack.isNearLethalCrackBack) totalScore -= 65 + crackBack.expectedCrackBackDamage * 2.5
+    if (crackBack.isLethalCrackBack) {
+      if (zeroAttackCrackBack.isLethalCrackBack) {
+        const extraDmg = Math.max(0, crackBack.expectedCrackBackDamage - zeroAttackCrackBack.expectedCrackBackDamage)
+        totalScore -= extraDmg * 3.2
+      } else {
+        totalScore -= 8500 + crackBack.expectedCrackBackDamage * 20
+      }
+    } else if (crackBack.isNearLethalCrackBack) totalScore -= 65 + crackBack.expectedCrackBackDamage * 2.5
     else totalScore -= crackBack.expectedCrackBackDamage * 0.45
     return { totalScore, killedOpps, crackBack }
   }
@@ -757,21 +770,12 @@ export function planAttackPackage(seats, turnState, activeSeatId, options = {}) 
         .filter((p) => !p.isForced && !p.vigilance)
         .sort((a, b) => (a.strikePow - a.tou * 0.5) - (b.strikePow - b.tou * 0.5))
       const trimmed = new Set(working)
-      let evaluatedNonLethal = false
-      for (const holdBack of trimOrder) {
-        trimmed.delete(holdBack)
-        const candMap = buildMapWithSubset([...trimmed])
-        const tappedIds = []
-        for (const p of candMap.keys()) { if (!p.vigilance) tappedIds.push(p.id) }
-        const cb = estimateCrackBackRisk(seats, turnState, activeSeatId, tappedIds)
-        if (!cb.isLethalCrackBack && !evaluatedNonLethal) {
-          evaluatedNonLethal = true
-          considerCandidateMap(candMap)
-        }
-        if (!cb.isLethalCrackBack && !cb.isNearLethalCrackBack) {
-          considerCandidateMap(candMap)
-          break
-        }
+      const stride = Math.max(1, Math.floor(trimOrder.length / 4))
+      for (let idx = 0; idx < trimOrder.length; idx += 1) {
+        trimmed.delete(trimOrder[idx])
+        if (idx % stride !== 0 && idx !== trimOrder.length - 1) continue
+        const ev = considerCandidateMap(buildMapWithSubset([...trimmed]))
+        if (!ev.crackBack.isLethalCrackBack && !ev.crackBack.isNearLethalCrackBack) break
       }
     }
   }

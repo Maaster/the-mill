@@ -678,9 +678,11 @@ export function isFragileDorkOrEngine(prof) {
   const card = prof.card
   const text = prof.text
   if ((card?.landManaAbilityOptions?.length ?? 0) > 0 && prof.pow <= 1) return true
-  if (/\b\{T\}:\s*Add\b/i.test(text) && prof.pow <= 1) return true
+  if ((card?.landActivatedAbilities ?? []).some((a) => a?.manaAbility === true) && prof.pow <= 1) return true
+  if (/\{T\}:\s*Add\b/i.test(text) && prof.pow <= 1) return true
+  if (/\{T\}:\s*(?:Create|Draw|Destroy|Exile|Search|Put|Return)\b/i.test(text) && prof.pow <= 3) return true
   const hasAttackTrigger = /\bwhenever (?:this creature|it|[A-Z][^,\n]{1,35}) attacks\b/i.test(text)
-  return !hasAttackTrigger && prof.pow <= 1 && prof.tou <= 2 && /\bwhenever\b|\bat the beginning of\b|\b\{T\}:/i.test(text)
+  return !hasAttackTrigger && prof.pow <= 1 && prof.tou <= 2 && (/\bwhenever\b|\bat the beginning of\b/i.test(text) || /\{T\}:/i.test(text))
 }
 
 export function estimateCrackBackRisk(seats, turnState, mySeatId, tappedAttackerIds = [], options = {}) {
@@ -694,6 +696,7 @@ export function estimateCrackBackRisk(seats, turnState, mySeatId, tappedAttacker
     }
   }
   const eliminatedSet = options.eliminatedOpponentIds ?? new Set()
+  const deadOppCards = options.deadOpponentCardIds ?? null
   const myLife = Math.max(0, (mySeat.lifeTotal ?? 40) + (options.lifeDelta ?? 0))
   const myPoison = getPoisonCounters(mySeat)
   const tappedSet = new Set(tappedAttackerIds)
@@ -710,7 +713,7 @@ export function estimateCrackBackRisk(seats, turnState, mySeatId, tappedAttacker
   for (const opp of opponents) {
     const oppAttackers = (opp.battlefieldCards ?? [])
       .filter((c) => {
-        if (!isCreature(c) || hasKeyword(c, 'Defender')) return false
+        if (!isCreature(c) || hasKeyword(c, 'Defender') || deadOppCards?.has(c.id)) return false
         if (!isUntapped(c) && ((c.counters?.stun ?? 0) > 0 || c.doesNotUntapNextUntapStep === true)) return false
         return getEffectivePower(c) > 0 || parseToxicValue(c, getOracleText(c)) > 0
       })

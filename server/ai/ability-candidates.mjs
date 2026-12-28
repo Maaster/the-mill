@@ -420,6 +420,7 @@ export function getActivateAbilityActions(seats, turnState, seat, rng, failedKey
       }
 
       const sem = analyzeAbilitySemantics(card, ability)
+      if ((seat.battlefieldCards?.length ?? 0) >= 24 && sem.ops?.some((op) => op === 'createTokens' || op === 'createToken')) return
       const isLandFetch = ability.instructions?.some((inst) => inst?.clause === 'searchLibraryForCard' || inst?.program?.some?.((s) => s?.op === 'searchLibrary')) === true
       const sacrificesSource = ability.sacrificeSource === true
       if (sacrificesSource && !isLandFetch && !isBeneficialSacrificeSourceAbility(ability, sem, seat)) return

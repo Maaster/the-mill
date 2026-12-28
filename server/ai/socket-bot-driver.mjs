@@ -9,6 +9,7 @@ import {
   applyTargetGroupToPayload,
   chooseAction,
   getCandidateActions,
+  normalizeAiPolicy,
   pickAttackSacrificeAnswer,
   pickTargetGroupAnswer,
   solveManaForCost,
@@ -224,13 +225,22 @@ export function buildStateFingerprint(seats, turnState, seatId = null) {
 export async function executeManaPlan(socket, manaPlan, timeoutMs = 5000) {
   if (!Array.isArray(manaPlan) || manaPlan.length === 0) return { ok: true }
   for (const sel of manaPlan) {
-    const payload = {
-      cardId: sel.cardId,
-      manaOptionIndex: sel.manaOptionIndex,
-      ...(sel.manaColor ? { manaColor: sel.manaColor } : {}),
-      ...(sel.triggeredManaColors ? { triggeredManaColors: sel.triggeredManaColors } : {}),
-    }
-    const res = await emitAck(socket, 'tap-land-for-mana', payload, timeoutMs)
+    const isAbility = sel.kind === 'ability'
+    const chosenColor = sel.manaColor ?? sel.chosenManaColor
+    const event = isAbility ? 'activate-land-ability' : 'tap-land-for-mana'
+    const payload = isAbility
+      ? {
+          cardId: sel.cardId,
+          abilityIndex: sel.abilityIndex ?? sel.manaOptionIndex,
+          ...(chosenColor ? { manaColor: chosenColor } : {}),
+        }
+      : {
+          cardId: sel.cardId,
+          manaOptionIndex: sel.manaOptionIndex,
+          ...(chosenColor ? { manaColor: chosenColor } : {}),
+          ...(sel.triggeredManaColors ? { triggeredManaColors: sel.triggeredManaColors } : {}),
+        }
+    const res = await emitAck(socket, event, payload, timeoutMs)
     if (!res?.ok) return res
     if (res.pendingReplacementOrder || res.pendingKeywordChoice) {
       return { ok: true, pendingReplacementOrder: true, response: res }
@@ -251,7 +261,12 @@ export function selectBotAction({
   failedPayCostIds,
   mulligansTaken = 0,
   forcePass = false,
+  expandCandidates = undefined,
+  allowMultiBlock = undefined,
+  maxVariantsPerSpell = undefined,
 }) {
+  const policyId = typeof policy === 'function' ? null : normalizeAiPolicy(policy, 'v0')
+  const useTacticalExpansion = policyId === 'medium' || policyId === 'hard'
   const candidates = getCandidateActions(seats, turnState, seatId, {
     rng,
     failedActionKeys,
@@ -259,6 +274,9 @@ export function selectBotAction({
     payCostAttempts,
     failedPayCostIds,
     mulligansTaken,
+    expandCandidates: expandCandidates ?? useTacticalExpansion,
+    allowMultiBlock: allowMultiBlock ?? useTacticalExpansion,
+    ...(maxVariantsPerSpell !== undefined ? { maxVariantsPerSpell } : {}),
   })
   if (candidates.length === 0) return null
 

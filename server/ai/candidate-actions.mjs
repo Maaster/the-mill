@@ -2,7 +2,7 @@
 // `table-state` (`seats`) and `turn-state` (`turnState`).
 
 import { createRng } from './rng.mjs'
-import { COLORED_MANA } from './mana-solver.mjs'
+import { COLORED_MANA, getLandManaAbilityChoices, isSimpleDownsideFreeManaOption } from './mana-solver.mjs'
 import {
   getCardPower,
   hasRemainingLandPlay,
@@ -167,6 +167,57 @@ function getPlayLandActions(seats, turnState, seat, rng, failedKeys) {
   }
 
   return actions
+}
+
+function getBankManaActions(turnState, seat, failedKeys, hasPendingBlockDeclarations = false) {
+  const retained = new Set()
+  let scalingPermId = null
+  for (const c of seat?.battlefieldCards ?? []) {
+    if (c.isFlipped) continue
+    const text = String(c.oracle_text ?? '')
+    const m = text.match(/\b(?:you )?don't lose unspent (?:(white|blue|black|red|green|colorless) )?mana as steps and phases end\b/i)
+    if (m) {
+      if (m[1]) retained.add(m[1].toLowerCase())
+      else for (const col of [...COLORED_MANA, 'colorless']) retained.add(col)
+    } else if (/\bunspent mana becomes colorless\b/i.test(text)) {
+      for (const col of [...COLORED_MANA, 'colorless']) retained.add(col)
+    }
+    if (/\bfor each unspent [a-z]+ mana\b/i.test(text)) scalingPermId = c.id
+  }
+  if (retained.size === 0) return []
+
+  const isOppEndStep = turnState.activeSeatId !== seat.id && turnState.step === 'endStep' && (turnState.stack?.length ?? 0) === 0
+  const isScalingCombat = scalingPermId !== null && !hasPendingBlockDeclarations
+    && turnState.step === 'declareBlockers' && (turnState.stack?.length ?? 0) === 0
+    && ((turnState.attackers ?? []).some((a) => a.cardId === scalingPermId)
+      || (turnState.blockers ?? []).some((b) => b.cardId === scalingPermId))
+  const savesScalingPerm = scalingPermId !== null && (turnState.stack ?? []).some(
+    (o) => o.controllerSeatId !== seat.id && (o.targetCardId === scalingPermId || (o.targets ?? []).some((t) => t?.cardId === scalingPermId)),
+  )
+  if (!isOppEndStep && !isScalingCombat && !savesScalingPerm) return []
+
+  for (const land of seat?.battlefieldCards ?? []) {
+    if (land.isFlipped || !isLand(land) || (land.rotation ?? 0) !== 0) continue
+    const choices = getLandManaAbilityChoices(land)
+    for (let idx = 0; idx < choices.length; idx += 1) {
+      const opt = choices[idx]
+      if (!isSimpleDownsideFreeManaOption(opt)) continue
+      if (!(opt.colors ?? []).some((col) => retained.has(col))) continue
+      const actionKey = `bank-mana:${land.id}:${idx}`
+      if (failedKeys.has(actionKey)) continue
+      return [{
+        kind: 'tap-land-for-mana',
+        event: 'tap-land-for-mana',
+        payload: { cardId: land.id, manaOptionIndex: idx },
+        actionKey,
+        cardId: land.id,
+        cardName: land.name,
+        label: `Bank unspent mana with ${land.name}`,
+        weight: 35,
+      }]
+    }
+  }
+  return []
 }
 
 function getFrontTypeLine(card) {
@@ -360,7 +411,12 @@ export function getCandidateActions(seats, turnState, seatId, options = {}) {
   const candidates = []
 
   // 4. Combat-specific actions (attackers / blockers / blocker ordering / menace correction)
-  const combatActions = getCombatActions(seats, turnState, seat, rng, failedKeys)
+  const combatActions = getCombatActions(seats, turnState, seat, rng, failedKeys, {
+    allowMultiBlock: options.allowMultiBlock === true,
+    ...(options.maxBlockersPerAttacker !== undefined
+      ? { maxBlockersPerAttacker: options.maxBlockersPerAttacker }
+      : {}),
+  })
   candidates.push(...combatActions)
 
   if (turnState.step === 'declareBlockers' && turnState.blockerCorrectionRequired) {
@@ -371,6 +427,10 @@ export function getCandidateActions(seats, turnState, seatId, options = {}) {
   candidates.push(...getPlayLandActions(seats, turnState, seat, rng, failedKeys))
   candidates.push(...getCastSpellActions(seats, turnState, seat, rng, failedKeys, candidateOptions))
   candidates.push(...getActivateAbilityActions(seats, turnState, seat, rng, failedKeys, activationCounts, candidateOptions))
+  if (expandCandidates) {
+    const hasPendingBlockDecls = combatActions.some((a) => a.kind === 'declare-blocker')
+    candidates.push(...getBankManaActions(turnState, seat, failedKeys, hasPendingBlockDecls))
+  }
   if (
     turnState.planechaseEnabled === true
     && (turnState.planarDieRollsThisTurn ?? 0) === 0

@@ -486,6 +486,7 @@ function finalizeSemantics(card, acc, { hasCompiledScript = false, isPermanentCa
 
   return {
     roles, roleSet: new Set(roles), primaryRole: roles[0], hasCompiledScript, ops: [...acc.ops],
+    isLandCard,
     isBoardWipe: acc.isBoardWipe, isSpotRemoval: acc.isSpotRemoval, isCounterspell: acc.isCounterspell,
     isCombatTrick: acc.isCombatTrick, isRamp: acc.isRamp, isCardDraw: acc.isCardDraw,
     isTutor: acc.isTutor, isRecursion: acc.isRecursion, isSacOutlet: acc.isSacOutlet,
@@ -568,10 +569,20 @@ export function analyzeCardSemantics(card) {
   }
 
   const acc = createEmptyAccumulator()
-  const isLandCard = isLand(card)
-  const isPermanentCard = isLandCard || isCreature(card) || isArtifact(card) || isEnchantment(card) || isPlaneswalker(card)
+  const inferredLandOnly = !card.type_line && Boolean(surfaces && !surfaces.spell && surfaces.land?.[0])
+  const inferredPermanentType = !card.type_line ? (surfaces?.spell?.permanentType ?? null) : null
+  const inferredManaCost = surfaces?.spell?.manaCost ?? null
+  const inferredCmc = inferredManaCost && typeof inferredManaCost === 'object'
+    ? Object.entries(inferredManaCost).reduce((s, [k, v]) => (k !== 'hybrid' && typeof v === 'number' ? s + v : s), 0)
+    : (typeof card.cmc === 'number' ? card.cmc : null)
+  const isLandCard = isLand(card) || inferredLandOnly
+  const isPermanentCard = isLandCard || Boolean(inferredPermanentType)
+    || isCreature(card) || isArtifact(card) || isEnchantment(card) || isPlaneswalker(card)
+  if (!card.type_line && (inferredPermanentType === 'planeswalker' || (inferredPermanentType === 'creature' && (inferredCmc ?? 0) >= 4))) {
+    acc.isThreat = true
+  }
   const isInstantSpeed = /\bInstant\b/i.test(card.type_line ?? '') || hasKeyword(card, 'Flash')
-    || card.rulesSpell?.speed === 'instant' || card.rulesSpell?.flash === true
+    || card.rulesSpell?.speed === 'instant' || card.rulesSpell?.flash === true || surfaces?.spell?.speed === 'instant'
   const baseCtx = {
     isPermanentCard, isLandCard, isInstantSpeed,
     hasDeclaredTarget: Boolean(card.rulesSpell?.targetKind || card.rulesSpell?.pairedTargetRequirements?.length),
@@ -638,7 +649,13 @@ export function analyzeCardSemantics(card) {
   }
   if (!surfaces || acc.ops.size === 0) applyFallbackTextAndSummaryCues(card, acc, baseCtx)
 
-  const result = finalizeSemantics(card, acc, { hasCompiledScript: Boolean(surfaces), isPermanentCard, isLandCard, modeSemantics })
+  const baseResult = finalizeSemantics(card, acc, { hasCompiledScript: Boolean(surfaces), isPermanentCard, isLandCard, modeSemantics })
+  const result = {
+    ...baseResult,
+    ...(inferredCmc !== null ? { inferredCmc } : {}),
+    ...(inferredManaCost ? { inferredManaCost } : {}),
+    ...(surfaces?.land?.[0]?.manaProductions ? { landManaProductions: surfaces.land[0].manaProductions } : {}),
+  }
   if (lruKey) lruSet(lruKey, result)
   cardWeakCache.set(card, { name: card.name, oracle: card.oracle_text, transformed: Boolean(card.isTransformed), result })
   return result

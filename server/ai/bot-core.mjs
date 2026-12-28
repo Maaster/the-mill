@@ -29,6 +29,12 @@ import {
   simulateCombatExchange,
 } from './heuristics-policy.mjs'
 import { EASY_DEFAULT_TEMPERATURE, chooseActionEasy, softmaxPick } from './easy-policy.mjs'
+import {
+  chooseActionMedium,
+  computeOpponentThreatScores,
+  rankMediumCandidates,
+  refineDecisionActionMedium,
+} from './medium-policy.mjs'
 
 export const AI_DIFFICULTIES = Object.freeze(['easy', 'medium', 'hard'])
 export const AI_POLICY_IDS = Object.freeze(['v0', 'v1', 'easy', 'medium', 'hard'])
@@ -87,8 +93,10 @@ export {
   buildInspectionResolution,
   canBlockerBlockAttacker,
   chooseActionEasy,
+  chooseActionMedium,
   chooseActionV1,
   collectAiManaSources,
+  computeOpponentThreatScores,
   createRng,
   estimateTotalAvailableMana,
   evaluateBoardState,
@@ -103,6 +111,8 @@ export {
   pickTargetGroupAnswer,
   planManaForCost,
   planSpellCast,
+  rankMediumCandidates,
+  refineDecisionActionMedium,
   simulateCombatExchange,
   softmaxPick,
   solveManaForCost,
@@ -110,20 +120,31 @@ export {
 
 export function chooseAction(seats, turnState, seatId, options = {}) {
   const rng = options.rng ?? createRng(options.seed ?? 1)
-  const candidates = options.candidates ?? getCandidateActions(seats, turnState, seatId, { ...options, rng })
+  const policyId = typeof options.policy === 'function'
+    ? null
+    : normalizeAiPolicy(options.policy ?? options.difficulty, 'v0')
+  const useTacticalExpansion = policyId === 'medium' || policyId === 'hard'
+  const candidates = options.candidates ?? getCandidateActions(seats, turnState, seatId, {
+    ...options,
+    rng,
+    expandCandidates: options.expandCandidates ?? useTacticalExpansion,
+    allowMultiBlock: options.allowMultiBlock ?? useTacticalExpansion,
+  })
   if (!candidates || candidates.length === 0) return null
 
   if (typeof options.policy === 'function') {
     return options.policy(seats, turnState, seatId, candidates, { ...options, rng })
   }
 
-  const policyId = normalizeAiPolicy(options.policy ?? options.difficulty, 'v0')
   if (policyId === 'easy') {
     return chooseActionEasy(seats, turnState, seatId, candidates, { ...options, policy: 'easy', rng })
   }
-  // 'medium' and 'hard' fall back cleanly to chooseActionV1 until Wave 2/3 policies plug in
-  if (policyId === 'v1' || policyId === 'medium' || policyId === 'hard') {
-    return chooseActionV1(seats, turnState, seatId, candidates, { ...options, policy: policyId, rng })
+  // 'medium' (and 'hard' fallback until Wave 3) route to tactical Medium policy
+  if (policyId === 'medium' || policyId === 'hard') {
+    return chooseActionMedium(seats, turnState, seatId, candidates, { ...options, policy: policyId, rng })
+  }
+  if (policyId === 'v1') {
+    return chooseActionV1(seats, turnState, seatId, candidates, { ...options, policy: 'v1', rng })
   }
   if (candidates.length === 1) return candidates[0]
 

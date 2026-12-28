@@ -132,17 +132,27 @@ function collectZoneSpellEntries(seats, turnState, seat) {
   }
 
   if (seat.commanderCard?.rulesSpell) {
+    const casts = Math.max(
+      Number(seat.commanderCount ?? 0),
+      Number(seat.commanderCastCounts?.[seat.commanderCard.id] ?? 0),
+      Number(seat.commanderCard.battlefieldExits ?? 0),
+    )
     entries.push({
       card: seat.commanderCard,
       sourceZone: 'commander',
-      extraGeneric: 2 * Number(seat.commanderCount ?? 0),
+      extraGeneric: 2 * casts,
     })
   }
   if (seat.partnerCommanderCard?.rulesSpell) {
+    const casts = Math.max(
+      Number(seat.partnerCount ?? 0),
+      Number(seat.commanderCastCounts?.[seat.partnerCommanderCard.id] ?? 0),
+      Number(seat.partnerCommanderCard.battlefieldExits ?? 0),
+    )
     entries.push({
       card: seat.partnerCommanderCard,
       sourceZone: 'commander',
-      extraGeneric: 2 * Number(seat.partnerCount ?? 0),
+      extraGeneric: 2 * casts,
     })
   }
 
