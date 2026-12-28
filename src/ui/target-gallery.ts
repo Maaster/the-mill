@@ -59,14 +59,97 @@ export function createTargetGalleryTile(opts: {
   nameEl.className = 'combat-attacker-name'
   nameEl.textContent = card.name
 
+  const metaOwner = [ownerLabel, zoneLabel && zoneLabel !== 'battlefield' ? zoneLabel : undefined]
+    .filter(Boolean)
+    .join(' · ') || undefined
   const metaEl = doc.createElement('span')
   metaEl.className = 'combat-attacker-meta'
-  metaEl.textContent = formatCardStatsMeta(card, { ownerLabel, maxKeywords: 2 })
+  metaEl.textContent = formatCardStatsMeta(card, { ownerLabel: metaOwner, maxKeywords: 2 })
 
   caption.append(nameEl, metaEl)
   tile.append(img, caption)
   tile.addEventListener('click', onSelect)
   if (onDoubleSelect) tile.addEventListener('dblclick', onDoubleSelect)
+
+  attachCardViewPreview({
+    element: tile,
+    cardPreview,
+    imageUrl: imgUrl,
+    name: card.name,
+    inspectCard: card,
+    seats,
+    turnState,
+    getSeatDisplayName,
+    zoneLabel,
+  })
+
+  return tile
+}
+
+export function createTargetGalleryCheckboxTile(opts: {
+  doc: Document
+  input: HTMLInputElement
+  card: InspectableCard
+  ownerLabel?: string
+  ariaLabel?: string
+  onToggle: () => void
+  cardPreview?: TargetGalleryPreview
+  seats?: SeatSnapshot[]
+  turnState?: TurnState
+  getSeatDisplayName?: (seat: Pick<SeatSnapshot, 'id' | 'playerName'>) => string
+  zoneLabel?: string
+}): HTMLLabelElement {
+  const {
+    doc,
+    input,
+    card,
+    ownerLabel,
+    ariaLabel,
+    onToggle,
+    cardPreview,
+    seats,
+    turnState,
+    getSeatDisplayName,
+    zoneLabel,
+  } = opts
+
+  const tile = doc.createElement('label')
+  tile.className = `rules-cast-target combat-attacker-card target-gallery-card${input.checked ? ' is-selected' : ''}`
+  tile.dataset.targetCardId = card.id
+
+  input.className = 'gallery-tile-checkbox'
+  input.setAttribute('aria-label', ariaLabel ?? card.name)
+
+  const syncVisualState = () => {
+    tile.classList.toggle('is-selected', input.checked)
+    if (input.checked) tile.setAttribute('aria-selected', 'true')
+    else tile.removeAttribute('aria-selected')
+  }
+  syncVisualState()
+  input.addEventListener('change', () => {
+    syncVisualState()
+    onToggle()
+  })
+
+  const imgUrl = resolveCardImageUrl(card)
+  const img = createCardImageElement(doc, { imageUrl: imgUrl, alt: card.name })
+
+  const caption = doc.createElement('span')
+  caption.className = 'combat-attacker-caption'
+
+  const nameEl = doc.createElement('span')
+  nameEl.className = 'combat-attacker-name'
+  nameEl.textContent = card.name
+
+  const metaOwner = [ownerLabel, zoneLabel && zoneLabel !== 'battlefield' ? zoneLabel : undefined]
+    .filter(Boolean)
+    .join(' · ') || undefined
+  const metaEl = doc.createElement('span')
+  metaEl.className = 'combat-attacker-meta'
+  metaEl.textContent = formatCardStatsMeta(card, { ownerLabel: metaOwner, maxKeywords: 2 })
+
+  caption.append(nameEl, metaEl)
+  tile.append(input, img, caption)
 
   attachCardViewPreview({
     element: tile,

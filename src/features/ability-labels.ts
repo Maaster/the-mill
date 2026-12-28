@@ -218,6 +218,10 @@ export function formatActivatedAbilityCostPrefix(ability: LandActivatedAbility):
 
 export function conciseAbilityEffectText(rawText: string, cardName?: string): string {
   let text = rawText.trim()
+  const meldMatch = /\bmeld them into\s+([^.]+)\.?$/i.exec(text)
+  if (meldMatch) {
+    return `Meld into ${meldMatch[1].trim()}`
+  }
   if (cardName && cardName.trim().length > 0) {
     const escaped = cardName.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
     text = text.replace(new RegExp(`^${escaped}\\s+deals\\b`, 'i'), 'Deal')

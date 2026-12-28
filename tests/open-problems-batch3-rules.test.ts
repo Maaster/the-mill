@@ -29,6 +29,7 @@ const CARD_NAMES = [
   'Hotshot Mechanic',
   'Giant Ox',
   'Dress Down',
+  'Urza, Lord Protector',
   'Grizzly Bears',
   'Lightning Bolt',
   'Sol Ring',
@@ -187,6 +188,11 @@ describe('openProblems batch 3 — rules, card normalization, cost/target filter
     const arsenalMeta = getSupportedLandRulesMetadata(arsenal, {}, 'battlefield', [])
     expect(getActivatedAbilityContextMenuLabel(arsenalMeta.landActivatedAbilities![0] as LandActivatedAbility, arsenal.name))
       .toBe('{4}{R}: Create a token copy of this Equipment')
+
+    const urza = { ...structuredClone(cards.get('Urza, Lord Protector')), id: 'id-urza' }
+    const urzaMeta = getSupportedLandRulesMetadata(urza, {}, 'battlefield', [])
+    expect(getActivatedAbilityContextMenuLabel(urzaMeta.landActivatedAbilities![0] as LandActivatedAbility, urza.name))
+      .toBe('{7}: Meld into Urza, Planeswalker')
   })
 
   it('filters anyTypes, allOf, typeLineHas, and non-creature Enchantments/Lands in matchesCostFilter & matchesTargetRequirements', () => {

@@ -6,7 +6,11 @@
 
 import type { SeatSnapshot, TurnState } from '../models.ts'
 import { findCardAcrossSeats } from '../domain/card-lookup.ts'
-import { createTargetGalleryTile, type TargetGalleryPreview } from './target-gallery.ts'
+import {
+  createTargetGalleryCheckboxTile,
+  createTargetGalleryTile,
+  type TargetGalleryPreview,
+} from './target-gallery.ts'
 
 export type DialogGalleryContext = {
   getSeats: () => SeatSnapshot[]
@@ -318,37 +322,19 @@ export function buildMultiSelectGalleryNodes(opts: {
 
     if (hasGallery && found) {
       const ownerLabel = getSeatDisplayName ? getSeatDisplayName(found.seat) : undefined
-      const syncTile = (tile: HTMLButtonElement) => {
-        tile.classList.toggle('is-selected', input.checked)
-        tile.setAttribute('aria-pressed', String(input.checked))
-        if (input.checked) tile.setAttribute('aria-selected', 'true')
-        else tile.removeAttribute('aria-selected')
-      }
-      const tile = createTargetGalleryTile({
+      const tile = createTargetGalleryCheckboxTile({
         doc,
+        input,
         card: found.card,
         ownerLabel,
         ariaLabel: label,
-        onSelect: () => {
-          input.checked = !input.checked
-          syncTile(tile)
-          onChange()
-        },
+        onToggle: onChange,
         cardPreview,
         seats,
         turnState,
         getSeatDisplayName,
         zoneLabel: found.zone,
       })
-      tile.setAttribute('aria-pressed', 'false')
-      input.className = 'sr-only-checkbox'
-      input.tabIndex = -1
-      input.addEventListener('click', (e) => e.stopPropagation())
-      input.addEventListener('change', () => {
-        syncTile(tile)
-        onChange()
-      })
-      tile.append(input)
       galleryTiles.push(tile)
     } else {
       const row = doc.createElement('label')

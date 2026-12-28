@@ -1,4 +1,4 @@
-# 2026-12-28 — openProblems Rules, Unified Decision/Targeting Gallery, & Tabletop UX (v1.4.1)
+# 2026-12-28 — openProblems Rules, Unified Decision/Targeting Gallery, & Tabletop UX (v1.4.2)
 
 ## Log
 
@@ -22,7 +22,7 @@
 - **Two-Target Triggered Abilities with `"Any Target"` Slots (`The Brothers' War` Chapter III):** `pairedTargets` triggered abilities whose first or second slot accepts either a permanent or a player (`secondTargetCardId` + `secondTargetSeatId`) preserve and resolve damage/effects to both chosen targets regardless of whether players, creatures, planeswalkers, or battles are selected.
 - **Enters-Attached Equipment Controller Filtering & Crew / Saddle Power Sum (CR 702.122a / CR 702.171a):** Enters-attached Equipment triggers targeting `"target creature you control"` (`Iron Man Armor`, `Embercleave`, etc.) restrict target selection to controlled creatures, and Crew/Saddle prompts allow tapping any number of untapped controlled creatures whose total power is at least N.
 
-## Manual game tests: Unified Decision/Targeting Gallery, Hide Prompt Button, Context Menu `{Cost}: Effect` Labels, & Tabletop UX (v1.4.1)
+## Manual game tests: Unified Decision/Targeting Gallery, Hide Prompt Button, Context Menu `{Cost}: Effect` Labels, & Tabletop UX (v1.4.2)
 
 - Cast `Explosive Derailment` (choosing one or both Spree modes), activate `Ghirapur Aether Grid`, `Goldfury Strider`, and `Improvised Arsenal`'s Equip, or trigger `Iron Man Armor` / `The Brothers' War` chapter III: verify every target and permanent-cost prompt opens in the unified dialog with visual card-art gallery tiles (only legal targets/permanents shown) and click **Hide** → inspect/Ctrl-zoom the battlefield → click **Show Prompt** to resume.
 - Right-click `Sensei's Divining Top`, `Iron Man Armor`, `Ghirapur Aether Grid`, and `Goldfury Strider` on the battlefield: verify every activated ability is listed directly in the context menu as `{Cost}: Concise effect` (e.g. `{1}: Reorder top 3 of library`, `{T}: Draw a card, put on top of library`, `{2}: Become a */* Construct Hero creature with flying` — never `"Animate this land"`), and verify tapping `Sensei's Divining Top` disables `{T}: ...` while keeping `{1}: ...` enabled.
