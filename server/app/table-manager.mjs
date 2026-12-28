@@ -33,6 +33,7 @@ function extractSeatSummaries(seats) {
     id: seat.id,
     occupied: Boolean(seat.resumeToken || seat.ownerSocketId),
     isAi: seat.isAi === true,
+    aiDifficulty: seat.isAi === true ? (seat.aiConfig?.difficulty ?? null) : null,
     playerName: typeof seat.playerName === 'string' && seat.playerName.trim() ? seat.playerName : null,
     commanderName: typeof seat.commanderCard?.name === 'string' ? seat.commanderCard.name : null,
     lifeTotal: Number.isFinite(seat.lifeTotal) ? seat.lifeTotal : 40,

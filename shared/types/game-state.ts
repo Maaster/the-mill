@@ -19,6 +19,10 @@ import type {
 
 export type CommanderDamageValues = { commander: number; partner: number }
 
+export type AiDifficulty = 'easy' | 'medium' | 'hard'
+
+export type AiPolicyId = 'v0' | 'v1' | AiDifficulty
+
 export type PriorityPassTargetPhase =
   | 'untap'
   | 'upkeep'
@@ -236,6 +240,7 @@ export type SeatSnapshot = {
   id: number
   occupied: boolean
   isAi?: boolean
+  aiDifficulty?: AiDifficulty | null
   playerName: string | null
   playerId?: string | null
   isMine: boolean

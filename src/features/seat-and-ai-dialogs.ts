@@ -1,3 +1,4 @@
+import type { AiDifficulty } from '../../shared/types/game-state.ts'
 import type { PlayerProfileSummary, ServerResponse } from '../models.ts'
 import type { TableSocket } from '../services/socket.ts'
 import {
@@ -186,6 +187,7 @@ export function createSeatAndAiDialogs(deps: SeatAndAiDialogsDeps) {
   const aiSeatForm = document.querySelector<HTMLFormElement>('#ai-seat-form')
   const aiSeatSelect = document.querySelector<HTMLSelectElement>('#ai-seat-select')
   const aiDeckSelect = document.querySelector<HTMLSelectElement>('#ai-deck-select')
+  const aiDifficultySelect = document.querySelector<HTMLSelectElement>('#ai-difficulty-select')
   const aiSeatNameInput = document.querySelector<HTMLInputElement>('#ai-seat-name')
   const aiSeatStatus = document.querySelector<HTMLOutputElement>('#ai-seat-status')
   const aiSeatSubmit = document.querySelector<HTMLButtonElement>('#ai-seat-submit')
@@ -224,6 +226,7 @@ export function createSeatAndAiDialogs(deps: SeatAndAiDialogsDeps) {
     if (preferredSeatId && openSeats.some((s) => s.id === preferredSeatId)) {
       aiSeatSelect.value = String(preferredSeatId)
     }
+    if (aiDifficultySelect) aiDifficultySelect.value = 'medium'
     if (aiSeatNameInput) aiSeatNameInput.value = ''
     aiSeatStatus.textContent = 'Loading available decks…'
     aiSeatSubmit.disabled = true
@@ -288,6 +291,10 @@ export function createSeatAndAiDialogs(deps: SeatAndAiDialogsDeps) {
         : 'pool'
     const deckId = rawDeck === 'random' ? null : rawDeck
     const aiName = aiSeatNameInput?.value.trim() || null
+    const rawDifficulty = aiDifficultySelect?.value
+    const difficulty: AiDifficulty = rawDifficulty === 'easy' || rawDifficulty === 'hard'
+      ? rawDifficulty
+      : 'medium'
 
     aiSeatSubmit.disabled = true
     aiSeatStatus.textContent = 'Joining seat and loading deck…'
@@ -297,7 +304,8 @@ export function createSeatAndAiDialogs(deps: SeatAndAiDialogsDeps) {
       deckSource,
       deckId,
       aiName,
-      policy: 'v1',
+      difficulty,
+      policy: difficulty,
     }, (error: Error | null, response: ServerResponse) => {
       aiSeatSubmit.disabled = false
       if (error) {

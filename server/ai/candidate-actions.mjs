@@ -2,27 +2,16 @@
 // `table-state` (`seats`) and `turn-state` (`turnState`).
 
 import { createRng } from './rng.mjs'
-import {
-  COLORED_MANA,
-  estimateTotalAvailableMana,
-  solveManaForCost,
-} from './mana-solver.mjs'
+import { COLORED_MANA } from './mana-solver.mjs'
 import {
   getCardPower,
   hasRemainingLandPlay,
-  isArtifact,
-  isCreature,
-  isEnchantment,
   isLand,
-  isPlaneswalker,
   isSorcerySpeedWindow,
-  isStackEmpty,
-  isSummoningSick,
-  isUntapped,
-  parseStat,
   resolveEffectiveActingSeatId,
 } from './ai-card-helpers.mjs'
-import { planSpellCast } from './spell-casting-planner.mjs'
+import { getCastSpellActions } from './spell-candidates.mjs'
+import { getActivateAbilityActions } from './ability-candidates.mjs'
 import { getCombatActions } from './combat-candidates.mjs'
 import { getPendingChoiceActions } from './decision-responder.mjs'
 import { hasPendingInteraction } from '../rules-state/pending-interaction.mjs'
@@ -160,240 +149,21 @@ function getPlayLandActions(seats, turnState, seat, rng, failedKeys) {
     }
   }
 
-  for (const card of seat.exileCards ?? []) {
-    if (isLand(card) && Array.isArray(card.exilePlaySeatIds) && card.exilePlaySeatIds.includes(seat.id)) {
-      addCandidate(card, 'landImpulse')
+  for (const owner of seats) {
+    for (const card of owner.exileCards ?? []) {
+      const canPlayImpulse = (Array.isArray(card.exilePlaySeatIds) && card.exilePlaySeatIds.includes(seat.id))
+        || (card.landImpulsePermission?.controllerSeatId === seat.id && card.landImpulsePermission?.kind === 'play')
+      if (!canPlayImpulse) continue
+      if (isLand(card)) {
+        addCandidate(card, 'landImpulse')
+      } else if (card.landFaceIndex === 1 || /\bLand\b/i.test(card.card_faces?.[1]?.type_line ?? '')) {
+        addCandidate(card, 'landImpulse', 1)
+      }
     }
   }
 
   if (seat.canPlayTopCard && seat.libraryTopCard && isLand(seat.libraryTopCard)) {
     addCandidate(seat.libraryTopCard, 'libraryTop')
-  }
-
-  return actions
-}
-
-function getCastSpellActions(seats, turnState, seat, rng, failedKeys) {
-  const actions = []
-  const stackEmpty = isStackEmpty(turnState)
-  const canSorcery = isSorcerySpeedWindow(turnState, seat.id, { requirePriority: false })
-  const maxMana = estimateTotalAvailableMana(seats, seat, turnState)
-
-  const candidates = []
-  for (const card of seat.handCards ?? []) {
-    if (card.rulesSpell) candidates.push({ card, sourceZone: 'hand', extraGeneric: 0 })
-  }
-  if (seat.commanderCard?.rulesSpell) {
-    candidates.push({
-      card: seat.commanderCard,
-      sourceZone: 'commander',
-      extraGeneric: 2 * Number(seat.commanderCount ?? 0),
-    })
-  }
-  if (seat.partnerCommanderCard?.rulesSpell) {
-    candidates.push({
-      card: seat.partnerCommanderCard,
-      sourceZone: 'commander',
-      extraGeneric: 2 * Number(seat.partnerCount ?? 0),
-    })
-  }
-  for (const card of seat.graveyardCards ?? []) {
-    if (!card.rulesSpell) continue
-    if (card.rulesSpell.graveyardCastPermitted) {
-      candidates.push({ card, sourceZone: 'graveyardPermission', extraGeneric: 0 })
-    } else if (card.rulesSpell.selfCastZone === 'graveyard') {
-      candidates.push({ card, sourceZone: 'graveyard', extraGeneric: 0, overrideCost: card.rulesSpell.selfCastCost })
-    } else if (card.rulesSpell.flashback) {
-      candidates.push({
-        card,
-        sourceZone: 'graveyard',
-        extraGeneric: 0,
-        overrideCost: card.rulesSpell.flashbackCost ?? card.keywordCosts?.Flashback ?? card.keywordCosts?.flashback,
-      })
-    } else if (card.rulesSpell.disturb && card.rulesSpell.disturbCost) {
-      candidates.push({ card, sourceZone: 'disturb', extraGeneric: 0, overrideCost: card.rulesSpell.disturbCost, extraPayload: { disturb: true } })
-    }
-  }
-  for (const card of seat.exileCards ?? []) {
-    if (!card.rulesSpell) continue
-    if (Array.isArray(card.exilePlaySeatIds) && card.exilePlaySeatIds.includes(seat.id)) {
-      candidates.push({ card, sourceZone: 'exile', extraGeneric: 0 })
-    }
-  }
-  if (seat.canPlayTopCard && seat.libraryTopCard?.rulesSpell) {
-    candidates.push({ card: seat.libraryTopCard, sourceZone: 'libraryTop', extraGeneric: 0 })
-  }
-
-  for (const entry of candidates) {
-    const { card, sourceZone, extraGeneric, overrideCost, extraPayload } = entry
-    const rawSummary = card.rulesSpell
-    const actionKey = `cast:${sourceZone}:${card.id}`
-    if (failedKeys.has(actionKey)) continue
-    if (rawSummary.noManaCost && !overrideCost) continue
-    if (rawSummary.castOnlyFaceDown) continue
-
-    const planned = planSpellCast({
-      seats,
-      turnState,
-      seat,
-      card,
-      summary: rawSummary,
-      manaCostInput: overrideCost ?? card.mana_cost ?? '',
-      sourceCardId: card.id,
-      extraGeneric,
-      requireTiming: true,
-      canSorcery,
-      stackEmpty,
-      extraPayload,
-      maxMana,
-      rng,
-    })
-    if (!planned) continue
-
-    let weight = 25
-    if (sourceZone === 'commander') weight = 40
-    else if (isCreature(card)) weight = 35
-    else if (isArtifact(card) || isPlaneswalker(card) || isEnchantment(card)) weight = 30
-    else if (planned.summary?.speed === 'instant' && stackEmpty) weight = 12
-
-    actions.push({
-      kind: 'cast-spell',
-      event: 'cast-rule-spell',
-      payload: {
-        cardId: card.id,
-        ...(sourceZone !== 'hand' ? { sourceZone } : {}),
-        ...planned.initialTargets,
-        ...planned.castOptions,
-      },
-      manaPlan: planned.manaPlan,
-      actionKey,
-      cardId: card.id,
-      cardName: card.name,
-      sourceZone,
-      label: `Cast ${card.name} (${sourceZone})`,
-      weight,
-    })
-  }
-
-  return actions
-}
-
-function getActivateAbilityActions(seats, turnState, seat, rng, failedKeys, activationCounts) {
-  const actions = []
-  const canSorcery = isSorcerySpeedWindow(turnState, seat.id, { requirePriority: false })
-  const maxActivationsPerCard = 2
-
-  for (const card of seat.battlefieldCards ?? []) {
-    if (card.isFlipped) continue
-
-    const abilities = Array.isArray(card.landActivatedAbilities) ? card.landActivatedAbilities : []
-    abilities.forEach((ability, abilityIndex) => {
-      if (!ability || ability.unpayable) return
-      if (ability.activationZone && ability.activationZone !== 'battlefield') return
-      if (ability.tapCost && (!isUntapped(card) || isSummoningSick(card, turnState))) return
-      if (ability.untapSource && isUntapped(card)) return
-      if (ability.upkeepOnly && turnState.step !== 'upkeep') return
-      if (ability.endOfCombatOnly && turnState.step !== 'endOfCombat') return
-      if (ability.sorceryOnly && !canSorcery) return
-      if (ability.discardCardCount || ability.graveyardCostCount || ability.additionalPermanentCost
-        || ability.sacrificeLandCost || ability.sacrificeDesertCost || ability.exileSpellYouControlCost
-        || ability.manaChoice) {
-        return
-      }
-      if ((ability.lifeCost ?? 0) > 0 && (seat.lifeTotal ?? 20) <= ability.lifeCost + 3) return
-      if ((ability.energyCost ?? 0) > (seat.energyCounters ?? 0)) return
-
-      if (typeof ability.loyaltyCost === 'number') {
-        if (!canSorcery) return
-        if (card.loyaltyAbilityActivatedThisTurn) return
-        const currentLoyalty = parseStat(card.loyalty)
-        if (ability.loyaltyCost < 0 && currentLoyalty + ability.loyaltyCost < 0) return
-      }
-
-      const isLandFetch = ability.instructions?.some((inst) =>
-        inst?.clause === 'searchLibraryForCard'
-        || inst?.program?.some?.((step) => step?.op === 'searchLibrary')) === true
-      if (ability.sacrificeSource && !isLandFetch) return
-
-      const capKey = `ability:${card.id}:${abilityIndex}`
-      if ((activationCounts.get(capKey) ?? 0) >= maxActivationsPerCard) return
-      const actionKey = `activate:${card.id}:${abilityIndex}`
-      if (failedKeys.has(actionKey)) return
-
-      const solved = solveManaForCost(seats, seat, ability.manaCost ?? {}, { turnState })
-      if (!solved.canPay) return
-
-      actions.push({
-        kind: 'activate-land-ability',
-        event: 'activate-land-ability',
-        payload: {
-          cardId: card.id,
-          abilityIndex,
-          askTargetGroups: true,
-        },
-        manaPlan: solved.selections,
-        actionKey,
-        capKey,
-        cardId: card.id,
-        cardName: card.name,
-        label: `Activate ${card.name} ability #${abilityIndex}${ability.label ? ` (${ability.label})` : ''}`,
-        weight: isLandFetch ? 80 : (typeof ability.loyaltyCost === 'number' ? 35 : 15),
-      })
-    })
-
-    const kw = card.rulesKeywordAbilities
-    if (kw && canSorcery) {
-      if (kw.equip) {
-        const capKey = `kw:${card.id}:equip`
-        const actionKey = `kw:${card.id}:equip`
-        if ((activationCounts.get(capKey) ?? 0) < 1 && !failedKeys.has(actionKey)) {
-          const creatures = (seat.battlefieldCards ?? []).filter((c) => isCreature(c) && c.id !== card.attachedToCardId)
-          if (creatures.length > 0) {
-            const solved = solveManaForCost(seats, seat, kw.equip.manaCost ?? {}, { turnState })
-            if (solved.canPay) {
-              actions.push({
-                kind: 'activate-keyword-ability',
-                event: 'activate-keyword-ability',
-                payload: {
-                  cardId: card.id,
-                  abilityName: 'equip',
-                  targetCardId: rng.pick(creatures).id,
-                  askTargetGroups: true,
-                },
-                manaPlan: solved.selections,
-                actionKey,
-                capKey,
-                cardId: card.id,
-                cardName: card.name,
-                label: `Equip ${card.name}`,
-                weight: 18,
-              })
-            }
-          }
-        }
-      }
-      for (const kwName of ['adapt', 'monstrosity', 'outlast']) {
-        const def = kw[kwName]
-        if (!def) continue
-        const capKey = `kw:${card.id}:${kwName}`
-        const actionKey = `kw:${card.id}:${kwName}`
-        if ((activationCounts.get(capKey) ?? 0) >= 1 || failedKeys.has(actionKey)) continue
-        const solved = solveManaForCost(seats, seat, def.manaCost ?? {}, { turnState })
-        if (!solved.canPay) continue
-        actions.push({
-          kind: 'activate-keyword-ability',
-          event: 'activate-keyword-ability',
-          payload: { cardId: card.id, abilityName: kwName, askTargetGroups: true },
-          manaPlan: solved.selections,
-          actionKey,
-          capKey,
-          cardId: card.id,
-          cardName: card.name,
-          label: `Activate ${kwName} on ${card.name}`,
-          weight: 15,
-        })
-      }
-    }
   }
 
   return actions
@@ -534,6 +304,11 @@ export function getCandidateActions(seats, turnState, seatId, options = {}) {
   const rng = options.rng ?? createRng(options.seed ?? 1)
   const failedKeys = options.failedActionKeys ?? new Set()
   const activationCounts = options.activationCounts ?? new Map()
+  const expandCandidates = options.expandCandidates === true
+  const candidateOptions = {
+    expandCandidates,
+    maxVariantsPerSpell: options.maxVariantsPerSpell ?? 4,
+  }
   const context = {
     failedActionKeys: failedKeys,
     activationCounts,
@@ -594,8 +369,8 @@ export function getCandidateActions(seats, turnState, seatId, options = {}) {
 
   // 5. Normal priority actions (lands, spells, abilities, free planar die roll)
   candidates.push(...getPlayLandActions(seats, turnState, seat, rng, failedKeys))
-  candidates.push(...getCastSpellActions(seats, turnState, seat, rng, failedKeys))
-  candidates.push(...getActivateAbilityActions(seats, turnState, seat, rng, failedKeys, activationCounts))
+  candidates.push(...getCastSpellActions(seats, turnState, seat, rng, failedKeys, candidateOptions))
+  candidates.push(...getActivateAbilityActions(seats, turnState, seat, rng, failedKeys, activationCounts, candidateOptions))
   if (
     turnState.planechaseEnabled === true
     && (turnState.planarDieRollsThisTurn ?? 0) === 0

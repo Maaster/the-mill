@@ -28,12 +28,65 @@ import {
   evaluatePermanentThreat,
   simulateCombatExchange,
 } from './heuristics-policy.mjs'
+import { EASY_DEFAULT_TEMPERATURE, chooseActionEasy, softmaxPick } from './easy-policy.mjs'
+
+export const AI_DIFFICULTIES = Object.freeze(['easy', 'medium', 'hard'])
+export const AI_POLICY_IDS = Object.freeze(['v0', 'v1', 'easy', 'medium', 'hard'])
+
+export function isAiDifficulty(value) {
+  return typeof value === 'string' && AI_DIFFICULTIES.includes(value)
+}
+
+export function normalizeAiPolicy(input, fallback = 'v0') {
+  if (typeof input === 'function') return input
+  if (typeof input === 'string') {
+    const clean = input.trim().toLowerCase()
+    if (AI_POLICY_IDS.includes(clean)) return clean
+  }
+  return fallback
+}
+
+export function resolveAiDifficulty(input, fallback = null) {
+  if (input && typeof input === 'object') {
+    const fromDiff = resolveAiDifficulty(input.difficulty, null)
+    if (fromDiff) return fromDiff
+    return resolveAiDifficulty(input.policy, fallback)
+  }
+  if (typeof input === 'string') {
+    const clean = input.trim().toLowerCase()
+    if (AI_DIFFICULTIES.includes(clean)) return clean
+  }
+  return fallback
+}
+
+export function resolveAiSeatConfig({ difficulty = undefined, policy = undefined } = {}) {
+  const validDiff = resolveAiDifficulty(difficulty, null)
+  const validPol = typeof policy === 'string' && AI_POLICY_IDS.includes(policy.trim().toLowerCase())
+    ? policy.trim().toLowerCase()
+    : null
+
+  if (validDiff) {
+    return {
+      difficulty: validDiff,
+      policy: validPol === 'v0' || validPol === 'v1' ? validPol : validDiff,
+    }
+  }
+  if (validPol) {
+    if (AI_DIFFICULTIES.includes(validPol)) {
+      return { difficulty: validPol, policy: validPol }
+    }
+    return { difficulty: null, policy: validPol }
+  }
+  return { difficulty: 'medium', policy: 'medium' }
+}
 
 export {
+  EASY_DEFAULT_TEMPERATURE,
   MANDATORY_DECISION_KINDS,
   applyTargetGroupToPayload,
   buildInspectionResolution,
   canBlockerBlockAttacker,
+  chooseActionEasy,
   chooseActionV1,
   collectAiManaSources,
   createRng,
@@ -51,6 +104,7 @@ export {
   planManaForCost,
   planSpellCast,
   simulateCombatExchange,
+  softmaxPick,
   solveManaForCost,
 }
 
@@ -58,14 +112,18 @@ export function chooseAction(seats, turnState, seatId, options = {}) {
   const rng = options.rng ?? createRng(options.seed ?? 1)
   const candidates = options.candidates ?? getCandidateActions(seats, turnState, seatId, { ...options, rng })
   if (!candidates || candidates.length === 0) return null
-  if (candidates.length === 1 && options.policy !== 'v1' && typeof options.policy !== 'function') return candidates[0]
 
-  // Pluggable policy dispatch: custom function, 'v1' board-aware heuristics, or default 'v0' baseline
   if (typeof options.policy === 'function') {
     return options.policy(seats, turnState, seatId, candidates, { ...options, rng })
   }
-  if (options.policy === 'v1') {
-    return chooseActionV1(seats, turnState, seatId, candidates, { ...options, rng })
+
+  const policyId = normalizeAiPolicy(options.policy ?? options.difficulty, 'v0')
+  if (policyId === 'easy') {
+    return chooseActionEasy(seats, turnState, seatId, candidates, { ...options, policy: 'easy', rng })
+  }
+  // 'medium' and 'hard' fall back cleanly to chooseActionV1 until Wave 2/3 policies plug in
+  if (policyId === 'v1' || policyId === 'medium' || policyId === 'hard') {
+    return chooseActionV1(seats, turnState, seatId, candidates, { ...options, policy: policyId, rng })
   }
   if (candidates.length === 1) return candidates[0]
 

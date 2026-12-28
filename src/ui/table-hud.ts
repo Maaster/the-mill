@@ -2,7 +2,7 @@ import type { SeatSnapshot, TurnState } from '../models.ts'
 import type { TableSocket } from '../services/socket.ts'
 import type { TableStore } from '../state/table-store.ts'
 import { players, sanitizeCardImageUrl } from '../domain/card-lookup.ts'
-import { resolveVisibleSeats, type SwitcherSeatViewModel } from './table-view-model.ts'
+import { formatAiDifficultyShort, resolveVisibleSeats, type SwitcherSeatViewModel } from './table-view-model.ts'
 import { getRingStatus, type RingStatus } from '../../shared/ring-status.ts'
 
 export { getRingStatus, type RingStatus }
@@ -108,9 +108,12 @@ export function renderPlayerSwitcher(
             ? `Viewing ${vm.displayName} — ${vm.lifeTotal} life, ${vm.handCount} in hand, ${vm.deckCount} in library`
             : `View ${vm.displayName} — ${vm.lifeTotal} life, ${vm.handCount} in hand, ${vm.deckCount} in library`,
     )
-    avatarBtn.title = vm.avatar.commanderName
-      ? `${vm.displayName} · ${vm.avatar.commanderName}`
+    const titleBase = vm.isAi && vm.aiDifficulty
+      ? `${vm.displayName} (${vm.aiBadgeLabel})`
       : vm.displayName
+    avatarBtn.title = vm.avatar.commanderName
+      ? `${titleBase} · ${vm.avatar.commanderName}`
+      : titleBase
 
     if (vm.avatar.imageUrl) {
       const img = document.createElement('img')
@@ -128,7 +131,11 @@ export function renderPlayerSwitcher(
 
     const tag = document.createElement('span')
     tag.className = 'switcher-seat-tag'
-    if (vm.isAi) tag.classList.add('is-ai')
+    if (vm.isAi) {
+      tag.classList.add('is-ai')
+      tag.title = vm.aiBadgeLabel || 'AI'
+      if (vm.aiDifficulty) tag.dataset.aiDifficulty = vm.aiDifficulty
+    }
     tag.textContent = vm.isMine
       ? (vm.hasCustomName ? vm.displayName.slice(0, 10) : 'YOU')
       : vm.isAi
@@ -189,6 +196,17 @@ export function renderPlayerSwitcher(
     deckStat.append(deckIcon, deckValue)
 
     stats.append(handStat, deckStat)
+
+    const shortAiDifficulty = formatAiDifficultyShort(vm.aiDifficulty)
+    if (vm.isAi && shortAiDifficulty) {
+      const diffBadge = document.createElement('span')
+      diffBadge.className = 'switcher-mini-counter is-ai-difficulty'
+      diffBadge.dataset.testid = `ai-difficulty-badge-${vm.seatId}`
+      diffBadge.dataset.aiDifficulty = vm.aiDifficulty!
+      diffBadge.title = vm.aiBadgeLabel
+      diffBadge.textContent = shortAiDifficulty
+      stats.append(diffBadge)
+    }
 
     if (vm.poisonCounters > 0) {
       const poison = document.createElement('span')

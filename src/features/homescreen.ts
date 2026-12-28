@@ -2,6 +2,7 @@ import { escapeHtml } from '../domain/card-lookup.ts'
 import type { ServerResponse, TableStatus, TableSummary } from '../models.ts'
 import { getCachedServerVersion, socket } from '../services/socket.ts'
 import { clearSeatResumeToken } from '../state/table-store.ts'
+import { formatAiBadgeLabel } from '../ui/table-view-model.ts'
 import { FRONTEND_BUILD_DATE, FRONTEND_VERSION } from '../version.ts'
 import { downloadBoardstateExport } from './boardstate-export.ts'
 
@@ -182,7 +183,7 @@ export function mountHomescreen(options: {
     const seatsMarkup = occupiedSeats.length > 0
       ? occupiedSeats.map((s) => {
         const name = escapeHtml(s.playerName || `Seat ${s.id}`)
-        const aiTag = s.isAi ? '<span class="home-seat-ai">AI</span>' : ''
+        const aiTag = s.isAi ? `<span class="home-seat-ai">${escapeHtml(formatAiBadgeLabel(s.aiDifficulty))}</span>` : ''
         const cmd = s.commanderName ? `<span class="home-seat-cmd">${escapeHtml(s.commanderName)}</span>` : ''
         const elim = s.isEliminated ? ' is-eliminated' : ''
         const safeLife = Number.isFinite(Number(s.lifeTotal)) ? Number(s.lifeTotal) : 40

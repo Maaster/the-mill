@@ -82,6 +82,7 @@ export function serializeSeatsUncached(seats, turnState, socketId, options = {})
       id: seat.id,
       occupied: seat.resumeToken !== null,
       isAi: seat.isAi === true,
+      aiDifficulty: seat.isAi === true ? (seat.aiConfig?.difficulty ?? null) : null,
       playerName: seat.playerName,
       playerId: seat.playerId ?? null,
       isMine: (seat.ownerSocketId === socketId

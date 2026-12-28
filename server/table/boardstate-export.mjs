@@ -169,6 +169,7 @@ function buildSummary(seats, turnState, derived) {
       occupied: Boolean(seat.resumeToken || seat.ownerSocketId),
       connected: Boolean(seat.ownerSocketId),
       isAi: seat.isAi === true,
+      aiDifficulty: seat.isAi === true ? (seat.aiConfig?.difficulty ?? null) : null,
       isEliminated: seat.isEliminated === true,
       lifeTotal: seat.lifeTotal,
       poisonCounters: seat.poisonCounters ?? 0,

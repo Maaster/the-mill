@@ -101,6 +101,7 @@ const SEAT_SCALAR_KEYS = [
   'id',
   'occupied',
   'isAi',
+  'aiConfig',
   'playerName',
   'playerId',
   'lifeTotal',
@@ -526,6 +527,10 @@ export function reconstructReplayFrame(replay, index) {
       id: seat.id,
       occupied: seat.occupied === true,
       isAi: seat.isAi === true,
+      ...(seat.isAi === true && seat.aiConfig && typeof seat.aiConfig === 'object'
+        ? { aiConfig: shallowCloneJson(seat.aiConfig) }
+        : {}),
+      aiDifficulty: seat.isAi === true ? (seat.aiConfig?.difficulty ?? seat.aiDifficulty ?? null) : null,
       playerName: seat.playerName ?? `Player ${seat.id}`,
       playerId: seat.playerId ?? null,
       ownerSocketId: null,
