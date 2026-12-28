@@ -13,6 +13,7 @@ import {
   type TableStore,
 } from '../state/table-store.ts'
 import { getPhaseLabel, mapTurnStepToPhase, type PhaseOverviewId, updatePhaseTrack } from '../ui/phase-bar.ts'
+import { dismissTemporarilyHiddenDialogs } from '../ui/decision-dialog-chrome.ts'
 import type { PromptDialog } from '../ui/prompt-dialog.ts'
 import { getClientStartGameReadiness } from '../ui/table-view-model.ts'
 import { createPaymentDialogs } from '../ui/auto-tap-dialog.ts'
@@ -401,6 +402,7 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
 
   advanceCombatStepButton.addEventListener('click', () => {
     if (advanceCombatStepButton.disabled) return
+    dismissTemporarilyHiddenDialogs(document)
     void (async () => {
       const turnState = store.getTurnState()
       const tableSeats = store.getSeats()
@@ -532,12 +534,14 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
     })
   })
 
+  const listenerAbort = new AbortController()
+
   document.addEventListener('pointerdown', (event) => {
     if (phaseActionMenu.hidden) return
     const target = event.target as Node | null
     if (target && (phaseActionMenu.contains(target) || phaseTrack.contains(target))) return
     closePhaseActionMenu()
-  })
+  }, { signal: listenerAbort.signal })
 
   window.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && !phaseActionMenu.hidden) {
@@ -555,9 +559,16 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
       && !event.altKey
       && !event.metaKey
       && !event.shiftKey) {
-      const target = event.target
-      if (target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]')) return
-      if (document.querySelector('dialog[open]')) return
+      if (judgeDrawer.isOpen() || document.querySelector('#judge-drawer:not([hidden])')) return
+      const isEditableOrJudgeNode = (node: EventTarget | null): boolean => {
+        if (!(node instanceof Element)) return false
+        if ((node as HTMLElement).isContentEditable) return true
+        return Boolean(node.closest(
+          'input, textarea, select, [contenteditable="true"], [contenteditable=""], #judge-drawer, .judge-drawer',
+        ))
+      }
+      if (isEditableOrJudgeNode(event.target) || isEditableOrJudgeNode(document.activeElement)) return
+      if (document.querySelector('dialog[open], dialog[data-temporarily-hidden="true"]')) return
       if (!phaseActionMenu.hidden) return
       const cardMenu = document.querySelector<HTMLElement>('#card-context-menu')
       const libMenu = document.querySelector<HTMLElement>('#library-card-context-menu')
@@ -575,12 +586,13 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
       event.preventDefault()
       advanceCombatStepButton.click()
     }
-  })
+  }, { signal: listenerAbort.signal })
 
   return {
     renderTurnIndicator,
     closePhaseActionMenu,
     destroy(): void {
+      listenerAbort.abort()
       paymentDialogs.destroy()
     },
   }

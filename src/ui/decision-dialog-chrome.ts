@@ -21,6 +21,7 @@ type RestoreBarState = {
   restoreBtn: HTMLButtonElement
   activeDialog: HTMLDialogElement | null
   onRestore: (() => void) | null
+  onSupersede: (() => void) | null
 }
 
 const restoreBarsByDoc = new WeakMap<Document, RestoreBarState>()
@@ -52,6 +53,7 @@ function getOrCreateRestoreBar(doc: Document): RestoreBarState {
     restoreBtn,
     activeDialog: null,
     onRestore: null,
+    onSupersede: null,
   }
 
   restoreBtn.addEventListener('click', () => {
@@ -59,6 +61,7 @@ function getOrCreateRestoreBar(doc: Document): RestoreBarState {
     const cb = state.onRestore
     state.activeDialog = null
     state.onRestore = null
+    state.onSupersede = null
     bar.hidden = true
     if (dlg) {
       delete dlg.dataset.temporarilyHidden
@@ -74,11 +77,29 @@ function getOrCreateRestoreBar(doc: Document): RestoreBarState {
   return state
 }
 
+export function dismissTemporarilyHiddenDialogs(
+  doc: Document,
+  exceptDialog?: HTMLDialogElement | null,
+): void {
+  const state = restoreBarsByDoc.get(doc)
+  if (state && state.activeDialog && state.activeDialog !== exceptDialog) {
+    const prevDialog = state.activeDialog
+    const prevOnSupersede = state.onSupersede
+    state.activeDialog = null
+    state.onRestore = null
+    state.onSupersede = null
+    state.bar.hidden = true
+    delete prevDialog.dataset.temporarilyHidden
+    prevOnSupersede?.()
+  }
+}
+
 export type DialogHideHandle = {
   hideButton: HTMLButtonElement
   hide: () => void
   restore: () => void
   clearHidden: () => void
+  supersedeOthers: () => void
   isTemporarilyHidden: () => boolean
 }
 
@@ -89,6 +110,7 @@ export function attachDialogHideControl(
   opts?: {
     existingButton?: HTMLButtonElement | null
     cardPreview?: Pick<TargetGalleryPreview, 'clearWithin'>
+    onSupersede?: () => void
   },
 ): DialogHideHandle {
   dialog.classList.add('unified-decision-dialog')
@@ -108,8 +130,13 @@ export function attachDialogHideControl(
     if (state && state.activeDialog === dialog) {
       state.activeDialog = null
       state.onRestore = null
+      state.onSupersede = null
       state.bar.hidden = true
     }
+  }
+
+  const supersedeOthers = () => {
+    dismissTemporarilyHiddenDialogs(doc, dialog)
   }
 
   const restore = () => {
@@ -123,6 +150,7 @@ export function attachDialogHideControl(
 
   const hide = () => {
     if (!dialog.open && !dialog.hasAttribute('open')) return
+    dismissTemporarilyHiddenDialogs(doc, dialog)
     opts?.cardPreview?.clearWithin(dialog)
     dialog.dataset.temporarilyHidden = 'true'
     if (dialog.open && typeof dialog.close === 'function') dialog.close()
@@ -130,6 +158,7 @@ export function attachDialogHideControl(
     const state = getOrCreateRestoreBar(doc)
     state.activeDialog = dialog
     state.onRestore = null
+    state.onSupersede = opts?.onSupersede ?? null
     const title = getTitle().trim() || 'Decision'
     state.labelEl.textContent = `Prompt hidden: ${title}`
     state.bar.hidden = false
@@ -142,6 +171,7 @@ export function attachDialogHideControl(
     hide,
     restore,
     clearHidden,
+    supersedeOthers,
     isTemporarilyHidden: () => dialog.dataset.temporarilyHidden === 'true',
   }
 }

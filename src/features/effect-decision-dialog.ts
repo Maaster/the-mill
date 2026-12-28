@@ -306,6 +306,7 @@ export function createEffectDecisionDialog(deps: EffectDecisionDialogDeps) {
       onOpenKeywordChoice()
       renderKeywordChoice()
       if (!keywordChoiceDialog.open && !keywordChoiceHideCtrl.isTemporarilyHidden()) {
+        keywordChoiceHideCtrl.supersedeOthers()
         keywordChoiceDialog.showModal()
       }
     } else {

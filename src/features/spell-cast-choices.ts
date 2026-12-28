@@ -67,8 +67,56 @@ const CARD_TYPE_REQUIREMENTS: Record<string, RegExp> = {
   requireVehicle: /\bVehicle\b/i,
 }
 
-// Whether a card is worth offering for a target. The server checks the full
-// declaration; this filters out illegal types, controllers, states, and stats on the client.
+const NONCREATURE_SUBTYPES_LOWER = new Set([
+  // Artifact subtypes (CR 205.3g)
+  'attraction', 'blood', 'bobblehead', 'clue', 'contraption', 'equipment', 'food', 'fortification', 'gold',
+  'incubator', 'infinity', 'junk', 'lander', 'map', 'mutagen', 'powerstone', 'spacecraft', 'stone', 'treasure',
+  'vehicle', 'communicator', 'key', 'vibranium', 'luxior', 'heartwood',
+  // Enchantment subtypes (CR 205.3h)
+  'aura', 'background', 'cartouche', 'case', 'class', 'curse', 'plan', 'quest', 'realm', 'role', 'room', 'rune',
+  'saga', 'shard', 'shrine',
+  // Land subtypes (CR 205.3i)
+  'barnyard', 'cave', 'cloud', 'desert', 'forest', 'gate', 'island', 'lair', 'locus', 'mine', 'mountain',
+  'omenpath', 'planet', 'plains', 'power-plant', 'sphere', 'swamp', 'tower', 'town', "ulamog's", "urza's",
+  // Battle subtypes (CR 205.3q) & Spell subtypes (CR 205.3k)
+  'siege', 'control', 'point', 'adventure', 'arcane', 'chorus', 'fire', 'lesson', 'omen', 'trap', 'vengeance',
+  // Planeswalker subtypes (CR 205.3j)
+  'abian', 'ajani', 'aminatou', 'angrath', 'arlinn', 'arzakon', 'ashiok', 'b.o.b.', 'bahamut', 'basri', 'bolas',
+  'calix', 'chandra', 'comet', 'dack', 'dakkon', 'daretti', 'davriel', 'deb', 'dellian', 'dihada', 'domri',
+  'dovin', 'duck', 'dungeon', 'dyfed', 'ellywick', 'elminster', 'elspeth', 'ersta', 'estrid', 'feroz',
+  'freyalise', 'garruk', 'gideon', 'greensleeves', 'grist', 'guff', 'huatli', 'inzerva', 'jace', 'jared',
+  'jaya', 'jeska', 'kaito', 'karn', 'kasmina', 'kaya', 'kiora', 'koth', 'liliana', 'lolth', 'lukka', 'master',
+  'minsc', 'monopoly', 'mordenkainen', 'nahiri', 'narset', 'niko', 'nissa', 'nixilis', 'oko', 'quintorius',
+  'ral', 'rowan', 'saheeli', 'samut', 'sarkhan', 'serra', 'sifa', 'sivitri', 'sorin', 'svega', 'szat', 'tamiyo',
+  'tasha', 'teferi', 'teyo', 'tezzeret', 'thomil', 'tibalt', 'tyvar', 'ugin', 'urza', 'venser', 'vivien',
+  'vraska', 'vronos', 'wanderer', 'will', 'windgrace', 'worzel', 'wrenn', 'xenagos', 'yanggu', 'yanling',
+  'you', 'zariel',
+])
+
+function cardMatchesSubtype(
+  card: FilterCard,
+  typesSection: string,
+  subtypesSection: string,
+  requiredSubtype: string,
+  creatureTypeOnly = false,
+): boolean {
+  const target = requiredSubtype.trim().toLocaleLowerCase('en')
+  if (!target) return false
+  const hasChangeling = (card.keywords ?? []).some((kw) => /^changeling$/i.test(kw))
+  const canHaveCreatureTypes = /\b(?:Creature|Kindred|Tribal)\b/i.test(typesSection)
+  const isCreatureSubtype = creatureTypeOnly || !NONCREATURE_SUBTYPES_LOWER.has(target)
+  if (hasChangeling && isCreatureSubtype && (creatureTypeOnly || canHaveCreatureTypes)) {
+    return true
+  }
+  const subtypeTokens = subtypesSection.split(/\s+/).filter(Boolean).map((w) => w.toLocaleLowerCase('en'))
+  if (subtypeTokens.includes(target)) return true
+  const targetParts = target.split(/\s+/).filter(Boolean)
+  if (targetParts.length > 1) {
+    return subtypeTokens.some((_, idx) =>
+      targetParts.every((part, offset) => subtypeTokens[idx + offset] === part))
+  }
+  return false
+}
 export function matchesTargetRequirements(
   card: FilterCard,
   controllerSeatId: number,
@@ -95,12 +143,10 @@ export function matchesTargetRequirements(
   if (requirements.requireCommander === true && card.isCommander !== true) return false
   if (requirements.requireTapped === true && (card.rotation ?? 0) === 0) return false
   if (requirements.requireUntapped === true && (card.rotation ?? 0) !== 0) return false
-  if (typeof requirements.requireSubtype === 'string') {
-    const hasChangeling = (card.keywords ?? []).some((kw) => /^changeling$/i.test(kw))
-    if (!hasChangeling && !new RegExp(`\\b${requirements.requireSubtype}\\b`, 'i').test(subtypes)) return false
-  }
+  if (typeof requirements.requireSubtype === 'string'
+    && !cardMatchesSubtype(card, types, subtypes, requirements.requireSubtype)) return false
   if (typeof requirements.requireNotSubtype === 'string'
-    && new RegExp(`\\b${requirements.requireNotSubtype}\\b`, 'i').test(subtypes)) return false
+    && cardMatchesSubtype(card, types, subtypes, requirements.requireNotSubtype)) return false
   // "Any target": a creature, planeswalker or battle among the permanents.
   if (requirements.requireAnyDamageTarget === true && !/\b(?:Creature|Planeswalker|Battle)\b/i.test(card.type_line)) return false
   // GT6: "target artifact card with mana value 1 or less".
@@ -116,7 +162,7 @@ export function matchesTargetRequirements(
   if (typeof requirements.requireToughnessAtLeast === 'number' && (!Number.isFinite(toughness) || toughness < requirements.requireToughnessAtLeast)) return false
   // A target filter (`where`), as far as the client can tell.
   if (requirements.where && typeof requirements.where === 'object'
-    && !matchesCostFilter(card, requirements.where as Record<string, unknown>, { sourceId, casterSeatId })) return false
+    && !matchesCostFilter(card, requirements.where as Record<string, unknown>, { sourceId, casterSeatId, controllerSeatId })) return false
   return Object.entries(CARD_TYPE_REQUIREMENTS).every(([requirement, type]) =>
     requirements[requirement] !== true || type.test(card.type_line))
 }
@@ -210,18 +256,18 @@ export function matchesCostFilter(card: FilterCard, filter?: Record<string, unkn
   if (typeof filter.typeLineHas === 'string' && !new RegExp(`\\b${filter.typeLineHas}\\b`, 'i').test(card.type_line)) return false
   if (filter.tapped === true && (card.rotation ?? 0) === 0) return false
   if (filter.untapped === true && (card.rotation ?? 0) !== 0) return false
-  for (const key of ['creatureType', 'subtype']) {
+  for (const key of ['creatureType', 'subtype'] as const) {
     // RV45: a changeling has every creature type (702.73a).
-    if (key === 'creatureType' && (card.keywords ?? []).some((keyword) => /^changeling$/i.test(keyword))) continue
-    if (typeof filter[key] === 'string' && !words(subtypes).some((w) => w.toLocaleLowerCase('en') === String(filter[key]).toLocaleLowerCase('en'))) return false
+    if (typeof filter[key] === 'string'
+      && !cardMatchesSubtype(card, types, subtypes, String(filter[key]), key === 'creatureType')) return false
   }
   if (Array.isArray(filter.anySubtypes) && filter.anySubtypes.length > 0) {
-    const hasChangeling = (card.keywords ?? []).some((keyword) => /^changeling$/i.test(keyword))
-    if (!hasChangeling && !filter.anySubtypes.some((st) => words(subtypes).some((w) => w.toLocaleLowerCase('en') === String(st).toLocaleLowerCase('en')))) {
+    if (!filter.anySubtypes.some((st) => cardMatchesSubtype(card, types, subtypes, String(st)))) {
       return false
     }
   }
-  if (typeof filter.lacksSubtype === 'string' && words(subtypes).includes(filter.lacksSubtype)) return false
+  if (typeof filter.lacksSubtype === 'string'
+    && cardMatchesSubtype(card, types, subtypes, filter.lacksSubtype)) return false
   if (typeof filter.hasColor === 'string' && !(card.colors ?? []).includes(filter.hasColor)) return false
   if (filter.colorless === true && (card.colors ?? []).length > 0) return false
   if (filter.multicolored === true && (card.colors ?? []).length < 2) return false

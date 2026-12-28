@@ -503,26 +503,38 @@ export function createKeywordActivationController(deps: KeywordActivationDeps) {
     cardName: string,
     abilityName: 'crew' | 'saddle' = 'crew',
   ): void {
-    const candidates = ownedSeat()?.battlefieldCards.filter((permanent) =>
-      permanent.id !== cardId
-      && /\bCreature\b/i.test(permanent.type_line)
-      && (permanent.rotation ?? 0) === 0
-      && !(abilityName === 'crew' && /\bcan't crew Vehicles\b/i.test(permanent.oracle_text ?? ''))) ?? []
+    const candidates = ownedSeat()?.battlefieldCards.filter((permanent) => {
+      if (permanent.id === cardId || !/\bCreature\b/i.test(permanent.type_line) || (permanent.rotation ?? 0) !== 0) {
+        return false
+      }
+      if (abilityName === 'crew') {
+        if (permanent.cantCrew === true) return false
+        const hasDerivedStats = typeof permanent.derivedPower === 'number' || permanent.abilitiesRemoved === true
+        if (!hasDerivedStats && /\bcan't crew Vehicles\b/i.test(permanent.oracle_text ?? '')) return false
+      }
+      return true
+    }) ?? []
     if (candidates.length === 0) {
       showTableNotice(`There are no untapped creatures to ${abilityName} ${cardName}.`)
       return
     }
     const label = abilityName === 'crew' ? 'Crew' : 'Saddle'
     const creaturePowerFor = (permanent: BattlefieldCard): { power: number; exact: boolean } => {
-      const hasSpecialCrewValue = /\b(?:crew|saddle)s?\b[\s\S]*\b(?:as though its power|toughness rather than its power)\b/i.test(permanent.oracle_text ?? '')
+      const explicitTapPower = abilityName === 'crew' ? permanent.derivedCrewPower : permanent.derivedSaddlePower
+      if (typeof explicitTapPower === 'number' && Number.isFinite(explicitTapPower)) {
+        return { power: Math.max(0, explicitTapPower), exact: true }
+      }
+      if (typeof permanent.derivedPower === 'number' && Number.isFinite(permanent.derivedPower)) {
+        return { power: Math.max(0, permanent.derivedPower), exact: true }
+      }
+      const hasSpecialCrewValue = permanent.abilitiesRemoved !== true
+        && /\b(?:crew|saddle)s?\b[\s\S]*\b(?:as though its power|toughness rather than its power)\b/i.test(permanent.oracle_text ?? '')
       if (hasSpecialCrewValue) {
-        const t = typeof permanent.derivedToughness === 'number' ? permanent.derivedToughness : Number(permanent.toughness)
-        const p = typeof permanent.derivedPower === 'number' ? permanent.derivedPower : Number(permanent.power)
+        const t = Number(permanent.toughness)
+        const p = Number(permanent.power)
         return { power: Math.max(Number.isFinite(p) ? p : 0, Number.isFinite(t) ? t : 0, amount), exact: false }
       }
-      const p = typeof permanent.derivedPower === 'number'
-        ? permanent.derivedPower
-        : (permanent.power !== undefined ? Number(permanent.power) : NaN)
+      const p = permanent.power !== undefined ? Number(permanent.power) : NaN
       if (!Number.isFinite(p)) return { power: amount, exact: false }
       return { power: Math.max(0, p), exact: true }
     }

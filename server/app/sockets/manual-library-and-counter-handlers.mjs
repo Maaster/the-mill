@@ -68,11 +68,12 @@ export function registerManualLibraryAndCounterHandlers(socket, ctx) {
     }
     const seat = auth.seat
     const sourceSeatId = Number(payload?.sourceSeatId)
-    if (!seats.some((sourceSeat) => sourceSeat.id === sourceSeatId)) {
+    const sourceSeat = seats.find((candidate) => candidate.id === sourceSeatId)
+    if (!sourceSeat) {
       return respond(acknowledge, { ok: false, error: 'That damage source does not exist.' })
     }
 
-    const response = adjustCommanderDamage(seat, sourceSeatId, payload?.source, payload?.delta)
+    const response = adjustCommanderDamage(seat, sourceSeatId, payload?.source, payload?.delta, sourceSeat)
     if (!response.ok) return respond(acknowledge, response)
     ctx.broadcastTable()
     respond(acknowledge, response)

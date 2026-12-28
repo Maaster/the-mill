@@ -243,11 +243,14 @@ export type ZoneCardSnapshot = {
   printedKeywords?: string[]
   derivedPower?: number
   derivedToughness?: number
+  derivedCrewPower?: number
+  derivedSaddlePower?: number
   derivedColors?: string[]
   abilitiesRemoved?: boolean
   isCommander?: boolean
   cantBeTargeted?: boolean
   cantBeEquipped?: boolean
+  cantCrew?: boolean
   activeEffects?: Array<{
     sourceCardId?: string
     sourceName: string
@@ -333,11 +336,14 @@ export type BattlefieldCard = {
   printedKeywords?: string[]
   derivedPower?: number
   derivedToughness?: number
+  derivedCrewPower?: number
+  derivedSaddlePower?: number
   derivedColors?: string[]
   abilitiesRemoved?: boolean
   isCommander?: boolean
   cantBeTargeted?: boolean
   cantBeEquipped?: boolean
+  cantCrew?: boolean
   activeEffects?: Array<{
     sourceCardId?: string
     sourceName: string

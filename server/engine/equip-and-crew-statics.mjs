@@ -30,6 +30,27 @@ export function isPermanentCantBeEquipped(characteristics) {
   return characteristics?.cantBeEquipped === true
 }
 
+export function getPermanentTapPowerForAbility(card, characteristics, abilityName, getCardRuleDefinition) {
+  if (!card || !characteristics || !Number.isSafeInteger(characteristics.power)) return null
+  const valueChanges = (characteristics.tapPowerValues ?? []).filter((change) =>
+    Array.isArray(change?.abilities) && change.abilities.includes(abilityName))
+  const baseValue = valueChanges.some((change) => change.toughness === true) && Number.isSafeInteger(characteristics.toughness)
+    ? characteristics.toughness
+    : characteristics.power
+  const multiplier = valueChanges.reduce(
+    (product, change) => product * (Number.isSafeInteger(change.multiplier) ? change.multiplier : 1),
+    1,
+  )
+  const countedValue = baseValue * multiplier
+  const bonus = valueChanges.reduce((sum, change) => sum + (change.bonus ?? 0), 0)
+    + (abilityName === 'crew' && Number.isSafeInteger(card.crewPowerBonus)
+      ? card.crewPowerBonus
+      : abilityName === 'saddle' && typeof getCardRuleDefinition === 'function'
+        ? (getCardRuleDefinition(card)?.saddlePowerBonus ?? 0)
+        : 0)
+  return countedValue + bonus
+}
+
 // Returns granted equip ability descriptors `{ manaCost, targetSubtype?, granted: true }` for `card`.
 export function getGrantedEquipCosts(seats, turnState, actorSeatId, card, getCardRuleDefinition) {
   const seat = seats.find((candidate) => candidate.id === actorSeatId)

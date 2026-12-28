@@ -108,6 +108,7 @@ const SEAT_SCALAR_KEYS = [
   'isEliminated',
   'speed',
   'commanderDamage',
+  'commanderDamageByCardId',
   'manaCounters',
   'restrictedManaCounters',
   'snowManaCounters',

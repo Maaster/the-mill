@@ -43,6 +43,10 @@ function buildReplayableSeedState(seats, turnState, gameLog, cardCatalog, hidden
       partnerCount: seat.partnerCount ?? 0,
       manaCounters: seat.manaCounters ?? { white: 0, blue: 0, black: 0, red: 0, green: 0, colorless: 0 },
       commanderDamage: seat.commanderDamage ?? {},
+      ...(seat.commanderDamageByCardId && typeof seat.commanderDamageByCardId === 'object'
+        && Object.keys(seat.commanderDamageByCardId).length > 0
+        ? { commanderDamageByCardId: seat.commanderDamageByCardId }
+        : {}),
       commanderCard: seat.commanderCard ? toCompactCardSpec(seat.commanderCard, cardCatalog) : null,
       partnerCommanderCard: seat.partnerCommanderCard ? toCompactCardSpec(seat.partnerCommanderCard, cardCatalog) : null,
       companionCard: seat.companionCard ? toCompactCardSpec(seat.companionCard, cardCatalog) : null,

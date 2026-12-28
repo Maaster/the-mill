@@ -161,6 +161,7 @@ export function createActivationDialog(doc: Document, galleryContext?: DialogGal
   headerActions.className = 'dialog-header-actions'
   const hideCtrl = attachDialogHideControl(doc, dialog, () => title.textContent ?? '', {
     cardPreview: galleryContext?.cardPreview,
+    onSupersede: () => close(),
   })
   const cancel = doc.createElement('button')
   cancel.type = 'button'
@@ -195,6 +196,7 @@ export function createActivationDialog(doc: Document, galleryContext?: DialogGal
 
   function open(text: string) {
     hideCtrl.clearHidden()
+    hideCtrl.supersedeOthers()
     title.textContent = text
     if (!dialog.open) {
       dialog.classList.remove('is-blocker-gallery')
@@ -217,6 +219,7 @@ export function createActivationDialog(doc: Document, galleryContext?: DialogGal
 
   function ask<S extends ActivationStep>(step: S): Promise<StepAnswer<S> | null> {
     hideCtrl.clearHidden()
+    hideCtrl.supersedeOthers()
     galleryContext?.cardPreview?.clearWithin(body)
     dialog.classList.remove('is-blocker-gallery')
     if (!dialog.open) open(title.textContent ?? '')

@@ -112,7 +112,7 @@ export function adjustManaCounter(seat, color, delta) {
   return { ok: true }
 }
 
-export function adjustCommanderDamage(seat, sourceSeatId, source, delta) {
+export function adjustCommanderDamage(seat, sourceSeatId, source, delta, sourceSeat = null) {
   if (!Number.isSafeInteger(sourceSeatId) || sourceSeatId === seat?.id
     || !['commander', 'partner'].includes(source)
     || (delta !== 1 && delta !== -1)) {
@@ -125,6 +125,20 @@ export function adjustCommanderDamage(seat, sourceSeatId, source, delta) {
   if (!Number.isSafeInteger(currentDamage) || currentDamage < 0) sourceDamage[source] = 0
   sourceDamage[source] = Math.max(0, sourceDamage[source] + delta)
   seat.commanderDamage[sourceSeatId] = sourceDamage
+
+  if (sourceSeat && typeof sourceSeat === 'object') {
+    const cmdCardId = source === 'partner'
+      ? (sourceSeat.partnerCommanderCard?.id ?? sourceSeat.commanderIds?.[1])
+      : (sourceSeat.commanderCard?.id ?? sourceSeat.commanderIds?.[0])
+    if (typeof cmdCardId === 'string' && cmdCardId.length > 0) {
+      seat.commanderDamageByCardId ??= {}
+      if (sourceDamage[source] > 0) {
+        seat.commanderDamageByCardId[cmdCardId] = sourceDamage[source]
+      } else {
+        delete seat.commanderDamageByCardId[cmdCardId]
+      }
+    }
+  }
   return { ok: true }
 }
 

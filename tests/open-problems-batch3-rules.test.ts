@@ -2,11 +2,16 @@ import '../server/engine/index.mjs'
 import { beforeAll, describe, expect, it } from 'vitest'
 import { loadCommanderCardMap } from './support/game-fixtures'
 import { familyTable } from './support/family-table'
-import { getBattlefieldTriggeredAbilities, getCardLandRulesDefinition } from '../server/card-rules.mjs'
+import { getBattlefieldTriggeredAbilities, getCardLandRulesDefinition, refreshBattlefieldRuleEffects } from '../server/card-rules.mjs'
 import { resolveCombatDamage } from '../server/combat-rules.mjs'
 import { getSupportedLandRulesMetadata } from '../server/view/land-ability-view.mjs'
 import { describeCostPart } from '../server/engine/cost-labels.mjs'
+import { beginSubgame, finishSubgame } from '../server/engine/subgames.mjs'
+import { createContinuation, runContinuation } from '../server/engine/interpreter.mjs'
 import { performStateBasedActions } from '../server/rules-state.mjs'
+import { serializeSeatsUncached } from '../server/table-view.mjs'
+import { createReplayRecorder, reconstructReplayFrame } from '../server/table/replay-store.mjs'
+import { adjustCommanderDamage } from '../server/table/seat-session.mjs'
 import { getActivatedAbilityContextMenuLabel, type LandActivatedAbility } from '../src/features/ability-labels.ts'
 import { matchesCostFilter, matchesTargetRequirements } from '../src/features/spell-cast-choices.ts'
 
@@ -21,6 +26,9 @@ const CARD_NAMES = [
   'Weatherseed Totem',
   'Izzet Keyrune',
   'Wandering Fumarole',
+  'Hotshot Mechanic',
+  'Giant Ox',
+  'Dress Down',
   'Grizzly Bears',
   'Lightning Bolt',
   'Sol Ring',
@@ -201,5 +209,115 @@ describe('openProblems batch 3 — rules, card normalization, cost/target filter
     expect(matchesTargetRequirements(creature, 1, 1, { requireAnyDamageTarget: true })).toBe(true)
     expect(matchesTargetRequirements(enchantment, 1, 1, { requireEnchantment: true })).toBe(true)
     expect(matchesTargetRequirements(creature, 1, 1, { requireEnchantment: true })).toBe(false)
+
+    // Forwards controllerSeatId into `requirements.where` (`controller: 'you' | 'opponent'`)
+    expect(matchesTargetRequirements(creature, 1, 1, { where: { controller: 'you' } })).toBe(true)
+    expect(matchesTargetRequirements(creature, 2, 1, { where: { controller: 'you' } })).toBe(false)
+    expect(matchesTargetRequirements(creature, 2, 1, { where: { controller: 'opponent' } })).toBe(true)
+    expect(matchesTargetRequirements(creature, 1, 1, { where: { controller: 'opponent' } })).toBe(false)
+
+    // CR 702.73a: Changeling grants all creature types, NOT non-creature subtypes (Equipment, Desert, Gate, Saga, Vehicle).
+    const changeling = {
+      id: 'chg-1',
+      type_line: 'Artifact Creature — Shapeshifter',
+      keywords: ['Changeling'],
+    }
+    expect(matchesTargetRequirements(changeling, 1, 1, { requireSubtype: 'Goblin' })).toBe(true)
+    expect(matchesTargetRequirements(changeling, 1, 1, { requireSubtype: 'Time Lord' })).toBe(true)
+    expect(matchesTargetRequirements(changeling, 1, 1, { requireSubtype: 'Equipment' })).toBe(false)
+    expect(matchesTargetRequirements(changeling, 1, 1, { requireSubtype: 'Desert' })).toBe(false)
+    expect(matchesTargetRequirements(changeling, 1, 1, { requireSubtype: 'Vehicle' })).toBe(false)
+    expect(matchesTargetRequirements(changeling, 1, 1, { requireNotSubtype: 'Human' })).toBe(false)
+    expect(matchesTargetRequirements(changeling, 1, 1, { requireNotSubtype: 'Equipment' })).toBe(true)
+    expect(matchesCostFilter(changeling, { anySubtypes: ['Equipment', 'Gate'] })).toBe(false)
+    expect(matchesCostFilter(changeling, { anySubtypes: ['Elf', 'Wizard'] })).toBe(true)
+    expect(matchesCostFilter(changeling, { lacksSubtype: 'human' })).toBe(false)
+    expect(matchesCostFilter(changeling, { lacksSubtype: 'Equipment' })).toBe(true)
+  })
+
+  it('keeps commanderDamage and commanderDamageByCardId synchronized across manual +/-, replay frames, subgames, and game restart', () => {
+    const game = familyTable(cards) as any
+    const seat1 = game.seats[0]
+    const seat2 = game.seats[1]
+    const cmd = game.put(1, 'Grizzly Bears', 'cmd-sync')
+    cmd.isCommander = true
+    cmd.ownerSeatId = seat1.id
+    seat1.commanderIds = [cmd.id]
+    seat2.commanderDamage = { [seat1.id]: { commander: 20, partner: 0 } }
+    seat2.commanderDamageByCardId = { [cmd.id]: 20 }
+
+    // 1. Manual +/- syncs commanderDamageByCardId with commanderDamage:
+    expect(adjustCommanderDamage(seat2, seat1.id, 'commander', -1, seat1)).toEqual({ ok: true })
+    expect(seat2.commanderDamage[seat1.id].commander).toBe(19)
+    expect(seat2.commanderDamageByCardId[cmd.id]).toBe(19)
+
+    // 2. Replay recorder preserves commanderDamageByCardId in recorded frames:
+    seat2.commanderDamageByCardId['self-cmd'] = 14
+    const recorder = createReplayRecorder({ tableId: 'test-cmd-replay' })
+    recorder.recordFrame({ seats: game.seats, turnState: game.state, gameLog: [], force: true })
+    const reconstructed = reconstructReplayFrame(recorder.toJSON(), 0)
+    const replaySeat2 = reconstructed?.seats.find((s: any) => s.id === seat2.id)
+    expect(replaySeat2?.commanderDamageByCardId?.[cmd.id]).toBe(19)
+    expect(replaySeat2?.commanderDamageByCardId?.['self-cmd']).toBe(14)
+
+    // 3. Subgames (CR 730) reset both commanderDamage and commanderDamageByCardId for the subgame and restore parent state after:
+    for (let i = 0; i < 10; i++) {
+      seat1.mainDeck.push({ ...structuredClone(cards.get('Mountain')), id: `s1-m-${i}`, ownerSeatId: seat1.id })
+      seat2.mainDeck.push({ ...structuredClone(cards.get('Mountain')), id: `s2-m-${i}`, ownerSeatId: seat2.id })
+    }
+    const subRes = beginSubgame(game.seats, game.state, { variant: 'shahrazad' }, [])
+    expect(subRes.ok).toBe(true)
+    expect(seat2.commanderDamage).toEqual({})
+    expect(seat2.commanderDamageByCardId).toEqual({})
+    performStateBasedActions(game.seats, game.state)
+    expect(Boolean(seat2.isEliminated)).toBe(false)
+
+    const finishRes = finishSubgame(game.seats, game.state, seat1.id, [])
+    expect(finishRes.ok).toBe(true)
+    expect(seat2.commanderDamage[seat1.id]?.commander).toBe(19)
+    expect(seat2.commanderDamageByCardId?.[cmd.id]).toBe(19)
+
+    // 4. Game Restart (CR 727, Karn Liberated) clears both commanderDamage and commanderDamageByCardId:
+    runContinuation(
+      {
+        seats: game.seats,
+        turnState: game.state,
+        events: [],
+        bindings: {},
+        stackObject: { controllerSeatId: seat1.id, sourceCardId: cmd.id },
+      },
+      createContinuation([{ op: 'restartGame' }]),
+    )
+    expect(seat2.commanderDamage).toEqual({})
+    expect(seat2.commanderDamageByCardId).toEqual({})
+  })
+
+  it('projects derivedCrewPower and cantCrew (including Dress Down ability removal) in serializeSeatsUncached', () => {
+    const game = familyTable(cards) as any
+    const pilot = game.put(1, 'Hotshot Mechanic', 'hotshot-1')
+    const ox = game.put(1, 'Giant Ox', 'ox-1')
+    refreshBattlefieldRuleEffects(game.seats, game.state)
+
+    const view1 = serializeSeatsUncached(game.seats, game.state, null)
+    const bf1 = view1[0].battlefieldCards
+    const serializedPilot = bf1.find((c: any) => c.id === pilot.id)
+    const serializedOx = bf1.find((c: any) => c.id === ox.id)
+    expect(serializedPilot?.derivedPower).toBe(2)
+    expect(serializedPilot?.derivedCrewPower).toBe(4)
+    expect(serializedOx?.derivedPower).toBe(0)
+    expect(serializedOx?.derivedToughness).toBe(6)
+    expect(serializedOx?.derivedCrewPower).toBe(6)
+
+    // Dress Down removes abilities -> crew power overrides disappear and abilitiesRemoved is true
+    game.put(1, 'Dress Down', 'dress-down-1')
+    refreshBattlefieldRuleEffects(game.seats, game.state)
+    const view2 = serializeSeatsUncached(game.seats, game.state, null)
+    const serializedPilotNoAbil = view2[0].battlefieldCards.find((c: any) => c.id === pilot.id)
+    const serializedOxNoAbil = view2[0].battlefieldCards.find((c: any) => c.id === ox.id)
+    expect(serializedPilotNoAbil?.abilitiesRemoved).toBe(true)
+    expect(serializedPilotNoAbil?.derivedPower).toBe(2)
+    expect(serializedPilotNoAbil?.derivedCrewPower).toBeUndefined()
+    expect(serializedOxNoAbil?.derivedPower).toBe(0)
+    expect(serializedOxNoAbil?.derivedCrewPower).toBeUndefined()
   })
 })

@@ -91,8 +91,14 @@ export function createPromptDialog(doc: Document, galleryContext?: DialogGallery
 
   const headerActions = doc.createElement('div')
   headerActions.className = 'dialog-header-actions'
+  let pendingResolve: ((value: unknown) => void) | null = null
+  let cancelValue: unknown = null
+
   const hideCtrl = attachDialogHideControl(doc, dialog, () => titleEl.textContent ?? '', {
     cardPreview: galleryContext?.cardPreview,
+    onSupersede: () => {
+      if (pendingResolve) settle(cancelValue)
+    },
   })
 
   const closeBtn = doc.createElement('button')
@@ -109,9 +115,6 @@ export function createPromptDialog(doc: Document, galleryContext?: DialogGallery
   panel.append(header, body)
   dialog.append(panel)
   doc.body.append(dialog)
-
-  let pendingResolve: ((value: unknown) => void) | null = null
-  let cancelValue: unknown = null
 
   const settle = (value: unknown) => {
     const resolve = pendingResolve
@@ -134,6 +137,7 @@ export function createPromptDialog(doc: Document, galleryContext?: DialogGallery
   function openModal(title: string, eyebrowText: string, onCancelValue: unknown): void {
     if (pendingResolve) settle(cancelValue)
     hideCtrl.clearHidden()
+    hideCtrl.supersedeOthers()
     dialog.classList.remove('is-blocker-gallery')
     cancelValue = onCancelValue
     eyebrow.textContent = eyebrowText

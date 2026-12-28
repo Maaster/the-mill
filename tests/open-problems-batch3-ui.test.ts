@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { renderAppShell } from '../src/app-shell.ts'
 import type { BattlefieldCard, SeatSnapshot, TurnState } from '../src/models.ts'
-import { createPromptDialog } from '../src/ui/prompt-dialog.ts'
+import { createActivationDialog, createPromptDialog } from '../src/ui/prompt-dialog.ts'
 import { chooseTargetGroupAsync, type TargetGroupChoice } from '../src/features/target-group-prompt.ts'
 import { createKeywordActivationController } from '../src/features/keyword-activation-controller.ts'
 import { createBattlefieldRenderer } from '../src/ui/battlefield-renderer.ts'
@@ -357,6 +357,151 @@ describe('openProblems batch 3 — unified gallery dialogs, Hide button, Crew UI
     expect(emittedEvents).toEqual(['pass-priority'])
 
     controls.destroy()
+    promptDialog.destroy()
+  })
+
+  it('never passes priority on Space while the Judge chat drawer is open, focused, or while a prompt dialog is temporarily hidden', async () => {
+    const store = createTableStore('default')
+    const seats = [makeSeat(1, true), makeSeat(2, false), makeSeat(3, false), makeSeat(4, false)]
+    store.setSeats(seats)
+    store.setTurnState(makeTurnState({ prioritySeatId: 1, step: 'precombatMain' }))
+
+    const emittedEvents: string[] = []
+    const fakeSocket = {
+      connected: true,
+      timeout: () => ({
+        emit: (ev: string, cb?: any) => {
+          emittedEvents.push(ev)
+          if (typeof cb === 'function') cb(null, { ok: true })
+        },
+      }),
+    } as any
+
+    let judgeOpen = false
+    const judgeDrawerEl = document.querySelector<HTMLElement>('#judge-drawer')!
+    const judgeMessagesEl = document.querySelector<HTMLElement>('#judge-messages')!
+    const promptDialog = createPromptDialog(document)
+    const activationDialog = createActivationDialog(document)
+    const controls = createPriorityAndTurnControls({
+      socket: fakeSocket,
+      store,
+      promptDialog,
+      stackPanelController: { render: vi.fn() },
+      judgeDrawer: {
+        isOpen: () => judgeOpen,
+        setOpen: (next: boolean) => {
+          judgeOpen = next
+          judgeDrawerEl.hidden = !next
+        },
+      },
+      applyTwoPlayerFocusView: vi.fn(),
+      showTableNotice: vi.fn(),
+    })
+
+    controls.renderTurnIndicator()
+
+    // 1. Judge chat open (even if #judge-input is disabled/blurred while streaming and keydown fires on window/body):
+    judgeOpen = true
+    judgeDrawerEl.hidden = false
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true }))
+    judgeMessagesEl.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true }))
+    expect(emittedEvents).toEqual([])
+
+    // Closing Judge chat restores Space priority pass when no prompt is hidden:
+    judgeOpen = false
+    judgeDrawerEl.hidden = true
+
+    // 2. Prompt dialog opened and temporarily hidden via Hide button -> Space MUST NOT pass priority!
+    const firstChoice = promptDialog.chooseOne('Equip Improvised Arsenal', 'Choose target:', ['Goldfury Strider'])
+    const hideBtn = document.querySelector<HTMLButtonElement>('[data-testid="prompt-dialog"] [data-testid="dialog-hide-button"]')!
+    hideBtn.click()
+    expect(document.querySelector('dialog[open]')).toBeNull()
+    expect(promptDialog.isOpen).toBe(true)
+
+    const hiddenSpaceEv = new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true })
+    window.dispatchEvent(hiddenSpaceEv)
+    expect(hiddenSpaceEv.defaultPrevented).toBe(false)
+    expect(emittedEvents).toEqual([])
+
+    // 3. Opening a second decision dialog supersedes and cancels the hidden first dialog cleanly (no orphaned state):
+    activationDialog.open("Sensei's Divining Top's ability")
+    await expect(firstChoice).resolves.toBeNull()
+    expect(promptDialog.isOpen).toBe(false)
+    const restoreBar = document.querySelector<HTMLElement>('[data-testid="restore-hidden-dialog"]')!
+    expect(restoreBar.hidden).toBe(true)
+    activationDialog.close()
+
+    // 4. With all dialogs and Judge chat closed, Space passes priority once again:
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: ' ', code: 'Space', bubbles: true, cancelable: true }))
+    await Promise.resolve()
+    expect(emittedEvents).toEqual(['pass-priority'])
+
+    controls.destroy()
+    activationDialog.destroy()
+    promptDialog.destroy()
+  })
+
+  it('uses server-projected derivedCrewPower and cantCrew / abilitiesRemoved in Crew dialog', async () => {
+    const vehicle = makeBattlefieldCard({ id: 'veh-derived', name: 'Hedge Shredder', type_line: 'Artifact — Vehicle' })
+    // 1/3 creature boosted externally to crew as 3 (without printed crew text on itself):
+    const boostedPilot = makeBattlefieldCard({
+      id: 'c-boosted',
+      name: 'Grizzly Bears',
+      power: '1',
+      toughness: '3',
+      derivedPower: 1,
+      derivedToughness: 3,
+      derivedCrewPower: 3,
+    })
+    // Printed "can't crew Vehicles" creature whose abilities were removed by Dress Down:
+    const dressDownCrewer = makeBattlefieldCard({
+      id: 'c-dressdown',
+      name: 'Lazy Golem',
+      oracle_text: "This creature can't crew Vehicles.",
+      power: '3',
+      toughness: '3',
+      derivedPower: 3,
+      abilitiesRemoved: true,
+    })
+    // Creature externally forbidden from crewing:
+    const forbiddenCrewer = makeBattlefieldCard({
+      id: 'c-forbidden',
+      name: 'Grounded Bear',
+      power: '4',
+      toughness: '4',
+      derivedPower: 4,
+      cantCrew: true,
+    })
+
+    const seats = [makeSeat(1, true, { battlefieldCards: [vehicle, boostedPilot, dressDownCrewer, forbiddenCrewer] })]
+    const turnState = makeTurnState()
+    const promptDialog = createPromptDialog(document, {
+      getSeats: () => seats,
+      getTurnState: () => turnState,
+      getSeatDisplayName: (seat) => seat.playerName ?? `Seat ${seat.id}`,
+    })
+
+    const kwController = createKeywordActivationController({
+      socket: { timeout: () => ({ emit: vi.fn() }) } as any,
+      promptDialog,
+      getSeats: () => seats,
+      getTurnState: () => turnState,
+      ownedSeat: () => seats[0],
+      getSeatDisplayName: (seat) => seat.playerName ?? `Seat ${seat.id}`,
+      showTableNotice: vi.fn(),
+      resetCastContext: vi.fn(),
+    })
+
+    kwController.openCrewAbilityDialog(vehicle.id, 3, vehicle.name)
+    const dlg = document.querySelector<HTMLDialogElement>('[data-testid="prompt-dialog"]')!
+    const tiles = [...dlg.querySelectorAll<HTMLButtonElement>('.combat-attacker-gallery .target-gallery-card')]
+    // boostedPilot and dressDownCrewer are offered; forbiddenCrewer is excluded!
+    expect(tiles.map((t) => t.dataset.targetCardId)).toEqual([boostedPilot.id, dressDownCrewer.id])
+
+    const confirmBtn = dlg.querySelector<HTMLButtonElement>('[data-testid="prompt-confirm"]')!
+    tiles[0].click() // derivedCrewPower = 3 satisfies Crew 3!
+    expect(confirmBtn.disabled).toBe(false)
+
     promptDialog.destroy()
   })
 

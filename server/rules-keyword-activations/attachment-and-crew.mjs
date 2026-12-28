@@ -16,6 +16,7 @@ import {
   getGrantedEquipCosts,
   getGrantedSaddleValues,
   hasEquipAsInstant,
+  getPermanentTapPowerForAbility,
   isPermanentCantBeEquipped,
   isPermanentCantCrew,
   recordEquipActivatedThisTurn,
@@ -586,17 +587,10 @@ function activateCrewOrSaddle(ctx) {
   }
   const totalPower = selectedCrewCards.reduce((total, found) => {
     const characteristics = deriveCardCharacteristics(found.card, turnState.continuousEffects ?? [], seats, turnState)
-    const valueChanges = (characteristics.tapPowerValues ?? []).filter((change) => change.abilities.includes(abilityName))
-    const baseValue = valueChanges.some((change) => change.toughness === true) && Number.isSafeInteger(characteristics.toughness)
-      ? characteristics.toughness : characteristics.power
-    const multiplier = valueChanges.reduce((product, change) => product * (Number.isSafeInteger(change.multiplier) ? change.multiplier : 1), 1)
-    const countedValue = baseValue * multiplier
-    return total + (isCreature(found.card, characteristics) && Number.isSafeInteger(characteristics.power)
-      ? countedValue + valueChanges.reduce((sum, change) => sum + (change.bonus ?? 0), 0) + (abilityName === 'crew'
-        && Number.isSafeInteger(found.card.crewPowerBonus)
-        ? found.card.crewPowerBonus
-        : abilityName === 'saddle' ? getCardRuleDefinition(found.card)?.saddlePowerBonus ?? 0 : 0)
-      : 0)
+    const tapPower = isCreature(found.card, characteristics)
+      ? getPermanentTapPowerForAbility(found.card, characteristics, abilityName, getCardRuleDefinition)
+      : null
+    return total + (typeof tapPower === 'number' ? tapPower : 0)
   }, 0)
   if (!crewLoyaltyPayment && (selectedCrewCards.some((found) => {
     const characteristics = deriveCardCharacteristics(found.card, turnState.continuousEffects ?? [], seats, turnState)

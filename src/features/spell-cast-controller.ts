@@ -94,6 +94,12 @@ export function createSpellCastController(deps: SpellCastControllerDeps) {
     {
       existingButton: doc.querySelector<HTMLButtonElement>('#rules-cast-hide'),
       cardPreview,
+      onSupersede: () => {
+        if (activeCastSourceZone !== 'madness') {
+          activeCastCancel?.()
+          resetCastContext()
+        }
+      },
     },
   )
 
@@ -368,6 +374,7 @@ export function createSpellCastController(deps: SpellCastControllerDeps) {
       cardPreview,
     })
     castHideCtrl.clearHidden()
+    castHideCtrl.supersedeOthers()
     if (!shell.dialog.open) shell.dialog.showModal()
   }
 
