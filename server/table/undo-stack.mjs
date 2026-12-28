@@ -14,6 +14,7 @@ const LIVE_SEAT_KEYS = [
   'playerName',
   'playerId',
   'isAi',
+  'aiConfig',
   'autoPassEnabled',
 ]
 

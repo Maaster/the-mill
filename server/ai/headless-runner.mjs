@@ -6,6 +6,7 @@ import { randomUUID } from 'node:crypto'
 import { mkdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
+import { performance } from 'node:perf_hooks'
 import { createTableServer } from '../../server.mjs'
 import { createRng, getCandidateActions } from './bot-core.mjs'
 import { hasPendingInteraction } from '../rules-state/pending-interaction.mjs'
@@ -108,6 +109,32 @@ function writeBugBundle(artifactsDir, bundle) {
   return filePath
 }
 
+export function computeLatencyStats(samplesMs = []) {
+  if (!Array.isArray(samplesMs) || samplesMs.length === 0) {
+    return { count: 0, totalMs: 0, avgMs: 0, p50Ms: 0, p95Ms: 0, maxMs: 0 }
+  }
+  const sorted = [...samplesMs].map((v) => Math.max(0, Number(v) || 0)).sort((a, b) => a - b)
+  const count = sorted.length
+  const totalMs = sorted.reduce((sum, v) => sum + v, 0)
+  const percentile = (p) => {
+    const idx = Math.min(count - 1, Math.max(0, Math.ceil(p * count) - 1))
+    return Number(sorted[idx].toFixed(3))
+  }
+  return {
+    count,
+    totalMs: Number(totalMs.toFixed(3)),
+    avgMs: Number((totalMs / count).toFixed(3)),
+    p50Ms: percentile(0.5),
+    p95Ms: percentile(0.95),
+    maxMs: Number(sorted[count - 1].toFixed(3)),
+  }
+}
+
+function formatPolicyLabel(p) {
+  if (typeof p === 'function') return p.name || 'custom'
+  return String(p ?? 'v1')
+}
+
 export async function runHeadlessGame({
   serverUrl,
   serverRef = null,
@@ -116,6 +143,9 @@ export async function runHeadlessGame({
   deck2 = null,
   seed = 1,
   policy = 'v1',
+  policies = null,
+  seatPolicies = null,
+  startingSeatId: requestedStartingSeatId = null,
   maxTurns = 35,
   maxActionsPerTurn = 120,
   maxTotalActions = 1500,
@@ -131,6 +161,21 @@ export async function runHeadlessGame({
     throw new Error(`runHeadlessGame requires 2 to 4 decks (received ${seatDecks.length}).`)
   }
   const deckNames = seatDecks.map((d) => d.deckName)
+  const rawSeatPolicies = Array.isArray(policies)
+    ? policies
+    : Array.isArray(seatPolicies)
+      ? seatPolicies
+      : null
+  const resolvedSeatPolicies = seatDecks.map((_, idx) =>
+    rawSeatPolicies && rawSeatPolicies[idx] !== undefined && rawSeatPolicies[idx] !== null
+      ? rawSeatPolicies[idx]
+      : policy)
+  const policyLabels = resolvedSeatPolicies.map(formatPolicyLabel)
+  const decisionTimesMsBySeat = Object.fromEntries(seatDecks.map((_, idx) => [idx + 1, []]))
+  const buildDecisionLatencyBySeat = () =>
+    Object.fromEntries(
+      Object.entries(decisionTimesMsBySeat).map(([sid, samples]) => [sid, computeLatencyStats(samples)]),
+    )
 
   const rng = createRng(seed)
   const startedAt = Date.now()
@@ -171,12 +216,15 @@ export async function runHeadlessGame({
       outcome: 'error',
       seed,
       players: seatDecks.length,
+      policies: policyLabels,
       deckNames,
       deck1Name: deckNames[0],
       deck2Name: deckNames[1],
       turnNumber: bundle.turnNumber,
       totalActions: actionHistory.length,
       durationMs: Date.now() - startedAt,
+      decisionLatencyBySeat: buildDecisionLatencyBySeat(),
+      decisionTimesMsBySeat,
       errorKind: kind,
       errorSignature,
       error: errorMessage,
@@ -199,7 +247,7 @@ export async function runHeadlessGame({
 
     for (let i = 0; i < seatDecks.length; i += 1) {
       const conn = await connectBotSocket(serverUrl, { timeoutMs: stepTimeoutMs })
-      clients.push({ seatId: i + 1, deck: seatDecks[i], ...conn })
+      clients.push({ seatId: i + 1, deck: seatDecks[i], policy: resolvedSeatPolicies[i], ...conn })
     }
 
     // Claim seats 1..N
@@ -229,7 +277,10 @@ export async function runHeadlessGame({
     }
 
     // Start rules-enabled game
-    const startingSeatId = rng.pick(clients.map((c) => c.seatId))
+    const startingSeatId = Number.isInteger(requestedStartingSeatId)
+      && clients.some((c) => c.seatId === requestedStartingSeatId)
+      ? requestedStartingSeatId
+      : rng.pick(clients.map((c) => c.seatId))
     const startRes = await emitAck(clients[0].socket, 'start-game', { startingSeatId }, setupTimeoutMs)
     if (!startRes?.ok) return makeFailure('start-game-failed', startRes?.error ?? 'Unable to start game')
 
@@ -250,19 +301,25 @@ export async function runHeadlessGame({
       const ts = st?.turnState
       if (!ts) return makeFailure('missing-turn-state', 'Client never received turn-state')
       if (ts.gameOver) {
+        const winnerSeatId = ts.winnerSeatId ?? null
         return {
           ok: true,
           outcome: 'completed',
           seed,
           players: seatDecks.length,
+          startingSeatId,
+          policies: policyLabels,
           deckNames,
           deck1Name: deckNames[0],
           deck2Name: deckNames[1],
-          winnerSeatId: ts.winnerSeatId ?? null,
+          winnerSeatId,
+          winnerPolicy: winnerSeatId ? (policyLabels[winnerSeatId - 1] ?? null) : null,
           turnNumber: ts.turnNumber ?? 0,
           totalActions,
           durationMs: Date.now() - startedAt,
           rejectedCount: rejectedActions.length,
+          decisionLatencyBySeat: buildDecisionLatencyBySeat(),
+          decisionTimesMsBySeat,
         }
       }
       if ((ts.turnNumber ?? 0) > maxTurns) {
@@ -271,14 +328,19 @@ export async function runHeadlessGame({
           outcome: 'turn-limit-draw',
           seed,
           players: seatDecks.length,
+          startingSeatId,
+          policies: policyLabels,
           deckNames,
           deck1Name: deckNames[0],
           deck2Name: deckNames[1],
           winnerSeatId: null,
+          winnerPolicy: null,
           turnNumber: ts.turnNumber ?? 0,
           totalActions,
           durationMs: Date.now() - startedAt,
           rejectedCount: rejectedActions.length,
+          decisionLatencyBySeat: buildDecisionLatencyBySeat(),
+          decisionTimesMsBySeat,
         }
       }
 
@@ -318,19 +380,22 @@ export async function runHeadlessGame({
 
       let chosenEntry = null
       for (const client of orderedClients) {
+        const selectStart = performance.now()
         const action = selectBotAction({
           seats: client.state.seats,
           turnState: client.state.turnState,
           seatId: client.seatId,
           rng,
-          policy,
+          policy: client.policy,
           failedActionKeys,
           activationCounts,
           payCostAttempts,
           mulligansTaken: mulligansTaken[client.seatId],
           forcePass,
         })
+        const selectElapsedMs = performance.now() - selectStart
         if (action) {
+          decisionTimesMsBySeat[client.seatId]?.push(Number(selectElapsedMs.toFixed(3)))
           chosenEntry = { client, action }
           break
         }
@@ -475,14 +540,19 @@ export async function runHeadlessGame({
       outcome: 'action-limit-draw',
       seed,
       players: seatDecks.length,
+      startingSeatId,
+      policies: policyLabels,
       deckNames,
       deck1Name: deckNames[0],
       deck2Name: deckNames[1],
       winnerSeatId: null,
+      winnerPolicy: null,
       turnNumber: firstState()?.turnState?.turnNumber ?? 0,
       totalActions,
       durationMs: Date.now() - startedAt,
       rejectedCount: rejectedActions.length,
+      decisionLatencyBySeat: buildDecisionLatencyBySeat(),
+      decisionTimesMsBySeat,
     }
   } catch (error) {
     return makeFailure('unhandled-exception', error instanceof Error ? `${error.message}\n${error.stack}` : String(error))
@@ -508,6 +578,8 @@ export async function runHeadlessBatch({
   games = 10,
   players = 2,
   policy = 'v1',
+  policies = null,
+  seatPolicies = null,
   seed = 1,
   maxTurns = 35,
   maxActionsPerTurn = 120,
@@ -559,6 +631,8 @@ export async function runHeadlessBatch({
         decks: seatDecks,
         seed: gameSeed,
         policy,
+        policies,
+        seatPolicies,
         maxTurns,
         maxActionsPerTurn,
         maxTotalActions,
@@ -596,6 +670,9 @@ export async function runHeadlessBatch({
     errorsBySignature.set(sig, entry)
   }
 
+  const allDecisionSamples = results.flatMap((r) =>
+    Object.values(r.decisionTimesMsBySeat ?? {}).flat())
+
   const summary = {
     games: results.length,
     completed: results.filter((r) => r.outcome === 'completed').length,
@@ -603,6 +680,7 @@ export async function runHeadlessBatch({
     actionLimitDraws: results.filter((r) => r.outcome === 'action-limit-draw').length,
     errors: results.filter((r) => !r.ok).length,
     uniqueErrors: [...errorsBySignature.values()].sort((a, b) => b.count - a.count),
+    decisionLatency: computeLatencyStats(allDecisionSamples),
     results,
   }
   return summary

@@ -1,7 +1,7 @@
 {
   "name": "the-mill",
   "private": true,
-  "version": "1.2.5",
+  "version": "1.3.0",
   "type": "module",
   "scripts": {
     "dev": "concurrently -k -s first \"node --watch server.mjs\" \"vite --host 0.0.0.0\"",
@@ -11,6 +11,7 @@
     "test:prune-fixtures": "node scripts/prune-test-definitions.mjs",
     "test:e2e": "node scripts/run-e2e.mjs",
     "ai:selfplay": "node scripts/ai-selfplay.mjs",
+    "ai:benchmark": "node scripts/ai-benchmark.mjs",
     "ai:selfplay:ui": "node scripts/ai-ui-selfplay.mjs",
     "mass-test": "node scripts/mass-test/run.mjs",
     "build": "tsc && vite build",

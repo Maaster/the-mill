@@ -272,6 +272,14 @@ export function renderSeatAndInspectDialogsTemplate(): string {
         </select>
       </div>
       <div class="single-card-import">
+        <label class="single-card-label" for="ai-difficulty-select">DIFFICULTY</label>
+        <select class="card-name-input" id="ai-difficulty-select" data-testid="ai-difficulty-select">
+          <option value="easy">Easy — Casual</option>
+          <option value="medium" selected>Medium — Tactical</option>
+          <option value="hard">Hard — Lookahead</option>
+        </select>
+      </div>
+      <div class="single-card-import">
         <label class="single-card-label" for="ai-seat-name">AI NAME (OPTIONAL)</label>
         <input class="card-name-input" id="ai-seat-name" type="text" maxlength="32" placeholder="Leave blank to use deck name" />
       </div>

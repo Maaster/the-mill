@@ -70,7 +70,11 @@ export function evaluatePermanentThreat(card, seat = null) {
     score += 1.0
   }
 
-  if (seat?.commanderCard?.name && card.name === seat.commanderCard.name) {
+  if (
+    card.isCommander === true
+    || (seat?.commanderCard?.name && card.name === seat.commanderCard.name)
+    || (seat?.partnerCommanderCard?.name && card.name === seat.partnerCommanderCard.name)
+  ) {
     score += 3.5
   }
   return score

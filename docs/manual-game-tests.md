@@ -70,4 +70,8 @@ Agents: add an entry (via your batch record in `docs/batches/`) only when a chan
 23. Discard a Madness card (e.g. `Fiery Temper` or `Basking Rootwalla`) to `Faithless Looting` or `Lightning Storm`: verify the card moves visibly to Exile while a `Madness — ...` triggered ability appears on the stack for responses before the cast-for-Madness prompt opens.
 24. Control `Fist of Suns` in a Commander game and open the cast dialog for your Commander from the Command Zone (or cast `Elder Deep-Fiend` with a face-down creature on board): verify the **Pay `{W}{U}{B}{R}{G}` with Fist of Suns** checkbox appears for your Commander, and the **Emerge** dropdown lists your face-down creature.
 
+## Multi-Tier AI Difficulty Selector & HUD Badges (v1.3.0)
+
+25. Click **+ AI** on an open seat in the table switcher to open **Add AI opponent**: verify the **Difficulty** dropdown defaults to **Medium — Tactical** and offers **Easy — Casual** and **Hard — Lookahead**, add AI opponents at different tiers, confirm compact `Easy` / `Med` / `Hard` badges appear on the table switcher and `AI · <Tier>` appears on the Homescreen lobby card, and play a few turns against a **Hard** AI opponent to confirm UI responsiveness remains smooth while the worker thread computes lookahead moves.
+
 <!-- batches:end -->

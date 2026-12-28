@@ -149,10 +149,24 @@ export function collectAiManaSources(seats, seat, { allowDownside = false, turnS
     return getLandManaAbilityChoices(card)
   }
 
+  const autoTapContext = {
+    includeActivatedManaAbilities: true,
+    seats: Array.isArray(seats) ? seats : [],
+    turnNumber: turnState?.turnNumber,
+  }
+  const filteredSeat = {
+    ...seat,
+    battlefieldCards: (seat?.battlefieldCards ?? []).filter((c) => !hasSummoningSickness(c, turnState)),
+  }
+
   if (!allowDownside) {
-    const sources = collectAutoTapSources(seat, getChoices, isAvailable)
+    const sources = collectAutoTapSources(filteredSeat, getChoices, isAvailable, autoTapContext)
     return { sources, optionMetaByKey: new Map() }
   }
+
+  const activatedSourcesById = new Map(
+    collectAutoTapSources(filteredSeat, () => [], () => false, autoTapContext).map((src) => [src.cardId, src]),
+  )
 
   const sources = []
   const optionMetaByKey = new Map()
@@ -198,7 +212,11 @@ export function collectAiManaSources(seats, seat, { allowDownside = false, turnS
       }
     })
 
-    if (eligible.length === 0) continue
+    if (eligible.length === 0) {
+      const actSrc = activatedSourcesById.get(card.id)
+      if (actSrc) sources.push(actSrc)
+      continue
+    }
 
     const isLand = /\bLand\b/i.test(card.type_line ?? '')
     const isBasicLand = /\bBasic\b/i.test(card.type_line ?? '') && isLand
@@ -357,11 +375,14 @@ function enrichSelections(selections, optionMetaByKey, seat) {
         ? card.triggeredManaColorChoices.flatMap((choice) =>
             Array.from({ length: choice.amount ?? 1 }, () => choice.colors?.[0] ?? 'green'))
         : undefined)
+    const chosenColor = sel.chosenManaColor ?? meta?.manaColor
     return {
       cardId: sel.cardId,
       manaOptionIndex: sel.manaOptionIndex,
       colors: sel.colors,
-      ...(meta?.manaColor ? { manaColor: meta.manaColor } : {}),
+      ...(sel.kind ? { kind: sel.kind } : {}),
+      ...(typeof sel.abilityIndex === 'number' ? { abilityIndex: sel.abilityIndex } : {}),
+      ...(chosenColor ? { manaColor: chosenColor, chosenManaColor: chosenColor } : {}),
       ...(triggeredManaColors ? { triggeredManaColors } : {}),
     }
   })

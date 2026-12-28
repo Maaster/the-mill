@@ -3,6 +3,8 @@
 import type { ManaColor } from './card-abilities.ts'
 import type { LibrarySearchCard, ScryfallCard } from './cards.ts'
 import type {
+  AiDifficulty,
+  AiPolicyId,
   InspectionResolution,
   PendingCascade,
   PendingDiscover,
@@ -14,12 +16,15 @@ import type {
   TurnState,
 } from './game-state.ts'
 
+export type { AiDifficulty, AiPolicyId }
+
 export type TableStatus = 'active' | 'paused' | 'completed'
 
 export type TableSeatSummary = {
   id: number
   occupied: boolean
   isAi: boolean
+  aiDifficulty?: AiDifficulty | null
   playerName: string | null
   commanderName: string | null
   lifeTotal: number

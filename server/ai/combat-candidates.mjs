@@ -4,11 +4,18 @@
 import {
   getCardPower,
   getCardToughness,
+  getEffectivePower,
+  getEffectiveToughness,
   hasKeyword,
   isCreature,
   isSummoningSick,
   isUntapped,
 } from './ai-card-helpers.mjs'
+import {
+  canCreatureBlockAttacker,
+  planBlockerDamageOrder,
+  simulateMultiBlockExchange,
+} from './combat-solver.mjs'
 
 function isCardForcedToAttack(card, turnState, failedKeys) {
   if (!card) return false
@@ -24,7 +31,7 @@ function isCardForcedToAttack(card, turnState, failedKeys) {
     || failedKeys.has('pass-priority:combat-decl')
 }
 
-export function getCombatActions(seats, turnState, seat, rng, failedKeys) {
+export function getCombatActions(seats, turnState, seat, rng, failedKeys, options = {}) {
   void rng
   const actions = []
 
@@ -178,17 +185,59 @@ export function getCombatActions(seats, turnState, seat, rng, failedKeys) {
       )
 
       for (const { attack, card: attacker } of incomingAttackers) {
-        const attackerFlying = hasKeyword(attacker, 'Flying')
-        const attackerMenace = hasKeyword(attacker, 'Menace')
+        const attackerMenace = hasKeyword(attacker, 'Menace') || (turnState.menaceAttackerIds ?? []).includes(attack.cardId)
         const currentBlockers = blockerCountsByAttacker.get(attack.cardId) ?? 0
         const hasProvokedHere = availableBlockers.some((b) => provokedPairs.has(`${b.id}:${attack.cardId}`))
-        if (!hasProvokedHere && currentBlockers >= (attackerMenace ? 2 : 1)) continue
+        const maxBlockers = options?.maxBlockersPerAttacker ?? 5
+        if (!hasProvokedHere && currentBlockers >= maxBlockers) continue
 
-        const eligible = availableBlockers.filter((blocker) => {
-          if (attackerFlying && !hasKeyword(blocker, 'Flying') && !hasKeyword(blocker, 'Reach')) return false
-          return !failedKeys.has(`block:${blocker.id}:${attack.cardId}`)
-        })
+        let eligible = availableBlockers.filter((blocker) => (
+          canCreatureBlockAttacker(attacker, blocker, {
+            defendingSeat: seat,
+            attackingSeat: activeSeat,
+            turnState,
+          }) && !failedKeys.has(`block:${blocker.id}:${attack.cardId}`)
+        ))
         if (attackerMenace && currentBlockers === 0 && eligible.length < 2) continue
+
+        if (!hasProvokedHere && currentBlockers >= (attackerMenace ? 2 : 1)) {
+          const assignedBlockerCards = (turnState.blockers ?? [])
+            .filter((b) => b.attackerId === attack.cardId)
+            .map((b) => (seat.battlefieldCards ?? []).find((c) => c.id === b.cardId))
+            .filter(Boolean)
+          const currentEx = simulateMultiBlockExchange(attacker, assignedBlockerCards, {
+            attackingSeat: activeSeat,
+            defendingSeat: seat,
+          })
+          const attackerTrample = hasKeyword(attacker, 'Trample')
+          const attackerIndestructible = hasKeyword(attacker, 'Indestructible')
+
+          if (options?.allowMultiBlock === true) {
+            if (currentEx.attackerDies && currentEx.deadBlockerIds.length === 0 && currentEx.trampleDamage === 0) {
+              continue
+            }
+          } else {
+            const needsMoreToKill = !currentEx.attackerDies && !attackerIndestructible
+            const needsTrampleAbsorb = attackerTrample && currentEx.trampleDamage > 0
+            if (!needsMoreToKill && !needsTrampleAbsorb) continue
+
+            if (needsMoreToKill && !needsTrampleAbsorb) {
+              const assignedStrike = assignedBlockerCards.reduce(
+                (s, c) => s + getEffectivePower(c) * (hasKeyword(c, 'Double strike') ? 2 : 1),
+                0,
+              )
+              const eligibleStrike = eligible.reduce(
+                (s, c) => s + getEffectivePower(c) * (hasKeyword(c, 'Double strike') ? 2 : 1),
+                0,
+              )
+              const anyDt = eligible.some((c) => hasKeyword(c, 'Deathtouch'))
+              if (!anyDt && assignedStrike + eligibleStrike < getEffectiveToughness(attacker)) {
+                continue
+              }
+              eligible = eligible.filter((c) => getEffectivePower(c) > 0 || hasKeyword(c, 'Deathtouch'))
+            }
+          }
+        }
 
         for (const blocker of eligible) {
           const actionKey = `block:${blocker.id}:${attack.cardId}`
@@ -212,6 +261,7 @@ export function getCombatActions(seats, turnState, seat, rng, failedKeys) {
   // Order multiple combat blockers (active seat during declareBlockers)
   if (turnState.step === 'declareBlockers' && turnState.activeSeatId === seat.id
     && turnState.prioritySeatId === seat.id) {
+    const optimalOrders = planBlockerDamageOrder(seats, turnState, seat.id)
     for (const attack of turnState.attackers ?? []) {
       const assigned = (turnState.blockers ?? [])
         .filter((b) => b.attackerId === attack.cardId)
@@ -219,10 +269,11 @@ export function getCombatActions(seats, turnState, seat, rng, failedKeys) {
       if (assigned.length >= 2 && (!Array.isArray(attack.blockerOrder) || attack.blockerOrder.length !== assigned.length)) {
         const actionKey = `order-blockers:${attack.cardId}`
         if (!failedKeys.has(actionKey)) {
+          const orderedIds = optimalOrders.get(attack.cardId) ?? assigned
           actions.push({
             kind: 'order-combat-blockers',
             event: 'order-combat-blockers',
-            payload: { attackerId: attack.cardId, blockerIds: assigned },
+            payload: { attackerId: attack.cardId, blockerIds: orderedIds },
             actionKey,
             label: `Order ${assigned.length} blockers on ${attack.cardId}`,
             weight: 90,

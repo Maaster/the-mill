@@ -6,13 +6,14 @@
 import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { getBuiltinFallbackDecks, loadDeckPool } from './deck-loader.mjs'
-import { createRng } from './bot-core.mjs'
+import { createRng, resolveAiSeatConfig } from './bot-core.mjs'
 import {
   buildStateFingerprint,
   connectBotSocket,
   emitAck,
   executeActionWithRetries,
   selectBotAction,
+  selectBotActionAsync,
 } from './socket-bot-driver.mjs'
 
 const MAX_SAME_FP_ATTEMPTS = 25
@@ -265,28 +266,30 @@ export function createAiSeatManager({
         return
       }
 
-      const action = selectBotAction({
-        seats: sView,
-        turnState: tView,
-        seatId,
-        rng: bot.rng,
-        policy: bot.policy,
-        failedActionKeys: bot.failedActionKeys,
-        activationCounts: bot.activationCounts,
-        payCostAttempts: bot.payCostAttempts,
-        mulligansTaken: bot.mulligansTaken,
-        forcePass: bot.actionsThisTurn >= 60,
-      })
-      if (!action) {
-        if (bot.consecutiveRejections > 0 || bot.failedActionKeys.size > 0) {
-          haltUntilNewState(fp)
-        }
-        return
-      }
-
       bot.busy = true
       const preVersionTag = getVersionTag()
       try {
+        const action = await selectBotActionAsync({
+          seats: sView,
+          turnState: tView,
+          seatId,
+          rng: bot.rng,
+          policy: bot.policy,
+          failedActionKeys: bot.failedActionKeys,
+          activationCounts: bot.activationCounts,
+          payCostAttempts: bot.payCostAttempts,
+          mulligansTaken: bot.mulligansTaken,
+          forcePass: bot.actionsThisTurn >= 60,
+        })
+        if (bot.stopped || startEpoch !== lifecycleEpoch) return
+        if (getVersionTag() !== preVersionTag) return
+        if (!action) {
+          if (bot.consecutiveRejections > 0 || bot.failedActionKeys.size > 0) {
+            haltUntilNewState(fp)
+          }
+          return
+        }
+
         bot.sameFpCount += 1
         bot.actionsThisTurn += 1
         if (action.kind === 'mulligan') bot.mulligansTaken += 1
@@ -376,10 +379,15 @@ export function createAiSeatManager({
     deckSource = 'random',
     deckId = null,
     aiName = null,
-    policy = 'v1',
+    difficulty = undefined,
+    policy = undefined,
     stepDelayMs = defaultStepDelayMs,
     seed = null,
   } = {}) {
+    const { policy: resolvedPolicy, difficulty: resolvedDifficulty } = resolveAiSeatConfig({
+      difficulty,
+      policy,
+    })
     const id = Number(seatId)
     if (!Number.isInteger(id) || id < 1 || id > seats.length) {
       return { ok: false, error: 'Choose a valid seat (1-4).' }
@@ -410,7 +418,7 @@ export function createAiSeatManager({
       const sessionRes = await connectAndCreateBotSession({
         seatId: id,
         serverUrl,
-        policy,
+        policy: resolvedPolicy,
         stepDelayMs,
         seed,
         startEpoch,
@@ -432,7 +440,8 @@ export function createAiSeatManager({
 
       // Mark seat as AI BEFORE import-deck so server skips saving duplicate saved-decks entries
       const appliedAiConfig = {
-        policy,
+        policy: resolvedPolicy,
+        difficulty: resolvedDifficulty,
         stepDelayMs: Math.max(10, Number(stepDelayMs ?? defaultStepDelayMs) || 450),
         deckName: deck.deckName,
       }
@@ -477,6 +486,8 @@ export function createAiSeatManager({
         seatId: id,
         playerName: seat.playerName,
         deckName: deck.deckName,
+        policy: resolvedPolicy,
+        difficulty: resolvedDifficulty,
       }
     } finally {
       pendingSeatAdditions.delete(id)
@@ -549,8 +560,14 @@ export function createAiSeatManager({
     const startEpoch = lifecycleEpoch
     pendingSeatAdditions.add(id)
     try {
-      const policy = typeof seat.aiConfig?.policy === 'string' ? seat.aiConfig.policy : 'v1'
+      const { policy, difficulty } = resolveAiSeatConfig({
+        difficulty: seat.aiConfig?.difficulty,
+        policy: typeof seat.aiConfig?.policy === 'string' ? seat.aiConfig.policy : 'v1',
+      })
       const stepDelayMs = Math.max(10, Number(seat.aiConfig?.stepDelayMs ?? defaultStepDelayMs) || 450)
+      if (seat.aiConfig && typeof seat.aiConfig === 'object') {
+        seat.aiConfig = { ...seat.aiConfig, policy, difficulty }
+      }
 
       const sessionRes = await connectAndCreateBotSession({
         seatId: id,
@@ -575,7 +592,7 @@ export function createAiSeatManager({
 
       seat.isAi = true
       activate()
-      return { ok: true, seatId: id, playerName: seat.playerName }
+      return { ok: true, seatId: id, playerName: seat.playerName, policy, difficulty }
     } finally {
       pendingSeatAdditions.delete(id)
     }

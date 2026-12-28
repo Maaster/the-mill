@@ -1,5 +1,18 @@
+import type { AiDifficulty } from '../../shared/types/game-state.ts'
 import type { Player, SeatSnapshot, TurnState } from '../models.ts'
 import { formatSeatDisplayName } from '../domain/card-lookup.ts'
+
+export function formatAiDifficultyShort(difficulty: AiDifficulty | null | undefined): string | null {
+  if (difficulty === 'easy') return 'Easy'
+  if (difficulty === 'medium') return 'Med'
+  if (difficulty === 'hard') return 'Hard'
+  return null
+}
+
+export function formatAiBadgeLabel(difficulty: AiDifficulty | null | undefined): string {
+  const short = formatAiDifficultyShort(difficulty)
+  return short ? `AI · ${short}` : 'AI'
+}
 
 type CommanderAvatarInfo = {
   imageUrl: string | null
@@ -15,6 +28,8 @@ export type SwitcherSeatViewModel = {
   color: string
   occupied: boolean
   isAi: boolean
+  aiDifficulty: AiDifficulty | null
+  aiBadgeLabel: string
   isMine: boolean
   isEliminated: boolean
   isBottomSeat: boolean
@@ -125,6 +140,9 @@ export function resolveVisibleSeats(
     const player = players[seat.id - 1]
     const displayName = getSeatLabel(seat, players)
     const hasCustomName = Boolean(seat.playerName && seat.playerName !== `Player ${seat.id}`)
+    const isAi = seat.isAi === true
+    const aiDifficulty = isAi ? (seat.aiDifficulty ?? null) : null
+    const aiBadgeLabel = isAi ? formatAiBadgeLabel(aiDifficulty) : ''
     return {
       seatId: seat.id,
       seatLabel: player?.seat ?? `Seat ${seat.id}`,
@@ -132,7 +150,9 @@ export function resolveVisibleSeats(
       hasCustomName,
       color: player?.color ?? 'mint',
       occupied: seat.occupied,
-      isAi: seat.isAi === true,
+      isAi,
+      aiDifficulty,
+      aiBadgeLabel,
       isMine: seat.isMine,
       isEliminated: seat.isEliminated,
       isBottomSeat: seat.id === bottomSeatId,

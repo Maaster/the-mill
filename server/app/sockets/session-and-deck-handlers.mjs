@@ -508,7 +508,8 @@ export function registerSessionAndDeckHandlers(socket, ctx) {
       deckSource: payload?.deckSource ?? 'random',
       deckId: payload?.deckId ?? null,
       aiName: payload?.aiName ?? null,
-      policy: payload?.policy === 'v0' ? 'v0' : 'v1',
+      difficulty: payload?.difficulty,
+      policy: payload?.policy,
       stepDelayMs: payload?.stepDelayMs,
     })
     if (response.ok) {

@@ -279,6 +279,11 @@ export function hydrateSavedSeats(savedSeats, defaultSeats) {
         ? {
           aiConfig: {
             policy: typeof savedSeat.aiConfig.policy === 'string' ? savedSeat.aiConfig.policy.slice(0, 32) : 'v1',
+            difficulty: ['easy', 'medium', 'hard'].includes(savedSeat.aiConfig.difficulty)
+              ? savedSeat.aiConfig.difficulty
+              : (['easy', 'medium', 'hard'].includes(savedSeat.aiConfig.policy)
+                ? savedSeat.aiConfig.policy
+                : null),
             ...(Number.isFinite(savedSeat.aiConfig.stepDelayMs) && savedSeat.aiConfig.stepDelayMs >= 10
               ? { stepDelayMs: Math.min(10000, Math.floor(savedSeat.aiConfig.stepDelayMs)) }
               : {}),
@@ -468,7 +473,7 @@ export function serializeSeatsForSave(seats) {
     ...(typeof seat.playerId === 'string' && seat.playerId ? { playerId: seat.playerId } : {}),
     ...(seat.isAi === true ? { isAi: true } : {}),
     ...(seat.isAi === true && seat.aiConfig && typeof seat.aiConfig === 'object'
-      ? { aiConfig: seat.aiConfig }
+      ? { aiConfig: { ...seat.aiConfig } }
       : {}),
     ...(typeof seat.autoPassEnabled === 'boolean' ? { autoPassEnabled: seat.autoPassEnabled } : {}),
     isEliminated: seat.isEliminated === true,
