@@ -200,6 +200,7 @@ export function createDefaultSeat(id) {
     restrictedManaCounters: {},
     landManaProvenance: [],
     commanderDamage: {},
+    commanderDamageByCardId: {},
     lifeTotal: 40,
     poisonCounters: 0,
     energyCounters: 0,

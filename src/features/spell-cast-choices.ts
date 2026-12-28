@@ -53,12 +53,22 @@ export function allowsUntargetedMode(spell: Pick<RulesSpellSummary, 'modes'> | u
 
 const CARD_TYPE_REQUIREMENTS: Record<string, RegExp> = {
   requireCreature: /\bCreature\b/i, requireArtifact: /\bArtifact\b/i, requireEnchantment: /\bEnchantment\b/i,
-  requireLand: /\bLand\b/i, requirePlaneswalker: /\bPlaneswalker\b/i, requireInstant: /\bInstant\b/i,
-  requireSorcery: /\bSorcery\b/i,
+  requireLand: /\bLand\b/i, requirePlaneswalker: /\bPlaneswalker\b/i, requireBattle: /\bBattle\b/i,
+  requireInstant: /\bInstant\b/i, requireSorcery: /\bSorcery\b/i,
+  requireInstantOrSorcery: /\b(?:Instant|Sorcery)\b/i,
+  requireArtifactOrCreature: /\b(?:Artifact|Creature)\b/i,
+  requireCreatureOrArtifact: /\b(?:Artifact|Creature)\b/i,
+  requireArtifactOrEnchantment: /\b(?:Artifact|Enchantment)\b/i,
+  requireCreatureOrEnchantment: /\b(?:Creature|Enchantment)\b/i,
+  requireCreatureOrPlaneswalker: /\b(?:Creature|Planeswalker)\b/i,
+  requireArtifactOrLand: /\b(?:Artifact|Land)\b/i,
+  requireCreatureOrVehicle: /\b(?:Creature|Vehicle)\b/i,
+  requireMountOrVehicle: /\b(?:Mount|Vehicle)\b/i,
+  requireVehicle: /\bVehicle\b/i,
 }
 
-// Whether a card is worth offering for a counted target. The server checks the
-// full declaration; this only keeps obvious misses out of the list.
+// Whether a card is worth offering for a target. The server checks the full
+// declaration; this filters out illegal types, controllers, states, and stats on the client.
 export function matchesTargetRequirements(
   card: FilterCard,
   controllerSeatId: number,
@@ -67,14 +77,43 @@ export function matchesTargetRequirements(
   sourceId?: string,
 ): boolean {
   if (requirements.requireController === true && controllerSeatId !== casterSeatId) return false
-  if (requirements.requireOpponentControlled === true && controllerSeatId === casterSeatId) return false
-  if (requirements.requireNonlandPermanent === true && /\bLand\b/i.test(card.type_line)) return false
+  if ((requirements.requireOpponentControlled === true || requirements.requireOpponent === true) && controllerSeatId === casterSeatId) return false
+  if ((requirements.requireAnother === true || requirements.excludeSourceCard === true)
+    && sourceId !== undefined && card.id === sourceId) return false
+  if (typeof requirements.excludeCardId === 'string' && card.id === requirements.excludeCardId) return false
+  const [types = '', subtypes = ''] = card.type_line.split(/\s+[—-]\s+/, 2)
+  if (requirements.requireNonlandPermanent === true && /\bLand\b/i.test(types)) return false
+  if (requirements.requireNoncreature === true && /\bCreature\b/i.test(types)) return false
+  if (requirements.requireLegendary === true && !/\bLegendary\b/i.test(types)) return false
+  if (requirements.requireNonlegendary === true && /\bLegendary\b/i.test(types)) return false
+  if (requirements.requireBasic === true && !/\bBasic\b/i.test(types)) return false
+  if (requirements.requireNonbasic === true && /\bBasic\b/i.test(types)) return false
+  if (requirements.requireSnow === true && !/\bSnow\b/i.test(types)) return false
+  if (requirements.requireNonSnow === true && /\bSnow\b/i.test(types)) return false
+  if (requirements.requireToken === true && card.isToken !== true) return false
+  if (requirements.requireNontoken === true && card.isToken === true) return false
+  if (requirements.requireCommander === true && card.isCommander !== true) return false
+  if (requirements.requireTapped === true && (card.rotation ?? 0) === 0) return false
+  if (requirements.requireUntapped === true && (card.rotation ?? 0) !== 0) return false
+  if (typeof requirements.requireSubtype === 'string') {
+    const hasChangeling = (card.keywords ?? []).some((kw) => /^changeling$/i.test(kw))
+    if (!hasChangeling && !new RegExp(`\\b${requirements.requireSubtype}\\b`, 'i').test(subtypes)) return false
+  }
+  if (typeof requirements.requireNotSubtype === 'string'
+    && new RegExp(`\\b${requirements.requireNotSubtype}\\b`, 'i').test(subtypes)) return false
   // "Any target": a creature, planeswalker or battle among the permanents.
   if (requirements.requireAnyDamageTarget === true && !/\b(?:Creature|Planeswalker|Battle)\b/i.test(card.type_line)) return false
   // GT6: "target artifact card with mana value 1 or less".
   const manaValue = Number(card.cmc ?? 0)
+  if (typeof requirements.requireManaValue === 'number' && manaValue !== requirements.requireManaValue) return false
   if (typeof requirements.requireManaValueAtMost === 'number' && manaValue > requirements.requireManaValueAtMost) return false
   if (typeof requirements.requireManaValueAtLeast === 'number' && manaValue < requirements.requireManaValueAtLeast) return false
+  const power = typeof card.derivedPower === 'number' ? card.derivedPower : (card.power !== undefined ? Number(card.power) : NaN)
+  const toughness = typeof card.derivedToughness === 'number' ? card.derivedToughness : (card.toughness !== undefined ? Number(card.toughness) : NaN)
+  if (typeof requirements.requirePowerAtMost === 'number' && (!Number.isFinite(power) || power > requirements.requirePowerAtMost)) return false
+  if (typeof requirements.requirePowerAtLeast === 'number' && (!Number.isFinite(power) || power < requirements.requirePowerAtLeast)) return false
+  if (typeof requirements.requireToughnessAtMost === 'number' && (!Number.isFinite(toughness) || toughness > requirements.requireToughnessAtMost)) return false
+  if (typeof requirements.requireToughnessAtLeast === 'number' && (!Number.isFinite(toughness) || toughness < requirements.requireToughnessAtLeast)) return false
   // A target filter (`where`), as far as the client can tell.
   if (requirements.where && typeof requirements.where === 'object'
     && !matchesCostFilter(card, requirements.where as Record<string, unknown>, { sourceId, casterSeatId })) return false
@@ -125,25 +164,62 @@ export function costPartNeedsChoice(part: CastCostPart): boolean {
 // Whether a card may pay a cost part, as far as the client can tell from its
 // type line and colors: card types, creature types, supertypes and colors, and
 // "any of" and "not" over those. The server checks the full filter.
-type FilterCard = { id?: string; type_line: string; colors?: string[]; cmc?: number; isToken?: boolean;
-  keywords?: string[]; ownerSeatId?: number }
+type FilterCard = {
+  id?: string
+  type_line: string
+  colors?: string[]
+  cmc?: number
+  isToken?: boolean
+  isCommander?: boolean
+  rotation?: number
+  power?: string
+  toughness?: string
+  derivedPower?: number
+  derivedToughness?: number
+  keywords?: string[]
+  ownerSeatId?: number
+}
 // `sourceId` and `casterSeatId` answer "another" and "you own"; without them
 // those parts are not checked.
 export function matchesCostFilter(card: FilterCard, filter?: Record<string, unknown>,
-  context: { sourceId?: string; casterSeatId?: number; attachedToCardId?: string } = {}): boolean {
+  context: { sourceId?: string; casterSeatId?: number; attachedToCardId?: string; controllerSeatId?: number } = {}): boolean {
   if (!filter) return true
   if (filter.equippedBySource === true && context.attachedToCardId !== undefined && card.id !== context.attachedToCardId) return false
+  if (Array.isArray(filter.allOf) && !filter.allOf.every((entry) => matchesCostFilter(card, entry as Record<string, unknown>, context))) {
+    return false
+  }
   if (Array.isArray(filter.anyOf) && !filter.anyOf.some((entry) => matchesCostFilter(card, entry as Record<string, unknown>, context))) {
     return false
   }
+  if (filter.controller === 'you' && context.casterSeatId !== undefined && context.controllerSeatId !== undefined
+    && context.controllerSeatId !== context.casterSeatId) return false
+  if ((filter.controller === 'opponent' || filter.controller === 'opponents')
+    && context.casterSeatId !== undefined && context.controllerSeatId !== undefined
+    && context.controllerSeatId === context.casterSeatId) return false
   const [types, subtypes = ''] = card.type_line.split(/\s+[—-]\s+/, 2)
   const words = (text: string) => text.split(/\s+/).filter(Boolean)
-  if (Array.isArray(filter.types) && !filter.types.every((type) => words(types).includes(String(type)))) return false
-  if (Array.isArray(filter.supertypes) && !filter.supertypes.every((type) => words(types).includes(String(type)))) return false
+  const typeWords = words(types).map((w) => w.toLocaleLowerCase('en'))
+  if (Array.isArray(filter.types) && !filter.types.every((type) => typeWords.includes(String(type).toLocaleLowerCase('en')))) return false
+  if (Array.isArray(filter.anyTypes) && filter.anyTypes.length > 0
+    && !filter.anyTypes.some((type) => typeWords.includes(String(type).toLocaleLowerCase('en')))) return false
+  if (Array.isArray(filter.supertypes) && !filter.supertypes.every((type) => typeWords.includes(String(type).toLocaleLowerCase('en')))) return false
+  if (filter.nonland === true && typeWords.includes('land')) return false
+  if (filter.noncreature === true && typeWords.includes('creature')) return false
+  if (filter.legendary === true && !typeWords.includes('legendary')) return false
+  if (filter.nonlegendary === true && typeWords.includes('legendary')) return false
+  if (typeof filter.typeLineHas === 'string' && !new RegExp(`\\b${filter.typeLineHas}\\b`, 'i').test(card.type_line)) return false
+  if (filter.tapped === true && (card.rotation ?? 0) === 0) return false
+  if (filter.untapped === true && (card.rotation ?? 0) !== 0) return false
   for (const key of ['creatureType', 'subtype']) {
     // RV45: a changeling has every creature type (702.73a).
     if (key === 'creatureType' && (card.keywords ?? []).some((keyword) => /^changeling$/i.test(keyword))) continue
-    if (typeof filter[key] === 'string' && !words(subtypes).includes(filter[key] as string)) return false
+    if (typeof filter[key] === 'string' && !words(subtypes).some((w) => w.toLocaleLowerCase('en') === String(filter[key]).toLocaleLowerCase('en'))) return false
+  }
+  if (Array.isArray(filter.anySubtypes) && filter.anySubtypes.length > 0) {
+    const hasChangeling = (card.keywords ?? []).some((keyword) => /^changeling$/i.test(keyword))
+    if (!hasChangeling && !filter.anySubtypes.some((st) => words(subtypes).some((w) => w.toLocaleLowerCase('en') === String(st).toLocaleLowerCase('en')))) {
+      return false
+    }
   }
   if (typeof filter.lacksSubtype === 'string' && words(subtypes).includes(filter.lacksSubtype)) return false
   if (typeof filter.hasColor === 'string' && !(card.colors ?? []).includes(filter.hasColor)) return false

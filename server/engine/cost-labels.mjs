@@ -11,21 +11,44 @@ const VERBS = { sacrifice: 'Sacrifice', tapUntapped: 'Tap', returnToHand: 'Retur
 const NUMBERS = ['a', 'two', 'three', 'four', 'five', 'six', 'seven', 'eight', 'nine', 'ten']
 const COLORS = { W: 'white', U: 'blue', B: 'black', R: 'red', G: 'green' }
 
-function noun(filter, count, fallback, anyNumber = false, asCard = false) {
-  const words = (one) => {
+function flattenAllOfFilter(one) {
+  if (!one || !Array.isArray(one.allOf)) return one
+  const merged = { ...one }
+  delete merged.allOf
+  for (const part of one.allOf) {
+    if (!part || typeof part !== 'object') continue
+    if (Array.isArray(part.types)) merged.types = [...new Set([...(merged.types ?? []), ...part.types])]
+    if (Array.isArray(part.anyTypes)) merged.anyTypes = [...new Set([...(merged.anyTypes ?? []), ...part.anyTypes])]
+    if (Array.isArray(part.supertypes)) merged.supertypes = [...new Set([...(merged.supertypes ?? []), ...part.supertypes])]
+    for (const k of ['creatureType', 'subtype', 'hasColor', 'colorless', 'not']) {
+      if (part[k] !== undefined && merged[k] === undefined) merged[k] = part[k]
+    }
+  }
+  return merged
+}
+
+function noun(rawFilter, count, fallback, anyNumber = false, asCard = false) {
+  const filter = flattenAllOfFilter(rawFilter)
+  const pluralize = (word) => (word.endsWith('s') ? word : `${word}s`)
+  const words = (rawOne) => {
+    const one = flattenAllOfFilter(rawOne)
     const types = one?.types ?? []
+    const anyTypes = one?.anyTypes ?? []
     const adjectives = [...(one?.supertypes ?? []).map((type) => type.toLowerCase()),
       ...(one?.hasColor ? [COLORS[one.hasColor]] : []), ...(one?.colorless === true ? ['colorless'] : []), ...(one?.not?.types ?? []).map((type) => `non${type.toLowerCase()}`)]
-    const base = one?.creatureType ?? one?.subtype ?? (types.length ? types.map((type) => type.toLowerCase()).join(' ') : fallback)
+    const anyTypesBase = anyTypes.length > 0
+      ? anyTypes.map((type) => (count === 1 && !anyNumber && count !== 'X' ? type.toLowerCase() : pluralize(type.toLowerCase()))).join(count === 1 && !anyNumber && count !== 'X' ? ' or ' : ' and/or ')
+      : null
+    const base = one?.creatureType ?? one?.subtype ?? anyTypesBase ?? (types.length ? types.map((type) => type.toLowerCase()).join(' ') : fallback)
     // RV45: "a Dragon card", "any number of white cards".
     return [...adjectives, base, ...(asCard && base !== 'card' ? ['card'] : [])].join(' ')
   }
   const text = filter?.anyOf ? filter.anyOf.map(words).join(' or ') : words(filter)
   // PZ5: "any number of red cards".
-  if (count === 'X') return `X ${text.endsWith('s') ? text : `${text}s`}`
-  if (anyNumber) return `any number of ${text.endsWith('s') ? text : `${text}s`}`
+  if (count === 'X') return `X ${pluralize(text)}`
+  if (anyNumber) return `any number of ${pluralize(text)}`
   if (count === 1) return `${/^[aeiou]/i.test(text) ? 'an' : 'a'} ${text}`
-  return `${NUMBERS[count - 1] ?? count} ${text.endsWith('s') ? text : `${text}s`}`
+  return `${NUMBERS[count - 1] ?? count} ${pluralize(text)}`
 }
 
 function manaText(mana) {

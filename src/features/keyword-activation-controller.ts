@@ -17,6 +17,7 @@ import { hasCardSubtype, type collectAutoTapSources } from '../../shared/auto-ta
 import type { TargetGroupValue } from './target-group-prompt.ts'
 import { manaCostText } from '../../shared/mana-cost.ts'
 import {
+  canTargetBattlefieldPermanent,
   emitWithTargetGroupLoop,
   getCardCounterTypes,
   tryAutoTapForManaCost,
@@ -228,7 +229,7 @@ export function createKeywordActivationController(deps: KeywordActivationDeps) {
       `Equip ${cardName}`,
       'Choose a creature you control to sacrifice as the Equip cost.',
       creatures.map(({ seatName, card }) => `${card.name} — ${seatName}`),
-      { eyebrow: 'EQUIP' },
+      { eyebrow: 'EQUIP', optionCardIds: creatures.map(({ card }) => card.id) },
     ).then((picked) => {
       if (picked !== null) {
         openKeywordAbilityTargetDialog(cardId, 'equip', cardName, keywordCostIndex, undefined, [creatures[picked].card.id])
@@ -257,7 +258,7 @@ export function createKeywordActivationController(deps: KeywordActivationDeps) {
       `Equip ${cardName}`,
       'Choose another nonland permanent you control to sacrifice.',
       permanents.map(({ seatName, card }) => `${card.name} — ${seatName}`),
-      { eyebrow: 'EQUIP' },
+      { eyebrow: 'EQUIP', optionCardIds: permanents.map(({ card }) => card.id) },
     ).then((picked) => {
       if (picked !== null) {
         openKeywordAbilityTargetDialog(cardId, 'equip', cardName, keywordCostIndex, undefined, [permanents[picked].card.id])
@@ -280,7 +281,7 @@ export function createKeywordActivationController(deps: KeywordActivationDeps) {
       `Equip ${cardName}`,
       'Choose a card to discard as the Equip cost.',
       hand.map((handCard) => handCard.name),
-      { eyebrow: 'EQUIP' },
+      { eyebrow: 'EQUIP', optionCardIds: hand.map((handCard) => handCard.id) },
     ).then((picked) => {
       if (picked !== null) {
         openKeywordAbilityTargetDialog(cardId, 'equip', cardName, keywordCostIndex, hand[picked].id)
@@ -390,18 +391,22 @@ export function createKeywordActivationController(deps: KeywordActivationDeps) {
                 return seat?.isMine && card ? [{ seatName: getSeatDisplayName(seat), card }] : []
               })
             : []
-          : seats.flatMap((seat) => seat.battlefieldCards
+          : seats.filter((seat) => seat.occupied && !seat.isEliminated).flatMap((seat) => seat.battlefieldCards
             .filter((permanent) => new RegExp(`\\b${targetType}\\b`, 'i').test(permanent.type_line)
               && (!forecastRequiresUntappedTarget || (permanent.rotation ?? 0) === 0)
               && (abilityName !== 'station' || (seat.isMine && permanent.id !== cardId && (permanent.rotation ?? 0) === 0))
-              && (abilityName !== 'equip' || (equipAbility?.targetController === 'opponent' ? !seat.isMine : seat.isMine))
+              && (abilityName !== 'reconfigure' || permanent.id !== cardId)
+              && (abilityName !== 'equip' || (permanent.cantBeEquipped !== true
+                && (equipAbility?.targetController === 'opponent' ? !seat.isMine : seat.isMine)))
               && (abilityName !== 'equip' || equipTargetRestriction !== 'legendaryCreature'
                 || /\bLegendary\b/i.test((permanent.type_line ?? '').split(/\s+[—-]\s+/, 1)[0]))
               && (abilityName !== 'equip' || equipTargetRestriction !== 'commander'
+                || permanent.isCommander === true
                 || seats.some((candidateSeat) => candidateSeat.isMine
                   && [candidateSeat.commanderCard, candidateSeat.partnerCommanderCard].some((commander) => commander?.id === permanent.id)))
               && (abilityName !== 'equip' || !equipTargetSubtype || hasCardSubtype(permanent, equipTargetSubtype))
-              && (!['augment', 'reconfigure', 'fortify', 'station'].includes(abilityName) || seat.isMine))
+              && (!['augment', 'reconfigure', 'fortify', 'station'].includes(abilityName) || seat.isMine)
+              && canTargetBattlefieldPermanent(permanent, seat, ownedSeat() ?? seats.find((s) => s.isMine), turnState))
             .filter((permanent) => {
               if (abilityName !== 'equip' || equipTargetToughnessAtLeast === undefined) return true
               const toughness = permanent.derivedToughness
@@ -441,7 +446,7 @@ export function createKeywordActivationController(deps: KeywordActivationDeps) {
       `${abilityName[0].toLocaleUpperCase('en')}${abilityName.slice(1)} ${cardName}`,
       promptText,
       targets.map(({ seatName, card }) => `${card.name} — ${seatName}`),
-      { eyebrow: 'KEYWORD ABILITY' },
+      { eyebrow: 'KEYWORD ABILITY', optionCardIds: targets.map(({ card }) => card.id) },
     ).then((picked) => {
       if (picked === null) return
       activateKeywordAbility(
@@ -499,18 +504,59 @@ export function createKeywordActivationController(deps: KeywordActivationDeps) {
     abilityName: 'crew' | 'saddle' = 'crew',
   ): void {
     const candidates = ownedSeat()?.battlefieldCards.filter((permanent) =>
-      permanent.id !== cardId && /\bCreature\b/i.test(permanent.type_line) && (permanent.rotation ?? 0) === 0) ?? []
+      permanent.id !== cardId
+      && /\bCreature\b/i.test(permanent.type_line)
+      && (permanent.rotation ?? 0) === 0
+      && !(abilityName === 'crew' && /\bcan't crew Vehicles\b/i.test(permanent.oracle_text ?? ''))) ?? []
     if (candidates.length === 0) {
       showTableNotice(`There are no untapped creatures to ${abilityName} ${cardName}.`)
       return
     }
     const label = abilityName === 'crew' ? 'Crew' : 'Saddle'
+    const creaturePowerFor = (permanent: BattlefieldCard): { power: number; exact: boolean } => {
+      const hasSpecialCrewValue = /\b(?:crew|saddle)s?\b[\s\S]*\b(?:as though its power|toughness rather than its power)\b/i.test(permanent.oracle_text ?? '')
+      if (hasSpecialCrewValue) {
+        const t = typeof permanent.derivedToughness === 'number' ? permanent.derivedToughness : Number(permanent.toughness)
+        const p = typeof permanent.derivedPower === 'number' ? permanent.derivedPower : Number(permanent.power)
+        return { power: Math.max(Number.isFinite(p) ? p : 0, Number.isFinite(t) ? t : 0, amount), exact: false }
+      }
+      const p = typeof permanent.derivedPower === 'number'
+        ? permanent.derivedPower
+        : (permanent.power !== undefined ? Number(permanent.power) : NaN)
+      if (!Number.isFinite(p)) return { power: amount, exact: false }
+      return { power: Math.max(0, p), exact: true }
+    }
     resetCastContext()
     void promptDialog.chooseMany(
       `${label} ${cardName}`,
-      `Choose untapped creatures you control with total power of at least ${amount}.`,
-      candidates.map((candidate) => candidate.name),
-      { min: 1, max: candidates.length, eyebrow: label.toLocaleUpperCase('en') },
+      `Tap any number of untapped creatures you control with total power ${amount} or greater.`,
+      candidates.map((candidate) => {
+        const p = typeof candidate.derivedPower === 'number' ? candidate.derivedPower : candidate.power
+        const t = typeof candidate.derivedToughness === 'number' ? candidate.derivedToughness : candidate.toughness
+        return p !== undefined && t !== undefined ? `${candidate.name} (${p}/${t})` : candidate.name
+      }),
+      {
+        min: 1,
+        max: candidates.length,
+        eyebrow: `${label.toLocaleUpperCase('en')} ${amount}`,
+        optionCardIds: candidates.map((candidate) => candidate.id),
+        check: (picked) => {
+          if (picked.length === 0) {
+            return `Select one or more creatures with total power ${amount} or greater (0 / ${amount}).`
+          }
+          let sum = 0
+          let allExact = true
+          for (const idx of picked) {
+            const info = creaturePowerFor(candidates[idx])
+            sum += info.power
+            if (!info.exact) allExact = false
+          }
+          if (allExact && sum < amount) {
+            return `Selected creatures have total power ${sum}; at least ${amount} is required.`
+          }
+          return null
+        },
+      },
     ).then((picked) => {
       if (picked !== null) {
         activateKeywordAbility(cardId, abilityName, undefined, picked.map((idx) => candidates[idx].id))
@@ -543,7 +589,12 @@ export function createKeywordActivationController(deps: KeywordActivationDeps) {
       `Craft ${cardName}`,
       `Choose ${ability.anyNumber ? 'at least ' : ''}${required} eligible card${required === 1 ? '' : 's'} to exile.`,
       candidates.map((candidate) => candidate.name),
-      { min: required, max: ability.anyNumber ? candidates.length : required, eyebrow: 'CRAFT' },
+      {
+        min: required,
+        max: ability.anyNumber ? candidates.length : required,
+        eyebrow: 'CRAFT',
+        optionCardIds: candidates.map((candidate) => candidate.id),
+      },
     ).then((picked) => {
       if (picked !== null) {
         activateKeywordAbility(cardId, 'craft', undefined, undefined, undefined, picked.map((idx) => candidates[idx].id))

@@ -277,6 +277,9 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
         : beginningTurn ? 'Begin turn'
           : canPassPriority ? 'Pass priority'
             : `Waiting for ${prioritySeat ? getSeatDisplayName(prioritySeat) : 'players'}`
+    advanceCombatStepButton.title = canPassPriority && !resolvingDamage && !beginningTurn
+      ? 'Pass priority once (Shortcut: Space)'
+      : ''
     advanceCombatStepButton.setAttribute('aria-label', advanceCombatStepButton.textContent)
     if (undoLastActionButton) {
       const undoState = turnState.undoState
@@ -539,8 +542,38 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
   window.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && !phaseActionMenu.hidden) {
       closePhaseActionMenu()
-    } else if (event.key === 'Escape' && judgeDrawer.isOpen() && !document.querySelector('dialog[open]')) {
+      return
+    }
+    if (event.key === 'Escape' && judgeDrawer.isOpen() && !document.querySelector('dialog[open]')) {
       judgeDrawer.setOpen(false)
+      return
+    }
+    if ((event.code === 'Space' || event.key === ' ')
+      && !event.defaultPrevented
+      && !event.repeat
+      && !event.ctrlKey
+      && !event.altKey
+      && !event.metaKey
+      && !event.shiftKey) {
+      const target = event.target
+      if (target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"]')) return
+      if (document.querySelector('dialog[open]')) return
+      if (!phaseActionMenu.hidden) return
+      const cardMenu = document.querySelector<HTMLElement>('#card-context-menu')
+      const libMenu = document.querySelector<HTMLElement>('#library-card-context-menu')
+      if ((cardMenu && !cardMenu.hidden) || (libMenu && !libMenu.hidden)) return
+
+      const turnState = store.getTurnState()
+      if (!turnState.rulesEnabled || turnState.gameOver === true || store.isTableReadOnly() || !socket.connected) return
+      if (turnState.mulliganWindowOpen === true || turnState.pregameStatus?.active === true) return
+      const resolvingDamage = ['combatDamage', 'firstStrikeDamage'].includes(turnState.step ?? '') && !turnState.damageResolved
+      if (resolvingDamage || turnState.step === 'untap') return
+      const prioritySeat = store.getSeats().find((seat) => seat.id === turnState.prioritySeatId)
+      if (!prioritySeat?.isMine) return
+      if (advanceCombatStepButton.hidden || advanceCombatStepButton.disabled) return
+
+      event.preventDefault()
+      advanceCombatStepButton.click()
     }
   })
 

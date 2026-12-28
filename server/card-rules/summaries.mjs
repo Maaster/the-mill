@@ -515,30 +515,132 @@ function firstInstructionLabel(ability) {
   return undefined
 }
 
-export function describeActivatedAbilityLabel(ability) {
+function summarizeSingleInstruction(instruction) {
+  if (!instruction || typeof instruction !== 'object') return undefined
+  if (instruction.type === 'effectProgram' && Array.isArray(instruction.program)) {
+    const inspectStep = findProgramStep([instruction], 'inspectLibrary')
+    if (inspectStep) {
+      const count = Number.isSafeInteger(inspectStep.count) ? inspectStep.count : (Number.isSafeInteger(instruction.count) ? instruction.count : 1)
+      if (inspectStep.mode === 'reorder') return `Reorder top ${count} of library`
+      if (inspectStep.mode === 'scry') return `Scry ${count}`
+      if (inspectStep.mode === 'surveil') return `Surveil ${count}`
+      return `Look at top ${count} of library`
+    }
+    const animateStep = findProgramStep([instruction], 'animate')
+    if (animateStep) {
+      const pt = animateStep.powerToughnessPerArtifact === true
+        ? '*/*'
+        : (typeof animateStep.power === 'number' && typeof animateStep.toughness === 'number'
+          ? `${animateStep.power}/${animateStep.toughness}`
+          : '')
+      const subtypes = Array.isArray(animateStep.subtypes) && animateStep.subtypes.length > 0
+        ? animateStep.subtypes.join(' ')
+        : (typeof animateStep.subtype === 'string' ? animateStep.subtype : '')
+      const kws = Array.isArray(animateStep.addKeywords) && animateStep.addKeywords.length > 0
+        ? ` with ${animateStep.addKeywords.map((k) => String(k).toLowerCase()).join(', ')}`
+        : ''
+      const kindNoun = animateStep.addArtifact === true && !subtypes ? 'artifact creature' : 'creature'
+      const parts = [pt, subtypes, kindNoun].filter(Boolean).join(' ')
+      return `Become ${/^[aeiou]/i.test(parts) ? 'an' : 'a'} ${parts}${kws}`
+    }
+    if (findProgramStep([instruction], 'copyGrantingEquipment')) {
+      return 'Create a token copy of this Equipment'
+    }
+    const moveStep = findProgramStep([instruction], 'move')
+    if (moveStep?.objects?.source === true && moveStep.to === 'library') {
+      return moveStep.libraryPosition === 'bottom' ? 'put on bottom of library' : 'put on top of library'
+    }
+    if (moveStep?.objects?.source === true && moveStep.to === 'hand') {
+      return "return to owner's hand"
+    }
+    const drawStep = findProgramStep([instruction], 'draw')
+    if (drawStep && instruction.program.length === 1 && instruction.label === 'Draw cards.') {
+      if (drawStep.amount === 1) return 'Draw a card'
+      if (Number.isSafeInteger(drawStep.amount) && drawStep.amount > 1) return `Draw ${drawStep.amount} cards`
+    }
+  }
+  if (typeof instruction.label === 'string' && instruction.label.trim() !== '') {
+    return instruction.label.trim()
+  }
+  if (instruction.type === 'effectProgram' && Array.isArray(instruction.program)) {
+    const drawStep = findProgramStep([instruction], 'draw')
+    if (drawStep) {
+      return Number.isSafeInteger(drawStep.amount) && drawStep.amount > 1
+        ? `Draw ${drawStep.amount} cards`
+        : 'Draw a card'
+    }
+    const dmgStep = findProgramStep([instruction], 'dealDamage')
+    if (dmgStep) {
+      const amt = Number.isSafeInteger(dmgStep.amount) ? dmgStep.amount : 'X'
+      return `Deal ${amt} damage`
+    }
+    const gainStep = findProgramStep([instruction], 'gainLife')
+    if (gainStep) {
+      const amt = Number.isSafeInteger(gainStep.amount) ? gainStep.amount : 'X'
+      return `Gain ${amt} life`
+    }
+    const millStep = findProgramStep([instruction], 'mill')
+    if (millStep) {
+      const amt = Number.isSafeInteger(millStep.amount) ? millStep.amount : 'X'
+      return `Mill ${amt} card${amt === 1 ? '' : 's'}`
+    }
+    if (findProgramStep([instruction], 'searchLibrary')) return 'Search your library'
+    if (findProgramStep([instruction], 'transform')) return 'Transform'
+    if (findProgramStep([instruction], 'destroy')) return 'Destroy target'
+    if (findProgramStep([instruction], 'exile')) return 'Exile target'
+    if (findProgramStep([instruction], 'tap')) return 'Tap target'
+    const modStep = findProgramStep([instruction], 'modify')
+    if (modStep) {
+      if (modStep.switchPowerToughness === true) return 'Switch power and toughness'
+      if (typeof modStep.power === 'number' && typeof modStep.toughness === 'number') {
+        const p = modStep.power >= 0 ? `+${modStep.power}` : String(modStep.power)
+        const t = modStep.toughness >= 0 ? `+${modStep.toughness}` : String(modStep.toughness)
+        return `Get ${p}/${t}`
+      }
+      if (Array.isArray(modStep.addKeywords) && modStep.addKeywords.length > 0) {
+        return `Gain ${modStep.addKeywords.join(', ')}`
+      }
+    }
+  }
+  return undefined
+}
+
+export function describeActivatedAbilityLabel(ability, card = undefined) {
   if (typeof ability?.label === 'string' && ability.label.trim().length > 0) return ability.label
+  const instructions = Array.isArray(ability?.instructions) ? ability.instructions : []
+  if (instructions.length > 1) {
+    const parts = instructions.map(summarizeSingleInstruction).filter(Boolean)
+    if (parts.length > 1) {
+      return parts
+        .map((part, idx) => {
+          const cleaned = part.replace(/\.$/, '')
+          return idx === 0 ? cleaned : cleaned.charAt(0).toLowerCase() + cleaned.slice(1)
+        })
+        .join(', ')
+    }
+  }
   // Prefer the authored instruction label whenever a program has multiple steps (e.g. createTokens + addCounters).
   const firstLabel = firstInstructionLabel(ability)
-  const prog = ability?.instructions?.find((inst) => inst?.type === 'effectProgram' && Array.isArray(inst.program))?.program
+  const prog = instructions.find((inst) => inst?.type === 'effectProgram' && Array.isArray(inst.program))?.program
   if (firstLabel && Array.isArray(prog) && prog.length > 1) return firstLabel
-  if (findProgramStep(ability?.instructions, 'createTokens')?.token?.name === 'Clue') {
+  if (findProgramStep(instructions, 'createTokens')?.token?.name === 'Clue') {
     return 'Investigate'
   }
-  if (findProgramStep(ability?.instructions, 'fight')) return 'Fight creatures'
-  if (findProgramStep(ability?.instructions, 'destroy')?.objects?.all?.manaValueIsBound === 'manaValue') {
+  if (findProgramStep(instructions, 'fight')) return 'Fight creatures'
+  if (findProgramStep(instructions, 'destroy')?.objects?.all?.manaValueIsBound === 'manaValue') {
     return 'Destroy nonland permanents by mana value'
   }
-  if (findProgramStep(ability?.instructions, 'destroy')?.objects?.all?.notBound === 'saved') {
+  if (findProgramStep(instructions, 'destroy')?.objects?.all?.notBound === 'saved') {
     return 'Destroy all but two creatures'
   }
-  if (ability?.instructions?.some((instruction) => isDealDamageToEachOpponentInstruction(instruction))) {
+  if (instructions.some((instruction) => isDealDamageToEachOpponentInstruction(instruction))) {
     return 'Damage each opponent'
   }
-  if (findProgramStep(ability?.instructions, 'proliferate')) return 'Proliferate'
-  if (findProgramStep(ability?.instructions, 'removeCounters')?.counterTypeFrom === 'movedCounter') {
+  if (findProgramStep(instructions, 'proliferate')) return 'Proliferate'
+  if (findProgramStep(instructions, 'removeCounters')?.counterTypeFrom === 'movedCounter') {
     return 'Move a counter'
   }
-  if (findProgramStep(ability?.instructions, 'extraTurn')) return 'Take an extra turn'
+  if (findProgramStep(instructions, 'extraTurn')) return 'Take an extra turn'
   if (ability?.removeCounterCost?.counterType === 'any') {
     return `Remove ${ability.removeCounterCost.amount === 1 ? 'a counter' : `${ability.removeCounterCost.amount} counters`}`
   }
@@ -546,40 +648,64 @@ export function describeActivatedAbilityLabel(ability) {
     const removesX = ability.removeCounterCost.amount === 'x' && ability.removeCounterCost.counterType !== 'any'
     return `Remove ${removesX ? 'X' : ability.removeCounterCost.amount} ${ability.removeCounterCost.counterType} counter${ability.removeCounterCost.amount === 1 ? '' : 's'}`
   }
-  const counterStep = findProgramStep(ability?.instructions, 'addCounters')
+  const counterStep = findProgramStep(instructions, 'addCounters')
   if (counterStep) return `Add a ${String(counterStep.counterType ?? '')} counter`
-  if (findProgramStep(ability?.instructions, 'addEnergy')) return 'Get an energy counter'
-  if (findProgramStep(ability?.instructions, 'designate')?.designation === 'prepared') {
+  if (findProgramStep(instructions, 'addEnergy')) return 'Get an energy counter'
+  if (findProgramStep(instructions, 'designate')?.designation === 'prepared') {
     return 'Prepare a target creature'
   }
-  if (findProgramStep(ability?.instructions, 'regenerate')) return 'Regenerate a target creature'
-  if (ability?.instructions?.some((instruction) =>
+  if (findProgramStep(instructions, 'regenerate')) return 'Regenerate a target creature'
+  if (instructions.some((instruction) =>
     instruction?.type === 'effectProgram' && Array.isArray(instruction.program)
     && instruction.program.some((step) => step?.op === 'removeFromCombat'))) {
     return 'Remove an attacking or blocking creature from combat'
   }
-  if (findProgramStep(ability?.instructions, 'preventDamage')) {
+  if (findProgramStep(instructions, 'preventDamage')) {
     return 'Prevent damage to a legendary creature'
   }
-  const replacementEffect = findProgramStep(ability?.instructions, 'addReplacement')?.effect
+  const replacementEffect = findProgramStep(instructions, 'addReplacement')?.effect
   if (replacementEffect?.combatDamageOnly === true && replacementEffect.damageSourceCardId !== undefined) {
     return 'Prevent an attacker’s combat damage'
   }
   if (replacementEffect?.damageToOrByCardId !== undefined) return 'Untap and protect an attacking creature'
   if (replacementEffect?.damageSourceCardId === 'sourceCard') return 'Prevent damage from this artifact'
   if (replacementEffect?.damageSourceCardId !== undefined) return 'Prevent all damage from a chosen source'
-  if (JSON.stringify(ability?.instructions ?? []).includes('"bind":"landType"')) {
+  if (JSON.stringify(instructions).includes('"bind":"landType"')) {
     return 'Choose a basic land type for a target land'
   }
-  if (findProgramStep(ability?.instructions, 'untap')) {
+  if (findProgramStep(instructions, 'untap')) {
     return ability.targetFilter === 'permanent' ? 'Untap a legendary permanent' : `Untap a target ${ability.targetSubtype ?? 'creature'}`
   }
-  if (ability?.instructions?.some((instruction) => isCreateTokensInstruction(instruction))) {
-    const instruction = ability.instructions.find((item) => isCreateTokensInstruction(item))
+  if (instructions.some((instruction) => isCreateTokensInstruction(instruction))) {
+    const instruction = instructions.find((item) => isCreateTokensInstruction(item))
     return `Create ${instruction?.count === 3 ? 'three ' : 'a '}${instruction?.tokenName ?? 'token'} token${instruction?.count === 3 ? 's' : ''}`
   }
-  if (findProgramStep(ability?.instructions, 'exileTopForPlay') !== null) {
+  if (findProgramStep(instructions, 'exileTopForPlay') !== null) {
     return 'Use a Junk token'
   }
-  return firstInstructionLabel(ability) ?? 'Activate ability'
+  if (firstLabel) {
+    // When `card` is provided (live view projection), polish generic single-draw compiler labels.
+    if (card && firstLabel === 'Draw cards.' && instructions.length === 1) {
+      const drawStep = findProgramStep(instructions, 'draw')
+      if (drawStep?.amount === 1) return 'Draw a card'
+      if (Number.isSafeInteger(drawStep?.amount) && drawStep.amount > 1) return `Draw ${drawStep.amount} cards`
+    }
+    return firstLabel
+  }
+  if (instructions.length === 1) {
+    const single = summarizeSingleInstruction(instructions[0])
+    if (single) return single
+  }
+  if (ability?.chooseModeOnActivation === true && Array.isArray(ability?.activationModes) && ability.activationModes.length > 0) {
+    return `Choose mode (${ability.activationModes.map((m) => m.label.replace(/\.$/, '')).slice(0, 2).join(' / ')})`
+  }
+  if (card?.oracle_text) {
+    const oracleLines = String(card.oracle_text).replace(/\([^)]*\)/g, '').split('\n').map((l) => l.trim())
+    const colonLines = oracleLines.filter((line) => line.includes(':') && !/^(?:Add\b|\{T\}:\s*Add\b)/i.test(line.split(':', 2)[1]?.trim() ?? ''))
+    if (colonLines.length === 1) {
+      const effectText = colonLines[0].split(':').slice(1).join(':').trim().replace(/\.$/, '')
+      if (effectText) return effectText
+    }
+  }
+  return 'Activate ability'
 }

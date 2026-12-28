@@ -1,0 +1,87 @@
+/* ==========================================================================
+   UNIFIED DECISION & TARGETING DIALOG CHROME + HIDE / RESTORE PILL
+   ========================================================================== */
+
+.dialog-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
+.dialog-hide-button {
+  min-height: 30px;
+  padding: 0 11px;
+  border: 1px solid rgba(217, 169, 64, 0.45);
+  border-radius: 6px;
+  color: #f8fafc;
+  background: var(--bg-elevated);
+  cursor: pointer;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.dialog-hide-button:hover {
+  border-color: var(--accent-gold);
+  color: #fff;
+}
+
+.unified-decision-dialog {
+  width: min(520px, calc(100vw - 32px));
+  border: 1px solid rgba(217, 169, 64, 0.35);
+  box-shadow: 0 28px 80px rgba(0, 0, 0, 0.78), 0 0 0 1px rgba(255, 255, 255, 0.04);
+}
+
+.unified-decision-dialog.is-blocker-gallery {
+  width: min(780px, calc(100vw - 32px));
+}
+
+.hidden-decision-restore-bar {
+  position: fixed;
+  left: 50%;
+  bottom: 18px;
+  transform: translateX(-50%);
+  z-index: 9500;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 14px;
+  border: 1px solid var(--accent-gold);
+  border-radius: 999px;
+  background: rgba(9, 14, 26, 0.94);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.75);
+  color: #f8fafc;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.hidden-decision-restore-bar[hidden] {
+  display: none !important;
+}
+
+.hidden-decision-restore-label {
+  max-width: min(46vw, 420px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hidden-decision-restore-button {
+  min-height: 30px;
+  padding: 0 14px;
+  border-radius: 999px;
+  font-size: 12px;
+}
+
+.sr-only-checkbox {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}

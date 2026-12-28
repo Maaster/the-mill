@@ -42,6 +42,7 @@ export function countedTargetOf(ability: Pick<LandActivatedAbility, 'instruction
 }
 
 const PERMANENT_FILTERS: [string, NonNullable<LandActivatedAbility['targetFilter']>][] = [
+  ['requireAnyDamageTarget', 'anyDamageTarget'],
   ['requireCreatureOrPlaneswalker', 'creatureOrPlaneswalker'],
   ['requirePlaneswalker', 'planeswalker'],
   ['requireCreatureOrEnchantment', 'creatureOrEnchantment'],
@@ -178,6 +179,7 @@ export function createAbilityTargetChooser(deps: AbilityTargetChooserDeps) {
         ? `Choose ${countedTarget.count.min} targets:`
         : `Choose ${countedTarget.count.min} to ${countedTarget.count.max} targets:`,
       options: options.map((option) => option.label),
+      optionCardIds: options.map((option) => option.id),
       min: countedTarget.count.min,
       max: Math.min(countedTarget.count.max, options.length),
     })
@@ -223,6 +225,7 @@ export function createAbilityTargetChooser(deps: AbilityTargetChooserDeps) {
       kind: 'one',
       question: 'Choose a card in a graveyard to target:',
       options: options.map((option) => option.label),
+      optionCardIds: options.map((option) => option.id),
     })
     if (chosen === null) return
     await activateLandAbilityRequest(cardId, abilityIndex, options[chosen].id, ability)
@@ -253,6 +256,7 @@ export function createAbilityTargetChooser(deps: AbilityTargetChooserDeps) {
           kind: 'many',
           question: `Choose ${xValue} lands to target:`,
           options: candidates.map(({ seat, card }) => `${card.name} — ${getSeatDisplayName(seat)}`),
+          optionCardIds: candidates.map(({ card }) => card.id),
           min: xValue,
           max: xValue,
         })
@@ -281,7 +285,8 @@ export function createAbilityTargetChooser(deps: AbilityTargetChooserDeps) {
       return
     }
 
-    const targetsAny = ability.targetKind === 'any'
+    const targetsAny = ability.targetKind === 'any' || ability.targetKind === 'anyDamageTarget'
+    const declaredTarget = declaredTargetOf(ability)
     const targetsPlayerOrPlaneswalker = ability.targetKind === 'playerOrPlaneswalker'
     const choosesDamageSource = ability.chooseDamageSource === true
     const choosesSeparateDamageSource = ability.chooseDamageSourceSeparately === true
@@ -371,6 +376,8 @@ export function createAbilityTargetChooser(deps: AbilityTargetChooserDeps) {
       : ability.targetManaValueEqualsX ? 'nontoken artifact you control'
       : ability.targetArtifact && ability.targetNoncreature ? 'noncreature artifact'
       : ability.targetFilter === 'artifact' ? 'Artifact'
+      : ability.targetFilter === 'enchantment' ? 'Enchantment'
+      : ability.targetFilter === 'anyDamageTarget' ? 'creature, planeswalker, or battle'
       : ability.targetFilter === 'artifactCreatureOrPlaneswalker' ? 'artifact, creature, or planeswalker'
       : ability.targetFilter === 'creatureOrPlaneswalker' ? 'creature or planeswalker'
       : ability.targetFilter === 'planeswalker' ? 'planeswalker'
@@ -386,13 +393,14 @@ export function createAbilityTargetChooser(deps: AbilityTargetChooserDeps) {
 
     const candidates = ['player', 'playerChoice', 'spell', 'stackObject'].includes(ability.targetKind ?? '')
       ? []
-      : seats.flatMap((seat) => seat.battlefieldCards
+      : seats.filter((seat) => seat.occupied && !seat.isEliminated).flatMap((seat) => seat.battlefieldCards
         .filter((permanent) => {
           const typeLine = permanent.type_line ?? ''
           const matches = choosesDamageSource ? true
-            : targetsAny ? /\b(?:Creature|Planeswalker|Battle)\b/i.test(typeLine)
+            : targetsAny || ability.targetFilter === 'anyDamageTarget' ? /\b(?:Creature|Planeswalker|Battle)\b/i.test(typeLine)
             : targetsPlayerOrPlaneswalker ? /\bPlaneswalker\b/i.test(typeLine)
             : ability.targetFilter === 'artifact' ? /\bArtifact\b/i.test(typeLine)
+            : ability.targetFilter === 'enchantment' ? /\bEnchantment\b/i.test(typeLine)
             : ability.targetFilter === 'room'
               ? seat.isMine && permanent.card_faces?.length === 2
                 && permanent.card_faces.every((face) => /\bRoom\b/i.test(face.type_line ?? ''))
@@ -445,13 +453,14 @@ export function createAbilityTargetChooser(deps: AbilityTargetChooserDeps) {
             && (ability.targetPower === undefined || power === ability.targetPower)
             && (ability.targetToughness === undefined || toughness === ability.targetToughness)
             && (ability.targetPowerMax === undefined || power <= ability.targetPowerMax)
-            && (!ability.targetWhere || matchesCostFilter(permanent, ability.targetWhere, { sourceId: cardId, casterSeatId: mySeatId }))
+            && (!ability.targetWhere || matchesCostFilter(permanent, ability.targetWhere, { sourceId: cardId, casterSeatId: mySeatId, controllerSeatId: seat.id }))
+            && (!declaredTarget || matchesTargetRequirements(permanent, seat.id, mySeatId, declaredTarget, cardId))
             && (choosesDamageSource || canTargetPermanent(permanent, seat))
         })
         .map((card) => ({ seatName: getSeatDisplayName(seat), card })))
 
     const playerCandidates = targetsPlayer
-      ? seats.filter((seat) => !seat.isEliminated && (ability.targetController !== 'opponent' || !seat.isMine))
+      ? seats.filter((seat) => seat.occupied && !seat.isEliminated && (ability.targetController !== 'opponent' || !seat.isMine))
       : []
 
     if (!candidates.length && !playerCandidates.length && !spellCandidates.length
@@ -469,10 +478,11 @@ export function createAbilityTargetChooser(deps: AbilityTargetChooserDeps) {
       : targetsPlayerOrPlaneswalker ? 'Choose a player or planeswalker to target.'
       : `Choose a ${targetType.toLocaleLowerCase('en')} to target.`
 
-    const choices: { label: string; run: () => Promise<void> }[] = []
+    const choices: { label: string; cardId?: string; run: () => Promise<void> }[] = []
     for (const { seatName, card } of candidates) {
       choices.push({
         label: `${card.name} — ${seatName}`,
+        cardId: card.id,
         run: async () => {
           const chosenSourceId = await chooseSeparateDamageSource()
           if (choosesSeparateDamageSource && !chosenSourceId) return
@@ -536,6 +546,7 @@ export function createAbilityTargetChooser(deps: AbilityTargetChooserDeps) {
       kind: 'one',
       question,
       options: choices.map((choice) => choice.label),
+      optionCardIds: choices.map((choice) => choice.cardId),
       ...(ability.optionalTarget === true ? { noneLabel: 'Activate without a target' } : {}),
     })
     if (chosen === null) return

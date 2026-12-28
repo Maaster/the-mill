@@ -152,7 +152,7 @@ export async function promptAndRunExhaustAbility(
       'Exhaust',
       'Choose an any-target player or permanent:',
       choices.map((choice) => choice.label),
-      { eyebrow: 'CHOOSE TARGET' },
+      { eyebrow: 'CHOOSE TARGET', optionCardIds: choices.map((choice) => choice.cardId) },
     )
     if (index === null) return
     targetCardId = choices[index].cardId
@@ -172,7 +172,12 @@ export async function promptAndRunExhaustAbility(
       'Waterbend',
       `Choose up to ${maximum} artifacts and/or creatures to tap (or 0 to pay fully with mana):`,
       candidates.map((permanent) => permanent.name),
-      { min: 0, max: Math.min(maximum, candidates.length), eyebrow: 'WATERBEND' },
+      {
+        min: 0,
+        max: Math.min(maximum, candidates.length),
+        eyebrow: 'WATERBEND',
+        optionCardIds: candidates.map((permanent) => permanent.id),
+      },
     )
     if (indexes === null) return
     costCardIds = indexes.map((index) => candidates[index].id)
@@ -201,7 +206,12 @@ export async function promptAndRunMorph(
       morphCard?.name ?? 'Morph',
       `Choose ${count} card${count === 1 ? '' : 's'} to ${verb} for the morph cost:`,
       candidates.map((candidate) => candidate.name),
-      { min: 0, max: candidates.length, eyebrow: 'MORPH COST' },
+      {
+        min: 0,
+        max: candidates.length,
+        eyebrow: 'MORPH COST',
+        optionCardIds: candidates.map((candidate) => candidate.id),
+      },
     )
     if (indexes === null) return
     costCardIds = indexes.length > 0 ? indexes.map((index) => candidates[index].id) : undefined

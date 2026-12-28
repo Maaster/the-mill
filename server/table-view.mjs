@@ -6,7 +6,8 @@ import {
   hasCrystalSkullHistoricPermission,
 } from './card-rules.mjs'
 import { redactSeatPendingInteractionsForViewer } from './rules-state/pending-interaction.mjs'
-import { withDerivationCache } from './rules-characteristics.mjs'
+import { isSeatCommanderCard, withDerivationCache } from './rules-characteristics.mjs'
+import { isPermanentCantBeEquipped } from './engine/equip-and-crew-statics.mjs'
 import { attackedThisTurn } from '../shared/attacked-key.ts'
 import { redactSecretChoiceForViewer } from './engine/domains/choices-and-players.mjs'
 import {
@@ -404,8 +405,10 @@ export function serializeSeatsUncached(seats, turnState, socketId, options = {})
           ? summarizeAppliedContinuousEffects(appliedEffects, seats)
           : []
         const keywordAbilities = getCardKeywordAbilitySummary(card, seats, turnState)
+        const isCommander = seats.some((ownerSeat) => isSeatCommanderCard(ownerSeat, card))
         return {
           ...publicCard,
+          ...(isCommander ? { isCommander: true } : {}),
           ...(conspiracyAgenda ? { conspiracyAgenda } : {}),
           ...(keywordAbilities
             ? { rulesKeywordAbilities: keywordAbilities }
@@ -424,6 +427,8 @@ export function serializeSeatsUncached(seats, turnState, socketId, options = {})
                 ? { derivedToughness: characteristics.toughness }
                 : {}),
               ...(characteristics.abilitiesRemoved === true ? { abilitiesRemoved: true } : {}),
+              ...(characteristics.cantBeTargeted === true ? { cantBeTargeted: true } : {}),
+              ...(isPermanentCantBeEquipped(characteristics) ? { cantBeEquipped: true } : {}),
               ...(activeEffects.length > 0 ? { activeEffects } : {}),
             }
             : {}),

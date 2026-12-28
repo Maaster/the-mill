@@ -134,7 +134,6 @@ export function createBattlefieldRenderer(deps: BattlefieldRendererDeps) {
     for (const candidate of seat.battlefieldCards) {
       const canGroupToken = candidate.isToken === true
         && !candidate.isFlipped
-        && (candidate.rotation ?? 0) === 0
         && !candidate.attachedToCardId
         && !candidate.attachedToSeatId
         && !attachedHostIds.has(candidate.id)
@@ -152,6 +151,7 @@ export function createBattlefieldRenderer(deps: BattlefieldRendererDeps) {
       const groupKey = [
         candidate.name,
         candidate.type_line ?? '',
+        String(candidate.rotation ?? 0),
         candidate.power ?? '',
         candidate.toughness ?? '',
         (candidate.colors ?? []).join(','),

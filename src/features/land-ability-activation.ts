@@ -66,6 +66,7 @@ export async function collectPermanentCostChoices(
       kind: 'one',
       question: 'Choose a creature to sacrifice:',
       options: creatures.map((creature) => creature.name),
+      optionCardIds: creatures.map((creature) => creature.id),
     })
     if (index === null) return { ok: false }
     sacrificeCreatureCardId = creatures[index].id
@@ -137,6 +138,7 @@ export async function collectPermanentCostChoices(
         kind: 'many',
         question: `Choose ${requiredCount} permanent${requiredCount === 1 ? '' : 's'} to ${actionLabel}:`,
         options: candidates.map((permanent) => permanent.name),
+        optionCardIds: candidates.map((permanent) => permanent.id),
         min: requiredCount,
         max: requiredCount,
         check: (picked) => (differentNames === true && new Set(picked.map((i) => candidates[i].name)).size !== picked.length
@@ -176,7 +178,10 @@ export async function collectPermanentCostChoices(
         costPartPayments.push({ cardIds: [] })
         continue
       }
-      const picked = await ctx.activationDialog.ask(costPartStep(part, candidates))
+      const picked = await ctx.activationDialog.ask({
+        ...costPartStep(part, candidates),
+        optionCardIds: candidates.map((candidate) => candidate.id),
+      })
       if (picked === null) return { ok: false }
       const chosen = picked.map((index) => candidates[index].id)
       for (const id of chosen) taken.add(id)
@@ -196,6 +201,7 @@ export async function collectPermanentCostChoices(
       kind: 'one',
       question: `Choose ${ability.sacrificeDesertCost === true ? 'a Desert' : 'a land'} to sacrifice:`,
       options: lands.map((land) => land.name),
+      optionCardIds: lands.map((land) => land.id),
     })
     if (index === null) return { ok: false }
     sacrificeLandCardId = lands[index].id
@@ -212,6 +218,7 @@ export async function collectPermanentCostChoices(
       kind: 'many',
       question: `Choose ${requiredCount === 1 ? 'a card' : `${requiredCount} cards`} to discard:`,
       options: handCards.map((card) => card.name),
+      optionCardIds: handCards.map((card) => card.id),
       min: requiredCount,
       max: requiredCount,
     })

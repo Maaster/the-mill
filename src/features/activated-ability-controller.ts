@@ -140,6 +140,7 @@ export async function collectSecondTargetChoice(
         : ability.secondTargetFilter === 'exileCreatureWithMemory' ? 'a creature card with a memory counter in exile'
           : `the second ${ability.secondTargetFilter} to target`}:`,
     options: candidates.map(({ seat, permanent }) => `${permanent.name} — ${ctx.getSeatDisplayName(seat)}`),
+    optionCardIds: candidates.map(({ permanent }) => permanent.id),
     ...(ability.secondTargetOptional ? { noneLabel: 'No second target' } : {}),
   })
   if (index === null) return { ok: false }
@@ -193,6 +194,7 @@ export async function collectGraveyardChoices(
       kind: 'one',
       question: `Choose a card ${ability.graveyardTargetController === 'any' ? 'in a graveyard' : 'in your graveyard'}:`,
       options: candidates.map(({ graveyardCard, seat }) => `${graveyardCard.name}${ability.graveyardTargetController === 'any' ? ` — ${ctx.getSeatDisplayName(seat)}` : ''}`),
+      optionCardIds: candidates.map(({ graveyardCard }) => graveyardCard.id),
       ...(ability.optionalGraveyardTarget ? { noneLabel: 'No target' } : {}),
     })
     if (index === null) return { ok: false }
@@ -211,6 +213,7 @@ export async function collectGraveyardChoices(
       kind: 'many',
       question: `Choose ${ability.graveyardCostCount} cards in your graveyard to exile:`,
       options: graveyardCards.map((candidate) => candidate.name),
+      optionCardIds: graveyardCards.map((candidate) => candidate.id),
       min: ability.graveyardCostCount,
       max: ability.graveyardCostCount,
     })
@@ -227,6 +230,7 @@ export async function collectGraveyardChoices(
       kind: 'many',
       question: `Collect Evidence ${required}: choose cards in your graveyard with total mana value ${required} or more:`,
       options: graveyardCards.map((candidate) => `${candidate.name} (${candidate.cmc ?? 0})`),
+      optionCardIds: graveyardCards.map((candidate) => candidate.id),
       min: 1,
       max: graveyardCards.length,
       check: (chosen) => {

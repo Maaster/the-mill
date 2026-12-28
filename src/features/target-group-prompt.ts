@@ -20,6 +20,7 @@ export async function chooseTargetGroupAsync(
   const { candidates, min, max, listKey } = choice
   const labels = candidates.map(({ value, name, seatId }) =>
     value.seatId !== undefined ? seatName(seatId) : `${name} — ${seatName(seatId)}`)
+  const optionCardIds = candidates.map(({ value }) => value.cardId)
   const title = `${spellName}${choice.modeLabel ? `: ${choice.modeLabel}` : ''}${choice.total > 1 ? ` (choice ${choice.index + 1} of ${choice.total})` : ''}`
 
   let selection: number[]
@@ -30,7 +31,9 @@ export async function chooseTargetGroupAsync(
       title,
       min === 0 ? `Choose up to 1 target for ${title}.` : `Choose a target for ${title}.`,
       labels,
-      min === 0 ? { noneLabel: 'No target', eyebrow: 'CHOOSE TARGET' } : { eyebrow: 'CHOOSE TARGET' },
+      min === 0
+        ? { noneLabel: 'No target', eyebrow: 'CHOOSE TARGET', optionCardIds }
+        : { eyebrow: 'CHOOSE TARGET', optionCardIds },
     )
     if (picked === null) return 'cancelled'
     selection = picked === -1 ? [] : [picked]
@@ -43,7 +46,7 @@ export async function chooseTargetGroupAsync(
           ? `Choose up to ${max} target${max === 1 ? '' : 's'} for ${title}.`
           : `Choose ${min} to ${max} targets for ${title}.`,
       labels,
-      { min, max, eyebrow: 'CHOOSE TARGETS' },
+      { min, max, eyebrow: 'CHOOSE TARGETS', optionCardIds },
     )
     if (picked === null) return 'cancelled'
     selection = picked

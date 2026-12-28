@@ -3,6 +3,9 @@ import { mountApp } from './app-shell.ts'
 import { initializeTable, type TableControllerHandle } from './features/table-controller.ts'
 import { mountHomescreen, type HomescreenHandle } from './features/homescreen.ts'
 import { getCachedServerVersion } from './services/socket.ts'
+import { installBrowserInteractionGuards } from './ui/browser-ux-guards.ts'
+
+installBrowserInteractionGuards(document)
 
 type Route =
   | { kind: 'home' }

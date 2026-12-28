@@ -245,6 +245,9 @@ export type ZoneCardSnapshot = {
   derivedToughness?: number
   derivedColors?: string[]
   abilitiesRemoved?: boolean
+  isCommander?: boolean
+  cantBeTargeted?: boolean
+  cantBeEquipped?: boolean
   activeEffects?: Array<{
     sourceCardId?: string
     sourceName: string
@@ -332,6 +335,9 @@ export type BattlefieldCard = {
   derivedToughness?: number
   derivedColors?: string[]
   abilitiesRemoved?: boolean
+  isCommander?: boolean
+  cantBeTargeted?: boolean
+  cantBeEquipped?: boolean
   activeEffects?: Array<{
     sourceCardId?: string
     sourceName: string

@@ -391,8 +391,28 @@ export function resolveCombatDamage(seats, turnState, triggerDefinitions = [], o
       }
       if (actualAmount > 0 && actualTargetSeat.id === turnState.initiativeSeatId) initiativeDamageControllerSeatIds.push(sourceSeat.id)
       if (actualAmount > 0 && !actualTargetCard) {
-        markSeatDealtCombatDamageThisTurn(turnState, sourceSeat.id, sourceCard,
-          seats.some((seat) => isSeatCommanderCard(seat, sourceCard)))
+        const commanderOwnerSeat = seats.find((seat) => isSeatCommanderCard(seat, sourceCard))
+        markSeatDealtCombatDamageThisTurn(turnState, sourceSeat.id, sourceCard, Boolean(commanderOwnerSeat))
+        // CR 704.6c / CR 903.10a: Track combat damage dealt to a player by each commander permanent.
+        if (commanderOwnerSeat && typeof sourceCard?.id === 'string') {
+          actualTargetSeat.commanderDamageByCardId ??= {}
+          const prevByCard = Number.isSafeInteger(actualTargetSeat.commanderDamageByCardId[sourceCard.id])
+            ? actualTargetSeat.commanderDamageByCardId[sourceCard.id]
+            : 0
+          actualTargetSeat.commanderDamageByCardId[sourceCard.id] = prevByCard + actualAmount
+          if (commanderOwnerSeat.id !== actualTargetSeat.id) {
+            const isPartnerSlot = commanderOwnerSeat.partnerCommanderCard?.id === sourceCard.id
+              || (commanderOwnerSeat.commanderCard?.id !== sourceCard.id
+                && Array.isArray(commanderOwnerSeat.commanderIds)
+                && commanderOwnerSeat.commanderIds[1] === sourceCard.id)
+            const slotKey = isPartnerSlot ? 'partner' : 'commander'
+            actualTargetSeat.commanderDamage ??= {}
+            const sourceEntry = actualTargetSeat.commanderDamage[commanderOwnerSeat.id] ?? { commander: 0, partner: 0 }
+            const prevSlot = Number.isSafeInteger(sourceEntry[slotKey]) ? sourceEntry[slotKey] : 0
+            sourceEntry[slotKey] = prevSlot + actualAmount
+            actualTargetSeat.commanderDamage[commanderOwnerSeat.id] = sourceEntry
+          }
+        }
       }
       if (hasKeyword(sourceCard, 'Toxic', seats, turnState)) {
         addPoisonChange(actualTargetSeat.id, getKeywordValue(sourceCard, 'Toxic', seats, turnState))

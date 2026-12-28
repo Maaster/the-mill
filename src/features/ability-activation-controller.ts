@@ -8,7 +8,11 @@ import type { ActivationDialog, PromptDialog } from '../ui/prompt-dialog.ts'
 import type { createAutoTapDialogController } from '../ui/auto-tap-dialog.ts'
 import type { collectAutoTapSources } from '../../shared/auto-tap.ts'
 import { getCardCounterAmount, getCardCounterTypes } from './action-declaration-pipeline.ts'
-import { getKeywordAbilityManaCost, getLandActivatedAbilityLabel } from './ability-labels.ts'
+import {
+  getActivatedAbilityContextMenuLabel,
+  getKeywordAbilityManaCost,
+  getLandActivatedAbilityLabel,
+} from './ability-labels.ts'
 import { createKeywordActivationController } from './keyword-activation-controller.ts'
 import { createActivatedAbilityController } from './activated-ability-controller.ts'
 import {
@@ -93,7 +97,7 @@ export function createAbilityActivationController(deps: AbilityActivationControl
     activateLandAbilityRequest,
   })
 
-  async function runLandActivation(cardId: string | undefined): Promise<void> {
+  async function runLandActivation(cardId: string | undefined, preselectedAbilityIndex?: number): Promise<void> {
     const owner = ownedSeat()
     const card = owner?.battlefieldCards.find((item) => item.id === cardId)
       ?? owner?.handCards.find((item) => item.id === cardId)
@@ -112,11 +116,13 @@ export function createAbilityActivationController(deps: AbilityActivationControl
     if (!socket.connected || !cardId || abilities.length === 0) return
 
     let abilityIndex = 0
-    if (abilities.length > 1) {
+    if (preselectedAbilityIndex !== undefined && abilities.some((entry) => entry.index === preselectedAbilityIndex)) {
+      abilityIndex = preselectedAbilityIndex
+    } else if (abilities.length > 1) {
       const selectedIndex = await activationDialog.ask({
         kind: 'one',
         question: 'Choose an ability:',
-        options: abilities.map((entry) => getLandActivatedAbilityLabel(entry.ability)),
+        options: abilities.map((entry) => getActivatedAbilityContextMenuLabel(entry.ability, card?.name)),
       })
       if (selectedIndex === null) return
       abilityIndex = abilities[selectedIndex].index

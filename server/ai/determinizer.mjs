@@ -454,6 +454,7 @@ export function determinizeStateForSeat(redactedSeats, redactedTurnState, viewer
         ? cloneWithSymbols(rawSeat.restrictedManaCounters)
         : {},
       commanderDamage: rawSeat?.commanderDamage ? cloneWithSymbols(rawSeat.commanderDamage) : {},
+      commanderDamageByCardId: rawSeat?.commanderDamageByCardId ? cloneWithSymbols(rawSeat.commanderDamageByCardId) : {},
       commanderCard: rawSeat?.commanderCard
         ? rehydrateKnownCardForEngine(rawSeat.commanderCard, seatId)
         : null,

@@ -42,6 +42,23 @@ html, body, #app {
   overflow: hidden;
   background: var(--bg-deep);
   color: var(--ink);
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+input,
+textarea,
+[contenteditable='true'],
+#game-log-dialog,
+.game-log-dialog,
+.game-log-entries,
+.game-log-entry,
+#judge-drawer,
+.judge-drawer,
+#judge-messages,
+.judge-messages-wrap {
+  user-select: text;
+  -webkit-user-select: text;
 }
 
 button, a, input, select, textarea { font: inherit; }

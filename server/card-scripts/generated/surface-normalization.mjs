@@ -257,6 +257,100 @@ function withSacrificeChoiceFilter(value) {
   return changed ? out : value
 }
 
+// Ensure Equipment enters-attached triggers whose attach step restricts `to.where`
+// to `"controller": "you"` also declare `requireController: true` on their target,
+// preventing opponent creatures from appearing in the target window (e.g. Iron Man Armor).
+function hasControllerYouConstraint(where) {
+  if (!where || typeof where !== 'object') return false
+  if (where.controller === 'you') return true
+  if (Array.isArray(where.allOf) && where.allOf.some(hasControllerYouConstraint)) return true
+  return false
+}
+
+function patchEntersAttachedTriggers(list) {
+  if (!Array.isArray(list)) return list
+  let changed = false
+  const next = list.map((trigger) => {
+    if (!trigger || typeof trigger !== 'object' || trigger.eventType !== 'permanent-entered') return trigger
+    const inst = trigger.instructions?.[0]
+    const firstStep = inst?.type === 'effectProgram' ? inst.program?.[0] : null
+    const target = inst?.targets?.[0]
+    if (firstStep?.op !== 'attach' || !target || typeof target !== 'object') return trigger
+    if (target.requireController !== undefined || target.requireOpponentControlled !== undefined) return trigger
+    if (!hasControllerYouConstraint(firstStep.to?.where)) return trigger
+    changed = true
+    const singleTargetOnly = trigger.instructions.length === 1 && inst.targets.length === 1 && trigger.targetKind !== 'pairedTargets'
+    const patchedTargets = [{ ...target, requireController: true }, ...inst.targets.slice(1)]
+    const patchedInstructions = [
+      {
+        ...inst,
+        ...(singleTargetOnly ? { targetController: 'controller' } : {}),
+        targets: patchedTargets,
+      },
+      ...trigger.instructions.slice(1),
+    ]
+    return {
+      ...trigger,
+      ...(singleTargetOnly && trigger.targetKind === 'creature' ? { targetController: 'controller' } : {}),
+      instructions: patchedInstructions,
+    }
+  })
+  return changed ? next : list
+}
+
+function withEntersAttachedTargetController(surfaces) {
+  const patchSurface = (surface) => {
+    if (!surface?.rule?.triggeredAbilities) return surface
+    const triggeredAbilities = patchEntersAttachedTriggers(surface.rule.triggeredAbilities)
+    if (triggeredAbilities === surface.rule.triggeredAbilities) return surface
+    return { ...surface, rule: { ...surface.rule, triggeredAbilities } }
+  }
+  let out = patchSurface(surfaces)
+  if (out.back) {
+    const back = patchSurface(out.back)
+    if (back !== out.back) out = { ...out, back }
+  }
+  return out
+}
+
+// Strip legacy `"Animate this land"` labels from non-land permanents (e.g. Iron Man Armor,
+// Keyrunes, Dragon Monuments, Totems) so activated-ability label synthesis describes the
+// creature animation accurately instead of calling an artifact/enchantment a land.
+function stripMisleadingLandAnimateLabels(list) {
+  if (!Array.isArray(list)) return list
+  let changed = false
+  const next = list.map((ability) => {
+    if (!ability || typeof ability !== 'object' || ability.label !== 'Animate this land') return ability
+    changed = true
+    const { label: _removed, ...rest } = ability
+    return rest
+  })
+  return changed ? next : list
+}
+
+function withNonlandAnimateLabel(card, surfaces) {
+  if (isLandCard(card)) return surfaces
+  const patchSurface = (surface) => {
+    if (!surface) return surface
+    let out = surface
+    if (out.rule?.activatedAbilities) {
+      const updated = stripMisleadingLandAnimateLabels(out.rule.activatedAbilities)
+      if (updated !== out.rule.activatedAbilities) out = { ...out, rule: { ...out.rule, activatedAbilities: updated } }
+    }
+    if (out.activated?.activatedAbilities) {
+      const updated = stripMisleadingLandAnimateLabels(out.activated.activatedAbilities)
+      if (updated !== out.activated.activatedAbilities) out = { ...out, activated: { ...out.activated, activatedAbilities: updated } }
+    }
+    return out
+  }
+  let out = patchSurface(surfaces)
+  if (out.back && !/\bLand\b/.test(card?.card_faces?.[1]?.type_line ?? '')) {
+    const back = patchSurface(out.back)
+    if (back !== out.back) out = { ...out, back }
+  }
+  return out
+}
+
 export function withoutLegacyClauseTags(value) {
   if (Array.isArray(value)) return value.map(withoutLegacyClauseTags)
   if (!value || typeof value !== 'object') return value
@@ -304,12 +398,17 @@ export function buildBackFaceTextFacts(backOracleText, hasDef = true) {
 
 export function normalizeMergedSurfaces(card, surfaces) {
   return withoutLegacyClauseTags(
-    withSimultaneousDiscard(
-      withTriggerBattlefieldLki(
-        card,
-        withSacrificeChoiceFilter(
-          withDividedMinTargets(
-            withExplicitSourceSacrifice(card, surfaces),
+    withNonlandAnimateLabel(
+      card,
+      withEntersAttachedTargetController(
+        withSimultaneousDiscard(
+          withTriggerBattlefieldLki(
+            card,
+            withSacrificeChoiceFilter(
+              withDividedMinTargets(
+                withExplicitSourceSacrifice(card, surfaces),
+              ),
+            ),
           ),
         ),
       ),

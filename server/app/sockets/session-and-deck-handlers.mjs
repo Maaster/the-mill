@@ -444,6 +444,7 @@ export function registerSessionAndDeckHandlers(socket, ctx) {
 
     ctx.clearCommanderDamageFromSeat(seat.id)
     seat.commanderDamage = {}
+    seat.commanderDamageByCardId = {}
     seat.mainDeck = mainDeck.map((card) => toDeckCard(card, randomUUID()))
     seat.deckCount = seat.mainDeck.length
     seat.startingDeckSize = mainDeck.length + commanderCards.length

@@ -300,7 +300,7 @@ export function createCardContextMenuActions(
           'Blood token',
           'Choose a card to discard:',
           handCards.map((card) => card.name),
-          { eyebrow: 'DISCARD COST' },
+          { eyebrow: 'DISCARD COST', optionCardIds: handCards.map((card) => card.id) },
         )
         if (handIndex === null) return
         activateKeywordAbility(cardId, 'blood', undefined, undefined, undefined, undefined, handCards[handIndex].id)
@@ -451,7 +451,7 @@ export function createCardContextMenuActions(
       if (socket.connected && cardId && options.length > 0) requestLandManaChoice(cardId, options)
     },
 
-    activateLand(cardId: string | undefined): void {
+    activateLand(cardId: string | undefined, abilityIndex?: number): void {
       const mySeat = ownedSeat()
       const name = mySeat?.battlefieldCards.find((item) => item.id === cardId)?.name
         ?? mySeat?.handCards.find((item) => item.id === cardId)?.name
@@ -461,7 +461,7 @@ export function createCardContextMenuActions(
       void (async () => {
         activationDialog.open(`${name ?? 'Card'}'s ability`)
         try {
-          await runLandActivation(cardId)
+          await runLandActivation(cardId, abilityIndex)
         } finally {
           activationDialog.close()
         }

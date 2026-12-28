@@ -113,7 +113,7 @@ export function getSupportedLandRulesMetadata(card, turnState, zone = 'battlefie
           >= ability.activationCondition.minimum))
     .map((ability) => (typeof ability.label === 'string' && ability.label.trim().length > 0
       ? ability
-      : { ...ability, label: describeActivatedAbilityLabel(ability) }))
+      : { ...ability, label: describeActivatedAbilityLabel(ability, card) }))
   return {
     ...(definition || basicLandManaColor ? { landRulesSupported: true } : {}),
     ...(canPlayLandBack && definition ? { landFaceIndex: 1 } : {}),

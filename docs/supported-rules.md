@@ -4,6 +4,12 @@ Earlier Phase 5 and Phase 6 batch sections are kept in the legacy archive reposi
 
 <!-- batches:start (generated from docs/batches/ by `npm run docs:batches`; edit those files, not this region) -->
 
+## CR 704.6c Commander Combat Damage Loss, Saga Paired Any-Target Triggers, & CR 702.122a Crew Validation
+
+- **Commander Combat Damage & 21-Damage State-Based Loss (CR 704.6c / CR 903.10a):** Unprevented combat damage dealt to a player by a commander permanent is tracked per commander across the game (`commanderDamage` and `commanderDamageByCardId`), and a player dealt 21 or more combat damage by the same commander loses the game as a state-based action.
+- **Two-Target Triggered Abilities with `"Any Target"` Slots (`The Brothers' War` Chapter III):** `pairedTargets` triggered abilities whose first or second slot accepts either a permanent or a player (`secondTargetCardId` + `secondTargetSeatId`) preserve and resolve damage/effects to both chosen targets regardless of whether players, creatures, planeswalkers, or battles are selected.
+- **Enters-Attached Equipment Controller Filtering & Crew / Saddle Power Sum (CR 702.122a / CR 702.171a):** Enters-attached Equipment triggers targeting `"target creature you control"` (`Iron Man Armor`, `Embercleave`, etc.) restrict target selection to controlled creatures, and Crew/Saddle prompts allow tapping any number of untapped controlled creatures whose total power is at least N.
+
 ## CR 702.35a Madness Triggers, Face-Down Privacy, & openProblems CR Parity
 
 - **Madness Exile & Stack Trigger (CR 702.35a / CR 514.3a):** Discarding a card with Madness (to spells, abilities, costs, cycling, special actions, or cleanup hand-size discard) exiles it into public exile and queues its Madness triggered ability on the stack in APNAP order; countering the trigger leaves the card in exile, and resolving it offers casting for its Madness cost or moving it to its owner's graveyard.
