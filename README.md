@@ -23,13 +23,13 @@
   - 100% native card definitions compiled from `server/card-scripts/base/`, deterministic `server/card-scripts/oracle-compiler/`, and hand-authored `server/card-scripts/authored/` modules.
   - Full turn structure, priority, stack, targeting, layers and continuous effects, replacement effects, delayed/reflexive triggers, combat, state-based actions, and mana payment / auto-tap.
   - Extended variants & mechanics: **Commander**, opt-in **Planechase** (161 official Planes & Phenomena), **Stickers & Tickets**, **Attractions**, **Contraptions**, **Host & Augment**, **Dungeons**, **The Ring**, **Subgames**, and sideboard-backed *"outside the game"* (Wish/Learn) cards.
-  - Offline **Magic Comprehensive Rules** bundled locally (`docs/reference/MagicCompRules.txt`) with CLI lookup (`npm run cr:lookup`) and HTTP API (`GET /api/cr/<rule>`).
+  - Local **Magic Comprehensive Rules** index (`MagicCompRules.txt`, fetched automatically on setup/first boot from the URL pinned in `docs/reference/cr-metadata.json`) with CLI lookup (`npm run cr:lookup`) and HTTP API (`GET /api/cr/<rule>`).
 - **AI Opponents & Self-Play**
   - Built-in heuristic AI bots can fill seats in live multiplayer tables, or run automated headless and browser UI self-play games.
 - **Deck Import & Management**
   - Import decks from **Moxfield** (rate-limited via `MOXFIELD_USER_AGENT`), **Archidekt**, or plain-text decklists—supporting Commander, Partner Commanders, Companion, and Sideboard/Wishboard—and save decks locally.
 - **Offline-First Card Catalog & Local `.webp` Images**
-  - Local SQLite English paper card catalog (`cards.sqlite`) unpacked automatically on `npm install` and seeded into `/data` on first Docker container boot—no live Scryfall dependency required at runtime.
+  - Local SQLite English paper card catalog (`cards.sqlite`) bootstrapped automatically from Scryfall bulk data on `npm install` or first Docker container startup into `/data`—no live Scryfall dependency required during gameplay once initialized.
   - Optional local `.webp` card image sync (via the Deck Import UI or `npm run images:sync`) with automatic fallback to Scryfall when an image is not yet cached.
 - **Built-In Rules Judge Bot**
   - Optional AI-powered Rules Judge (supports Gemini or any OpenAI-compatible API via `JUDGE_API_KEY`, `GEMINI_API_KEY`, or `OPENAI_API_KEY`) with an offline **Engine Diagnostics** mode powered by live engine probes and the bundled Comprehensive Rules.
@@ -86,7 +86,9 @@ Configure the server using environment variables (see [`.env.example`](.env.exam
 | `TRUST_PROXY` | `1` | Trust `X-Forwarded-For` / `X-Forwarded-Proto` headers from a local reverse proxy (e.g., Nginx Proxy Manager). Set to `0` only if exposing Node directly without a reverse proxy. |
 | `TABLES_DIR` | `<dirname(TABLE_STATE_PATH)>/tables` | Multi-table persistence directory storing `index.json`, `<tableId>/state.json`, and `<tableId>/replay.json.gz`. |
 | `TABLE_STATE_PATH` | `./data/table-state.json` | Legacy single-table migration path and default parent directory anchor for `TABLES_DIR`, `CARD_DATABASE_PATH`, `CARD_IMAGES_DIR`, `PLAYERS_PATH`, and `SAVED_DECKS_PATH`. |
-| `CARD_DATABASE_PATH` | `<dirname(TABLE_STATE_PATH)>/cards.sqlite` | Path to the local SQLite card catalog (seeded and unpacked automatically from `cards.sqlite.gz`). |
+| `CARD_DATABASE_PATH` | `<dirname(TABLE_STATE_PATH)>/cards.sqlite` | Path to the local SQLite card catalog (downloaded automatically from Scryfall bulk data on first startup when absent). |
+| `CR_PATH` | `<dirname(TABLE_STATE_PATH)>/MagicCompRules.txt` *(or `docs/reference/MagicCompRules.txt` in local dev)* | Path to the local Comprehensive Rules text (downloaded automatically on first startup when absent). |
+| `AUTO_BOOTSTRAP_DATA` | `1` | Automatically download `cards.sqlite` and `MagicCompRules.txt` in the background on first server startup when missing (`0` to disable). |
 | `CARD_IMAGES_DIR` | `<dirname(TABLE_STATE_PATH)>/card-images` | Directory for locally cached `.webp` card images. |
 | `PLAYERS_PATH` | `<dirname(TABLE_STATE_PATH)>/players.json` | Path to persistent player profiles and lifetime gameplay statistics. |
 | `SAVED_DECKS_PATH` | `<dirname(TABLE_STATE_PATH)>/saved-decks.json` | Path to saved decks storage. |

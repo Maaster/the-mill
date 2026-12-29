@@ -1,9 +1,11 @@
 // @vitest-environment jsdom
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { BASE_SECURITY_HEADERS, createSiteAuth } from '../server/app/site-auth.mjs'
 import { createHttpRequestHandler } from '../server/app/http-routes.mjs'
+import { bootstrapServerExternalData, ensureCompRulesFile } from '../server/bootstrap-external-data.mjs'
 import { isValidCardImageUrl, SCRYFALL_CARD_BACK_URL } from '../server/decks/card-images.mjs'
 import { players, sanitizeCardImageUrl } from '../src/domain/card-lookup.ts'
 import { mountHomescreen } from '../src/features/homescreen.ts'
@@ -118,5 +120,91 @@ describe('WOTC Fan Content Policy pragmatic compliance', () => {
       expect(licenseText).toContain(phrase)
     }
     expect(licenseText).toContain('MIT License')
+  })
+
+  it('excludes cards.sqlite.gz and MagicCompRules.txt from Git and Docker builds while bootstrapping them on first startup', async () => {
+    const gitignore = readFileSync(join(process.cwd(), '.gitignore'), 'utf8')
+    expect(gitignore).not.toContain('!/data/cards.sqlite.gz')
+    expect(gitignore).toContain('docs/reference/MagicCompRules.txt')
+
+    const dockerfile = readFileSync(join(process.cwd(), 'Dockerfile'), 'utf8')
+    expect(dockerfile).not.toContain('cards.sqlite.gz')
+    expect(dockerfile).not.toContain('MagicCompRules.txt')
+    expect(dockerfile).toContain('cr-metadata.json')
+
+    const tempDir = mkdtempSync(join(tmpdir(), 'mill-bootstrap-'))
+    try {
+      const crPath = join(tempDir, 'MagicCompRules.txt')
+      const metaPath = join(tempDir, 'cr-metadata.json')
+      writeFileSync(metaPath, JSON.stringify({
+        sourceUrl: 'https://media.wizards.com/2026/downloads/MagicCompRules%2020261106.txt',
+      }))
+
+      const fakeCrBody = `Magic: The Gathering Comprehensive Rules\n\nThese rules are effective as of November 6, 2026.\n\n${'100.1. Rule text.\n'.repeat(800)}`
+      let importedCalls = 0
+      let catalogReady = false
+      const stubCatalog = {
+        getStatus: () => ({ ready: catalogReady, cardCount: catalogReady ? 32681 : 0 }),
+        isImporting: () => false,
+        async importAll(onProgress?: (n: number) => void) {
+          importedCalls += 1
+          onProgress?.(1000)
+          catalogReady = true
+          return 32681
+        },
+      }
+      const emitted: Array<[string, unknown]> = []
+      const stubIo = {
+        emit(event: string, payload: unknown) {
+          emitted.push([event, payload])
+        },
+      }
+      const mockFetch = async (url: string) => ({
+        ok: true,
+        status: 200,
+        text: async () => `Source: ${url}\n${fakeCrBody}`,
+      })
+
+      const firstRun = bootstrapServerExternalData({
+        cardCatalog: stubCatalog,
+        crPath,
+        metadataPath: metaPath,
+        io: stubIo,
+        fetchImpl: mockFetch as any,
+        logger: { log() {}, warn() {} },
+      })
+      const [catRes, crRes] = await firstRun.done
+      expect(catRes).toEqual({ bootstrapped: true, cardCount: 32681 })
+      expect(crRes.downloaded).toBe(true)
+      expect(existsSync(crPath)).toBe(true)
+      expect(importedCalls).toBe(1)
+      expect(emitted.map((e) => e[0])).toEqual(['card-catalog-progress', 'card-catalog-complete'])
+
+      // Second boot when both exist is a no-op (zero network calls).
+      const secondCr = await ensureCompRulesFile({
+        crPath,
+        metadataPath: metaPath,
+        fetchImpl: (async () => {
+          throw new Error('Should not fetch when MagicCompRules.txt already exists')
+        }) as any,
+      })
+      expect(secondCr.downloaded).toBe(false)
+
+      const secondRun = bootstrapServerExternalData({
+        cardCatalog: stubCatalog,
+        crPath,
+        metadataPath: metaPath,
+        fetchImpl: (async () => {
+          throw new Error('Should not fetch on second startup')
+        }) as any,
+        logger: { log() {}, warn() {} },
+      })
+      const [catRes2, crRes2] = await secondRun.done
+      expect(catRes2.bootstrapped).toBe(false)
+      expect(crRes2.downloaded).toBe(false)
+      expect(importedCalls).toBe(1)
+    } finally {
+      rmSync(tempDir, { recursive: true, force: true })
+    }
   })
 })

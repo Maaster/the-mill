@@ -4,7 +4,9 @@ import { existsSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
 import { Server } from 'socket.io'
+import { bootstrapServerExternalData } from './server/bootstrap-external-data.mjs'
 import { createCardCatalog } from './server/card-catalog.mjs'
+import { resolveDefaultCrPath } from './server/comp-rules.mjs'
 import { createCardImageStore } from './server/decks/card-images.mjs'
 import { loadPlayerProfiles } from './server/table/player-profiles.mjs'
 import { loadSavedDecks } from './server/decks/saved-decks.mjs'
@@ -66,10 +68,20 @@ export async function createTableServer(options = {}) {
     imageSyncDelayMs,
     judgeConfig = {},
     crPath,
+    autoBootstrapData,
+    bootstrapFetchImpl = globalThis.fetch,
     sitePassword = testMode ? '' : (process.env.SITE_PASSWORD ?? ''),
     trustProxy = process.env.TRUST_PROXY !== '0',
     enableResetVote = !testMode && persistState,
   } = options
+
+  const resolvedCrPath = crPath ?? resolveDefaultCrPath({ dataDir: dirname(tableStatePath) })
+  const shouldAutoBootstrap = autoBootstrapData ?? (
+    !testMode
+    && persistState
+    && !providedCardCatalog
+    && process.env.AUTO_BOOTSTRAP_DATA !== '0'
+  )
 
   const siteAuth = createSiteAuth({ sitePassword, trustProxy })
   const internalAiToken = randomBytes(32).toString('hex')
@@ -102,7 +114,7 @@ export async function createTableServer(options = {}) {
     savedDecksPath,
     playersPath,
     staticDir,
-    crPath,
+    crPath: resolvedCrPath,
     persistState,
     loadSavedTableState,
     persistSavedDecks,
@@ -136,7 +148,7 @@ export async function createTableServer(options = {}) {
     savedDecksPath,
     persistSavedDecks,
     staticDir,
-    crPath,
+    crPath: resolvedCrPath,
     cardCatalog,
     cardImageStore,
     withLocalImages,
@@ -444,6 +456,8 @@ export async function createTableServer(options = {}) {
     }
   })
 
+  let bootstrapTasks = null
+
   async function listen(listenPort = port, listenHost = host) {
     await new Promise((resolveListen, rejectListen) => {
       httpServer.once('error', rejectListen)
@@ -454,6 +468,14 @@ export async function createTableServer(options = {}) {
     })
     const address = httpServer.address()
     const boundPort = typeof address === 'object' && address ? address.port : listenPort
+    if (shouldAutoBootstrap && !bootstrapTasks) {
+      bootstrapTasks = bootstrapServerExternalData({
+        cardCatalog,
+        crPath: resolvedCrPath,
+        io,
+        fetchImpl: bootstrapFetchImpl,
+      })
+    }
     void tableManager.reattachActiveAiSeats()
     return boundPort
   }
@@ -464,6 +486,13 @@ export async function createTableServer(options = {}) {
     await new Promise((resolveClose) => io.close(() => resolveClose()))
     if (httpServer.listening) {
       await new Promise((resolveClose) => httpServer.close(() => resolveClose()))
+    }
+    if (bootstrapTasks) {
+      try {
+        await bootstrapTasks.done
+      } catch {
+        // Bootstrap promises already settle cleanly.
+      }
     }
     if (ownsCardCatalog) {
       try {
@@ -489,6 +518,7 @@ export async function createTableServer(options = {}) {
     serializeSeats: (socketId) => (tableManager.getDefaultTable() ?? defaultCtx).serializeSeats(socketId),
     serializeTurnStateForSocket: (socketId) => (tableManager.getDefaultTable() ?? defaultCtx).serializeTurnStateForSocket(socketId),
     judgeService: defaultCtx.judgeService,
+    getBootstrapTasks: () => bootstrapTasks,
     listen,
     close,
   }

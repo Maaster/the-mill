@@ -8,6 +8,20 @@ import { fileURLToPath } from 'node:url'
 const serverDir = dirname(fileURLToPath(import.meta.url))
 export const DEFAULT_CR_PATH = resolve(serverDir, '../docs/reference/MagicCompRules.txt')
 
+export function resolveDefaultCrPath({ dataDir = null, env = process.env } = {}) {
+  const configured = typeof env?.CR_PATH === 'string' ? env.CR_PATH.trim() : ''
+  if (configured) return resolve(configured)
+  if (dataDir) {
+    const dataCrPath = resolve(dataDir, 'MagicCompRules.txt')
+    if (existsSync(dataCrPath)) return dataCrPath
+    if (existsSync(DEFAULT_CR_PATH)) return DEFAULT_CR_PATH
+    return dataCrPath
+  }
+  if (existsSync(DEFAULT_CR_PATH)) return DEFAULT_CR_PATH
+  const localDataCr = resolve(serverDir, '../data/MagicCompRules.txt')
+  return existsSync(localDataCr) ? localDataCr : DEFAULT_CR_PATH
+}
+
 let cachedIndex = null
 let cachedPath = null
 
