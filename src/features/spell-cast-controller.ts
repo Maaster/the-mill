@@ -182,7 +182,7 @@ export function createSpellCastController(deps: SpellCastControllerDeps) {
           forgerFoundryExile: await promptDialog.confirm(
             card.name,
             'If this spell uses mana from Forger’s Foundry, exile it instead of putting it into its owner’s graveyard as it resolves?',
-            { confirmLabel: 'Exile on resolve', cancelLabel: 'Put in graveyard', eyebrow: 'DECISION' },
+            { confirmLabel: 'Exile on resolve', cancelLabel: 'Put in graveyard', eyebrow: 'DECISION', card },
           ),
         }
       }

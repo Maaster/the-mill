@@ -40,6 +40,9 @@ export type PromptDialog = {
     cancelLabel?: string
     eyebrow?: string
     danger?: boolean
+    cardId?: string
+    card?: InspectableCard
+    zoneLabel?: string
   }): Promise<boolean>
   chooseOne(title: string, question: string, options: readonly string[], opts?: {
     noneLabel?: string
@@ -196,12 +199,61 @@ export function createPromptDialog(doc: Document, galleryContext?: DialogGallery
   function confirm(
     title: string,
     question: string,
-    options?: { confirmLabel?: string; cancelLabel?: string; eyebrow?: string; danger?: boolean },
+    options?: {
+      confirmLabel?: string
+      cancelLabel?: string
+      eyebrow?: string
+      danger?: boolean
+      cardId?: string
+      card?: InspectableCard
+      zoneLabel?: string
+    },
   ): Promise<boolean> {
-    openModal(title, options?.eyebrow ?? 'CONFIRM', false)
+    openModal(title, options?.eyebrow ?? 'DECISION', false)
     return new Promise((resolve) => {
       pendingResolve = resolve as (value: unknown) => void
       body.append(makeQuestion(question))
+      if (options?.cardId || options?.card) {
+        const seats = galleryContext?.getSeats() ?? []
+        const turnState = galleryContext?.getTurnState()
+        const getSeatDisplayName = galleryContext?.getSeatDisplayName
+        const entry = resolveGalleryTargetEntry({
+          seats,
+          turnState,
+          cardId: options.cardId ?? options.card?.id,
+          fallbackCard: options.card,
+          fallbackZone: options.zoneLabel,
+        })
+        if (entry?.kind === 'card') {
+          const feature = doc.createElement('div')
+          feature.className = 'unified-feature-card-box'
+          const imgUrl = resolveCardImageUrl(entry.card)
+          feature.append(createCardImageElement(doc, { imageUrl: imgUrl, alt: entry.card.name }))
+          const meta = doc.createElement('div')
+          meta.className = 'unified-feature-card-meta'
+          const nameEl = doc.createElement('span')
+          nameEl.className = 'unified-feature-card-name'
+          nameEl.textContent = entry.card.name
+          const ownerLabel = entry.ownerSeat && getSeatDisplayName ? getSeatDisplayName(entry.ownerSeat) : undefined
+          const subEl = doc.createElement('span')
+          subEl.className = 'unified-feature-card-sub'
+          subEl.textContent = [ownerLabel, entry.card.type_line, entry.zone].filter(Boolean).join(' · ')
+          meta.append(nameEl, subEl)
+          feature.append(meta)
+          attachCardViewPreview({
+            element: feature,
+            cardPreview: galleryContext?.cardPreview,
+            imageUrl: imgUrl,
+            name: entry.card.name,
+            inspectCard: entry.card,
+            seats,
+            turnState,
+            getSeatDisplayName,
+            zoneLabel: entry.zone,
+          })
+          body.append(feature)
+        }
+      }
       const actions = doc.createElement('div')
       actions.className = 'rules-cast-targets'
       const yesBtn = doc.createElement('button')
@@ -448,7 +500,7 @@ export function createPromptDialog(doc: Document, galleryContext?: DialogGallery
     question: string,
     opts: { min: number; max: number; initial?: number; label?: string; eyebrow?: string },
   ): Promise<number | null> {
-    openModal(title, opts.eyebrow ?? 'CHOOSE NUMBER', null)
+    openModal(title, opts.eyebrow ?? 'DECISION', null)
     return new Promise((resolve) => {
       pendingResolve = resolve as (value: unknown) => void
       body.append(makeQuestion(question))
@@ -489,7 +541,7 @@ export function createPromptDialog(doc: Document, galleryContext?: DialogGallery
     question: string,
     opts?: { initial?: string; placeholder?: string; label?: string; allowEmpty?: boolean; eyebrow?: string },
   ): Promise<string | null> {
-    openModal(title, opts?.eyebrow ?? 'ENTER TEXT', null)
+    openModal(title, opts?.eyebrow ?? 'DECISION', null)
     return new Promise((resolve) => {
       pendingResolve = resolve as (value: unknown) => void
       body.append(makeQuestion(question))

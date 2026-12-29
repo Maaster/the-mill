@@ -313,16 +313,65 @@ function buildCardPreviewLookup(seats, viewerSeat = null, turnState = null, { in
   return byId
 }
 
+const PREFIXED_OPTION_CARD_RE = /^(?:card|stack|library|graveyard|hand|exile|sideboard|lesson|return):(.+)$/i
+const NON_CARD_OPTION_VALUES = new Set(['decline', '__decline__', 'none', 'fail', 'keep', 'pay', 'learn', 'discard-draw'])
+const DEDICATED_SEARCH_OPS = new Set([
+  'chooseOutsideGame',
+  'celestialReunionSearch',
+  'p64aSearchMultiZoneNamedToBattlefield',
+  'p64eMimeofacture',
+  'p64fScholarshipSponsor',
+  'p64fWildPairSearch',
+])
+
+function resolvePendingContinuation(pendingChoice, turnState) {
+  const procedure = typeof pendingChoice?.procedureId === 'string' && turnState?.pendingProcedure?.id === pendingChoice.procedureId
+    ? turnState.pendingProcedure
+    : null
+  if (procedure) return { procedure, continuation: procedure.continuation ?? null }
+  if (typeof pendingChoice?.stackObjectId === 'string' && Number.isSafeInteger(pendingChoice.instructionIndex)) {
+    const stackObj = (turnState?.stack ?? []).find((item) => item?.id === pendingChoice.stackObjectId)
+    return {
+      procedure: null,
+      continuation: stackObj?.instructions?.[pendingChoice.instructionIndex]?.effectContinuation ?? null,
+    }
+  }
+  return { procedure: null, continuation: null }
+}
+
+function registerContinuationHeldCards(previews, continuation, fallbackSeatId) {
+  for (const frame of continuation?.frames ?? []) {
+    const st = frame?.state
+    if (!st || typeof st !== 'object') continue
+    for (const bucket of [st.looked, st.remaining, st.cards, st.card ? [st.card] : null]) {
+      if (!Array.isArray(bucket)) continue
+      for (const card of bucket) {
+        if (!card || typeof card.id !== 'string' || !card.imageUrl || previews.has(card.id)) continue
+        const cardSnapshot = buildInspectableCardSnapshot(card, fallbackSeatId)
+        previews.set(card.id, {
+          imageUrl: card.imageUrl,
+          ...(typeof card.name === 'string' && card.name ? { cardName: card.name } : {}),
+          ...(cardSnapshot ? { cardSnapshot } : {}),
+          zone: 'library',
+          ...(Number.isSafeInteger(card.ownerSeatId ?? fallbackSeatId) ? { seatId: card.ownerSeatId ?? fallbackSeatId } : {}),
+        })
+      }
+    }
+  }
+}
+
+function extractOptionLookupKey(rawValue) {
+  if (typeof rawValue !== 'string' || !rawValue) return ''
+  const match = PREFIXED_OPTION_CARD_RE.exec(rawValue)
+  return match ? match[1] : rawValue
+}
+
 function classifyPendingDecisionUiGroup(pendingChoice, seats, turnState, previews) {
   const decision = pendingChoice?.decision
   if (!decision) return 'decision'
 
-  let continuation = null
-  const procedure = typeof pendingChoice.procedureId === 'string' && turnState?.pendingProcedure?.id === pendingChoice.procedureId
-    ? turnState.pendingProcedure
-    : null
+  const { procedure, continuation } = resolvePendingContinuation(pendingChoice, turnState)
   if (procedure) {
-    continuation = procedure.continuation ?? null
     if (procedure.kind === 'activationTarget') return 'targeting'
     if (procedure.kind === 'triggerTarget') {
       const topFrame = continuation?.frames?.at(-1)
@@ -332,14 +381,14 @@ function classifyPendingDecisionUiGroup(pendingChoice, seats, turnState, preview
       }
       return 'targeting'
     }
-  } else if (typeof pendingChoice.stackObjectId === 'string' && Number.isSafeInteger(pendingChoice.instructionIndex)) {
-    const stackObj = (turnState?.stack ?? []).find((item) => item?.id === pendingChoice.stackObjectId)
-    continuation = stackObj?.instructions?.[pendingChoice.instructionIndex]?.effectContinuation ?? null
   }
 
   const topFrame = continuation?.frames?.at(-1)
   const activeStep = topFrame?.steps?.[topFrame.pc]
-  if (activeStep?.do === 'chooseTarget') return 'targeting'
+  if (activeStep?.do === 'chooseTarget' || activeStep?.op === 'changeTargets') return 'targeting'
+  if (activeStep?.op && DEDICATED_SEARCH_OPS.has(activeStep.op)) return 'search'
+  if (activeStep?.op === 'p64dChocoDig' && (topFrame?.state?.phase ?? 'hand') === 'hand') return 'search'
+  if (activeStep?.op === 'p64eTransmuteArtifact' && topFrame?.state?.phase === 'search') return 'search'
   if (activeStep?.do === 'chooseObjects' || activeStep?.do === 'chooseOption') {
     const from = activeStep.from
     const zones = from?.cards?.zones
@@ -368,8 +417,14 @@ function classifyPendingDecisionUiGroup(pendingChoice, seats, turnState, preview
     }
   }
   if (decision.type === 'chooseOption' && Array.isArray(decision.options) && decision.options.length > 0) {
-    const nonDecline = decision.options.filter((opt) => opt?.value !== 'decline' && opt?.value !== 'none')
-    const resolvedZones = nonDecline.map((opt) => previews.get(opt?.value)?.zone).filter(Boolean)
+    const nonDecline = decision.options.filter((opt) => !NON_CARD_OPTION_VALUES.has(opt?.value))
+    const resolvedZones = nonDecline
+      .map((opt) => {
+        const raw = typeof opt?.value === 'string' ? opt.value : ''
+        const prefixZone = /^(library|sideboard|graveyard|hand|exile):/i.exec(raw)?.[1]?.toLowerCase()
+        return prefixZone ?? previews.get(extractOptionLookupKey(raw))?.zone
+      })
+      .filter(Boolean)
     if (nonDecline.length > 0 && resolvedZones.length === nonDecline.length
       && resolvedZones.every((z) => z === 'library' || z === 'sideboard')) {
       return 'search'
@@ -378,10 +433,16 @@ function classifyPendingDecisionUiGroup(pendingChoice, seats, turnState, preview
   if (
     (decision.type === 'chooseObjects' || decision.type === 'chooseOption')
     && typeof decision.prompt === 'string'
-    && Number(decision.max ?? 1) === 1
-    && /\btop\s+(?:[a-z0-9]+\s+)?cards?\s+of\s+(?:your|their|his or her|a|target player's|[a-z0-9_'-]+'s)\s+library\b/i.test(decision.prompt)
   ) {
-    return 'search'
+    if (
+      Number(decision.max ?? 1) === 1
+      && /\btop\s+(?:[a-z0-9]+\s+)?cards?\s+of\s+(?:your|their|his or her|a|target player's|[a-z0-9_'-]+'s)\s+library\b/i.test(decision.prompt)
+    ) {
+      return 'search'
+    }
+    if (/\bsearch\s+(?:your|their|his or her|a|target player's|seat\s+\d+'s|[a-z0-9_'-]+'s)\s+(?:library|graveyard,\s*hand,\s*and\s*library)\b/i.test(decision.prompt)) {
+      return 'search'
+    }
   }
 
   return 'decision'
@@ -411,8 +472,12 @@ function withDecisionCardPreviews(pendingChoice, seats, viewerSeat = null, turnS
     }
   }
   const previews = buildCardPreviewLookup(seats, viewerSeat, turnState)
+  const { continuation } = resolvePendingContinuation(pendingChoice, turnState)
+  if (continuation && viewerSeat?.id === pendingChoice?.chooserSeatId) {
+    registerContinuationHeldCards(previews, continuation, pendingChoice?.chooserSeatId)
+  }
   const uiGroup = classifyPendingDecisionUiGroup(pendingChoice, seats, turnState, previews)
-  if (previews.size === 0) return { ...pendingChoice, uiGroup }
+  if (previews.size === 0 && decision.type !== 'chooseOption') return { ...pendingChoice, uiGroup }
   const previewsByName = new Map()
   for (const preview of previews.values()) {
     if (preview?.cardName && !previewsByName.has(preview.cardName)) {
@@ -423,12 +488,24 @@ function withDecisionCardPreviews(pendingChoice, seats, viewerSeat = null, turnS
     let changed = false
     const options = decision.options.map((option) => {
       const rawValue = typeof option?.value === 'string' ? option.value : ''
-      const lookupKey = rawValue.startsWith('card:') ? rawValue.slice('card:'.length) : rawValue
+      if (rawValue.startsWith('seat:')) {
+        const parsedSeatId = Number(rawValue.slice('seat:'.length))
+        if (Number.isSafeInteger(parsedSeatId)) {
+          changed = true
+          return { ...option, seatId: parsedSeatId }
+        }
+      }
+      const lookupKey = extractOptionLookupKey(rawValue)
       const preview = previews.get(lookupKey)
         ?? (decision.cardPreviewByName === true ? previewsByName.get(rawValue) : undefined)
       if (!preview) return option
       changed = true
-      return { ...option, ...preview }
+      const explicitZone = /^(library|graveyard|hand|exile|sideboard):/i.exec(rawValue)?.[1]?.toLowerCase()
+      return {
+        ...option,
+        ...preview,
+        ...(explicitZone ? { zone: explicitZone } : {}),
+      }
     })
     return {
       ...pendingChoice,

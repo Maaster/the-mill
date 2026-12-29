@@ -381,7 +381,13 @@ export function createSeatZonesRenderer(deps: SeatZonesRendererDeps) {
         if (plotFromTop && await promptDialog.confirm(
           libraryTopCard.name,
           `Plot ${libraryTopCard.name} (${manaCostText(plotFromTop.manaCost)})?`,
-          { confirmLabel: 'Plot', cancelLabel: canCastOrPlayFromTop ? 'Cast / Play instead' : 'Cancel', eyebrow: 'PLOT' },
+          {
+            confirmLabel: 'Plot',
+            cancelLabel: canCastOrPlayFromTop ? 'Cast / Play instead' : 'Cancel',
+            eyebrow: 'DECISION',
+            card: libraryTopCard,
+            zoneLabel: 'library',
+          },
         )) {
           activateKeywordAbility(libraryTopCard.id, 'plot')
           return

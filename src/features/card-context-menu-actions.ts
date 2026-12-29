@@ -146,7 +146,7 @@ export function createCardContextMenuActions(
         const firstName = await promptDialog.promptText(
           card.name,
           type === 'double' ? 'Choose the first card name for Double agenda.' : 'Choose a card name for Hidden agenda.',
-          { label: 'Card name', eyebrow: 'AGENDA' },
+          { label: 'Card name', eyebrow: 'DECISION' },
         )
         if (firstName === null) return
         const chosenNames = [firstName.trim()]
@@ -154,7 +154,7 @@ export function createCardContextMenuActions(
           const secondName = await promptDialog.promptText(
             card.name,
             'Choose the second distinct card name for Double agenda.',
-            { label: 'Second card name', eyebrow: 'DOUBLE AGENDA' },
+            { label: 'Second card name', eyebrow: 'DECISION' },
           )
           if (secondName === null) return
           chosenNames.push(secondName.trim())
@@ -221,7 +221,8 @@ export function createCardContextMenuActions(
       // SU1: "Suspend X—{X}...": X time counters, and X can't be 0.
       const card = getSeats().flatMap((seat) => seat.handCards ?? []).find((item) => item.id === cardId)
       if (card?.rulesKeywordAbilities?.suspend?.amountX === true) {
-        const value = await activationDialog.ask({ kind: 'number', question: 'Choose X (time counters, at least 1).', min: 1, max: 20, initial: 1 })
+        activationDialog.open(card.name, 'DECISION')
+        const value = await activationDialog.ask({ kind: 'number', eyebrow: 'DECISION', question: 'Choose X (time counters, at least 1).', min: 1, max: 20, initial: 1 })
         if (value === null) return
         activateKeywordAbility(cardId, 'suspend', undefined, undefined, undefined, undefined, undefined, undefined, undefined, undefined, value)
       } else activateKeywordAbility(cardId, 'suspend')
@@ -301,7 +302,7 @@ export function createCardContextMenuActions(
           'Blood token',
           'Choose a card to discard:',
           handCards.map((card) => card.name),
-          { eyebrow: 'DISCARD COST', optionCardIds: handCards.map((card) => card.id) },
+          { eyebrow: 'DECISION', optionCardIds: handCards.map((card) => card.id) },
         )
         if (handIndex === null) return
         activateKeywordAbility(cardId, 'blood', undefined, undefined, undefined, undefined, handCards[handIndex].id)

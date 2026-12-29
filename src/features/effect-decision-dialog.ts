@@ -290,7 +290,11 @@ export function createEffectDecisionDialog(deps: EffectDecisionDialogDeps) {
     discoverCardImage.src = safeUrl
     discoverCardImage.alt = card.name
     discoverCardName.textContent = card.name
-    discoverCardType.textContent = card.type_line
+    const owner = ownedSeat()
+    const ownerName = owner && galleryContext?.getSeatDisplayName
+      ? galleryContext.getSeatDisplayName(owner)
+      : owner?.playerName
+    discoverCardType.textContent = [ownerName, card.type_line, 'Exile'].filter(Boolean).join(' · ')
     discoverChoices.hidden = false
     discoverChoiceButtons.forEach((button) => { button.disabled = isResolvingDiscover })
     discoverCloseButton.disabled = true
@@ -453,6 +457,8 @@ export function createEffectDecisionDialog(deps: EffectDecisionDialogDeps) {
     discoverResult.hidden = true
     discoverChoices.hidden = true
     discoverForm.hidden = false
+    discoverHideCtrl.clearHidden()
+    discoverHideCtrl.supersedeOthers()
     if (!discoverDialog.open) discoverDialog.showModal()
     discoverManaValue.focus()
   }
@@ -462,7 +468,10 @@ export function createEffectDecisionDialog(deps: EffectDecisionDialogDeps) {
     cardPreview?.clearWithin(discoverResult)
     discoverDialog.close()
   })
-  discoverDialog.addEventListener('close', () => cardPreview?.clearWithin(discoverResult))
+  discoverDialog.addEventListener('close', () => {
+    if (discoverHideCtrl.isTemporarilyHidden()) return
+    cardPreview?.clearWithin(discoverResult)
+  })
   keywordChoiceDialog.addEventListener('cancel', (event) => {
     if (pendingKeywordChoice) event.preventDefault()
   })

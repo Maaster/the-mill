@@ -248,7 +248,7 @@ export function createLandEntryDialog(deps: LandEntryDialogDeps): LandEntryDialo
         const playAsLand = await promptDialog.confirm(
           card.name,
           `Play ${landFaceName} as a land?`,
-          { confirmLabel: `Play ${landFaceName} (land)`, cancelLabel, eyebrow: 'DECISION' },
+          { confirmLabel: `Play ${landFaceName} (land)`, cancelLabel, eyebrow: 'DECISION', card, zoneLabel: sourceZone },
         )
         if (!playAsLand) {
           if (sourceZone === 'hand') onCastSpellFace(card)
@@ -296,7 +296,7 @@ export function createLandEntryDialog(deps: LandEntryDialogDeps): LandEntryDialo
         const behold = await promptDialog.confirm(
           card.name,
           `Behold a ${controlSubtype} you control to have ${card.name} enter untapped?`,
-          { confirmLabel: `Behold ${controlSubtype}`, cancelLabel: 'Enter tapped', eyebrow: 'DECISION' },
+          { confirmLabel: `Behold ${controlSubtype}`, cancelLabel: 'Enter tapped', eyebrow: 'DECISION', card, zoneLabel: sourceZone },
         )
         choices = {
           ...choices,
@@ -365,7 +365,7 @@ export function createLandEntryDialog(deps: LandEntryDialogDeps): LandEntryDialo
       const pay = seat.lifeTotal >= payLife && await promptDialog.confirm(
         card.name,
         `Pay ${payLife} life to have ${card.name} enter untapped?`,
-        { confirmLabel: `Pay ${payLife} life`, cancelLabel: 'Enter tapped', eyebrow: 'DECISION' },
+        { confirmLabel: `Pay ${payLife} life`, cancelLabel: 'Enter tapped', eyebrow: 'DECISION', card, zoneLabel: sourceZone },
       )
       choices = { ...choices, payLifeForUntapped: pay }
     }
@@ -378,7 +378,7 @@ export function createLandEntryDialog(deps: LandEntryDialogDeps): LandEntryDialo
           card.name,
           'Choose a creature type:',
           creatureTypes,
-          { eyebrow: 'CREATURE TYPE' },
+          { eyebrow: 'DECISION' },
         )
         if (picked === null) return null
         creatureType = creatureTypes[picked]

@@ -66,7 +66,7 @@ export function resolveGalleryTargetEntry(opts: {
     if (targetSeat) return { kind: 'player', seat: targetSeat }
   }
 
-  const lookupStackId = stackObjectId || rawId
+  const lookupStackId = stackObjectId || (rawId.startsWith('stack:') ? rawId.slice('stack:'.length) : rawId)
   if (lookupStackId && turnState?.stack) {
     const stackItem = turnState.stack.find((item) => item.id === lookupStackId)
     if (stackItem) {
@@ -83,7 +83,7 @@ export function resolveGalleryTargetEntry(opts: {
     }
   }
 
-  const normalizedCardId = rawId.startsWith('card:') ? rawId.slice('card:'.length) : rawId
+  const normalizedCardId = rawId.replace(/^(?:card|library|graveyard|hand|exile|sideboard|lesson|return):/i, '')
   if (normalizedCardId && seats.length > 0) {
     const found = findCardAcrossSeats(seats, normalizedCardId)
     if (found) {

@@ -420,7 +420,7 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
           if (card && await promptDialog.confirm(
             card.name,
             `Choose not to untap ${card.name} during this untap step?`,
-            { confirmLabel: 'Keep tapped', cancelLabel: 'Untap normally', eyebrow: 'UNTAP STEP' },
+            { confirmLabel: 'Keep tapped', cancelLabel: 'Untap normally', eyebrow: 'DECISION', cardId: card.id, card },
           )) {
             keepTappedCardIds.push(cardId)
           }

@@ -743,5 +743,222 @@ describe('Unified Targeting, Decision, and Search dialogs', () => {
       expect(cardPreview.attached.get(camoRow)?.getInspectData?.()?.name).toBeTruthy()
       specialActions.closeCamouflageDialog()
     })
+
+    it('unifies retargeting (changeTargets), continuation-held top-N digs (Choco), multi-zone search prefixes, Discover/Madness chrome, and card-backed promptDialog.confirm', async () => {
+      const cardPreview = createFakeCardPreview()
+      const serverSeat1 = {
+        id: 1,
+        mainDeck: [{ id: 'lib-cr', name: 'Elvish Visionary', type_line: 'Creature — Elf Shaman', imageUrl: '/cards/vis.webp' }],
+        graveyardCards: [{ id: 'gy-sr', name: 'Excalibur', type_line: 'Legendary Artifact — Equipment', imageUrl: '/cards/exc.webp' }],
+        battlefieldCards: [{ id: 'bf-bear', name: 'Grizzly Bears', type_line: 'Creature — Bear', imageUrl: '/cards/bears.webp' }],
+        handCards: [],
+        exileCards: [],
+      }
+      const serverSeat2 = {
+        id: 2,
+        playerName: 'Nissa',
+        mainDeck: [],
+        graveyardCards: [],
+        battlefieldCards: [],
+        handCards: [],
+        exileCards: [],
+      }
+      const serverSeats = [serverSeat1, serverSeat2]
+
+      // 1) Deflecting Swat / Bolt Bend changeTargets -> uiGroup 'targeting' with card:, seat:, stack: option previews
+      const retargetTurnState = {
+        stack: [
+          {
+            id: 'swat-stack',
+            controllerSeatId: 1,
+            instructions: [
+              {
+                effectContinuation: {
+                  frames: [{ pc: 0, steps: [{ op: 'changeTargets', stackObject: 'bolt-stack', mode: 'change' }] }],
+                },
+              },
+            ],
+          },
+          {
+            id: 'bolt-stack',
+            controllerSeatId: 2,
+            cardSnapshot: { id: 'bolt-card', name: 'Lightning Bolt', type_line: 'Instant', imageUrl: '/cards/bolt.webp' },
+          },
+        ],
+      }
+      const retargetChoice = getPendingRulesChoiceForSeat(
+        serverSeat1,
+        {
+          chooserSeatId: 1,
+          kind: 'effect-decision',
+          stackObjectId: 'swat-stack',
+          instructionIndex: 0,
+          decision: {
+            type: 'chooseOption',
+            chooserSeatId: 1,
+            prompt: 'Change the target of Lightning Bolt.',
+            options: [
+              { value: 'card:bf-bear', label: 'Change the target to Grizzly Bears' },
+              { value: 'seat:2', label: 'Change the target to Nissa' },
+              { value: 'stack:bolt-stack', label: 'Change the target to Lightning Bolt' },
+            ],
+          },
+        },
+        () => true,
+        serverSeats as never,
+        retargetTurnState as never,
+      )
+      expect(retargetChoice?.uiGroup).toBe('targeting')
+      expect(retargetChoice?.decision.options[0].imageUrl).toBe('/cards/bears.webp')
+      expect(retargetChoice?.decision.options[1].seatId).toBe(2)
+      expect(retargetChoice?.decision.options[2].imageUrl).toBe('/cards/bolt.webp')
+
+      // Client renders visual card + player + stack tiles for changeTargets options
+      const clientSeat1 = makeSeat(1, true, { battlefieldCards: [makeBattlefieldCard({ id: 'bf-bear', name: 'Grizzly Bears' })] })
+      const clientSeat2 = makeSeat(2, false, { playerName: 'Nissa', lifeTotal: 31 })
+      const clientTurnState = makeTurnState({
+        stack: [
+          {
+            id: 'bolt-stack',
+            kind: 'spell',
+            label: 'Lightning Bolt',
+            controllerSeatId: 2,
+            cardSnapshot: makeZoneCard({ id: 'bolt-card', name: 'Lightning Bolt', imageUrl: '/cards/bolt.webp' }),
+          } as unknown as RulesStackObject,
+        ],
+      })
+      const galleryContext = {
+        getSeats: () => [clientSeat1, clientSeat2],
+        getTurnState: () => clientTurnState,
+        getSeatDisplayName: (s: Pick<SeatSnapshot, 'id' | 'playerName'>) => s.playerName ?? `Seat ${s.id}`,
+        cardPreview,
+      }
+      const retargetControls = createEffectDecisionControls(
+        retargetChoice!.decision,
+        vi.fn(),
+        false,
+        undefined,
+        galleryContext,
+        'targeting',
+      )
+      const retargetGallery = retargetControls.find((el) => el.classList.contains('combat-attacker-gallery'))!
+      expect(retargetGallery.querySelectorAll('.target-gallery-card')).toHaveLength(3)
+      expect(retargetGallery.querySelector('.player-target-card')?.textContent).toContain('31 life')
+
+      // 2) Choco popped top-N cards in continuation frame.state.looked -> uiGroup 'search' with cardSnapshot hydrated
+      const chocoTurnState = {
+        stack: [
+          {
+            id: 'choco-stack',
+            controllerSeatId: 1,
+            instructions: [
+              {
+                effectContinuation: {
+                  frames: [
+                    {
+                      pc: 0,
+                      steps: [{ op: 'p64dChocoDig', amountBinding: 'n' }],
+                      state: {
+                        phase: 'hand',
+                        looked: [{ id: 'popped-1', name: 'Birds of Paradise', type_line: 'Creature — Bird', imageUrl: '/cards/bop.webp' }],
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      }
+      const chocoChoice = getPendingRulesChoiceForSeat(
+        serverSeat1,
+        {
+          chooserSeatId: 1,
+          kind: 'effect-decision',
+          stackObjectId: 'choco-stack',
+          instructionIndex: 0,
+          decision: {
+            type: 'chooseObjects',
+            chooserSeatId: 1,
+            prompt: 'Choco: You may put one of the looked-at cards into your hand.',
+            min: 0,
+            max: 1,
+            options: [{ id: 'popped-1', name: 'Birds of Paradise', seatId: 1 }],
+          },
+        },
+        () => true,
+        serverSeats as never,
+        chocoTurnState as never,
+      )
+      expect(chocoChoice?.uiGroup).toBe('search')
+      expect(chocoChoice?.decision.options[0].imageUrl).toBe('/cards/bop.webp')
+      expect(chocoChoice?.decision.options[0].cardSnapshot?.name).toBe('Birds of Paradise')
+
+      // 3) Celestial Reunion (__decline__) and multi-zone search (graveyard:id) -> uiGroup 'search' + preview
+      const multiZoneTurnState = {
+        stack: [
+          {
+            id: 'shaun-stack',
+            controllerSeatId: 1,
+            instructions: [
+              {
+                effectContinuation: {
+                  frames: [{ pc: 0, steps: [{ op: 'p64aSearchMultiZoneNamedToBattlefield', cardName: 'Excalibur' }] }],
+                },
+              },
+            ],
+          },
+        ],
+      }
+      const multiZoneChoice = getPendingRulesChoiceForSeat(
+        serverSeat1,
+        {
+          chooserSeatId: 1,
+          kind: 'effect-decision',
+          stackObjectId: 'shaun-stack',
+          instructionIndex: 0,
+          decision: {
+            type: 'chooseOption',
+            chooserSeatId: 1,
+            prompt: 'Put a card named Excalibur onto the battlefield?',
+            options: [
+              { value: 'graveyard:gy-sr', label: 'Excalibur (graveyard)' },
+              { value: 'decline', label: 'Find nothing' },
+            ],
+          },
+        },
+        () => true,
+        serverSeats as never,
+        multiZoneTurnState as never,
+      )
+      expect(multiZoneChoice?.uiGroup).toBe('search')
+      expect(multiZoneChoice?.decision.options[0].imageUrl).toBe('/cards/exc.webp')
+      expect(multiZoneChoice?.decision.options[0].zone).toBe('graveyard')
+
+      // 4) #discover-dialog shares unified combat-choice-dialog + unified-decision-dialog chrome & promptDialog.confirm renders card feature box
+      const discoverDialog = document.querySelector<HTMLDialogElement>('#discover-dialog')!
+      expect(discoverDialog.classList.contains('combat-choice-dialog')).toBe(true)
+      expect(discoverDialog.classList.contains('unified-decision-dialog')).toBe(true)
+
+      const promptDialog = createPromptDialog(document, galleryContext)
+      const shockLand = makeZoneCard({
+        id: 'shock-1',
+        name: 'Breeding Pool',
+        type_line: 'Land — Forest Island',
+        imageUrl: '/cards/pool.webp',
+      })
+      const confirmPromise = promptDialog.confirm('Breeding Pool', 'Pay 2 life to have Breeding Pool enter untapped?', {
+        card: shockLand,
+        zoneLabel: 'hand',
+      })
+      const promptEl = document.querySelector<HTMLDialogElement>('[data-testid="prompt-dialog"]')!
+      expect(promptEl.querySelector('.eyebrow')?.textContent).toBe('DECISION')
+      const feature = promptEl.querySelector<HTMLElement>('.unified-feature-card-box')!
+      expect(feature).toBeTruthy()
+      expect(feature.textContent).toContain('Breeding Pool')
+      expect(cardPreview.attached.get(feature)?.getInspectData?.()?.name).toBe('Breeding Pool')
+      promptEl.querySelector<HTMLButtonElement>('[data-testid="prompt-confirm"]')!.click()
+      expect(await confirmPromise).toBe(true)
+    })
   })
 })

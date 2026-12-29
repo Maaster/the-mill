@@ -29,10 +29,10 @@ export function renderGameplayDialogsTemplate(): string {
       </form>
     </section>
   </dialog>
-  <dialog class="deck-dialog combat-choice-dialog" id="land-mana-choice-dialog" aria-labelledby="land-mana-choice-title">
+  <dialog class="deck-dialog combat-choice-dialog unified-decision-dialog" id="land-mana-choice-dialog" aria-labelledby="land-mana-choice-title">
     <section class="deck-dialog-panel">
       <header class="deck-dialog-heading">
-        <div><span class="eyebrow">MANA ABILITY</span><h2 id="land-mana-choice-title">Choose mana output</h2></div>
+        <div><span class="eyebrow">DECISION</span><h2 id="land-mana-choice-title">Choose mana output</h2></div>
         <div class="dialog-header-actions">
           <button type="button" id="land-mana-choice-close" aria-label="Cancel mana choice">×</button>
         </div>
@@ -182,7 +182,7 @@ export function renderGameplayDialogsTemplate(): string {
       <output class="dungeon-room-status" id="dungeon-room-status" aria-live="polite"></output>
     </section>
   </dialog>
-  <dialog class="deck-dialog discover-dialog" id="discover-dialog" aria-labelledby="discover-title">
+  <dialog class="deck-dialog combat-choice-dialog unified-decision-dialog discover-dialog" id="discover-dialog" aria-labelledby="discover-title">
     <section class="deck-dialog-panel">
       <header class="deck-dialog-heading">
         <div><span class="eyebrow">DECISION</span><h2 id="discover-title">Discover</h2></div>
@@ -198,11 +198,11 @@ export function renderGameplayDialogsTemplate(): string {
         </div>
       </form>
       <output class="discover-status" id="discover-status" aria-live="polite">Exile from the top until a nonland card with mana value X or less is found.</output>
-      <article class="discover-result" id="discover-result" hidden>
+      <article class="discover-result unified-feature-card-box" id="discover-result" hidden>
         <img class="discover-card-image" id="discover-card-image" alt="" />
-        <div class="discover-result-details">
-          <strong id="discover-card-name"></strong>
-          <span id="discover-card-type"></span>
+        <div class="discover-result-details unified-feature-card-meta">
+          <strong class="unified-feature-card-name" id="discover-card-name"></strong>
+          <span class="unified-feature-card-sub" id="discover-card-type"></span>
         </div>
       </article>
       <p class="discover-cast-note" id="discover-cast-note">Casting is simplified: all cards enter the battlefield without resolving spell effects.</p>
@@ -242,10 +242,10 @@ export function renderGameplayDialogsTemplate(): string {
       <output class="discover-status" id="keyword-choice-status" aria-live="polite"></output>
     </section>
   </dialog>
-  <dialog class="deck-dialog combat-choice-dialog auto-tap-dialog" id="auto-tap-dialog" data-testid="auto-tap-dialog" aria-labelledby="auto-tap-title">
+  <dialog class="deck-dialog combat-choice-dialog unified-decision-dialog auto-tap-dialog" id="auto-tap-dialog" data-testid="auto-tap-dialog" aria-labelledby="auto-tap-title">
     <section class="deck-dialog-panel">
       <header class="deck-dialog-heading">
-        <div><span class="eyebrow">PAY MANA COST</span><h2 id="auto-tap-title">Choose lands to tap</h2></div>
+        <div><span class="eyebrow">DECISION</span><h2 id="auto-tap-title">Choose lands to tap</h2></div>
         <div class="dialog-header-actions">
           <button class="dialog-close" id="auto-tap-close" type="button" aria-label="Cancel mana selection">Cancel</button>
         </div>
