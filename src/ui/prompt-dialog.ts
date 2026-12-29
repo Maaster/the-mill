@@ -2,10 +2,17 @@
 // and re-exports the step-by-step activation dialog from prompt-dialog-builders.ts.
 // Exposes stable semantic locators (`data-testid="prompt-dialog"`, `prompt-confirm`, `prompt-cancel`, `prompt-status`).
 
+import type { InspectableCard } from '../domain/card-inspect-model.ts'
+import {
+  attachCardViewPreview,
+  createCardImageElement,
+  resolveCardImageUrl,
+} from './card-view.ts'
 import {
   attachDialogHideControl,
   buildMultiSelectGalleryNodes,
   buildSingleSelectGalleryNodes,
+  resolveGalleryTargetEntry,
   type DialogGalleryContext,
 } from './decision-dialog-chrome.ts'
 
@@ -38,6 +45,11 @@ export type PromptDialog = {
     noneLabel?: string
     eyebrow?: string
     optionCardIds?: readonly (string | undefined)[]
+    optionSeatIds?: readonly (number | undefined)[]
+    optionStackObjectIds?: readonly (string | undefined)[]
+    optionCards?: readonly (InspectableCard | undefined)[]
+    optionZones?: readonly (string | undefined)[]
+    searchMode?: boolean
   }): Promise<number | null>
   chooseMany(title: string, question: string, options: readonly string[], opts: {
     min: number
@@ -46,9 +58,17 @@ export type PromptDialog = {
     hint?: string
     check?: (picked: number[]) => string | null
     optionCardIds?: readonly (string | undefined)[]
+    optionSeatIds?: readonly (number | undefined)[]
+    optionStackObjectIds?: readonly (string | undefined)[]
+    optionCards?: readonly (InspectableCard | undefined)[]
+    optionZones?: readonly (string | undefined)[]
+    searchMode?: boolean
   }): Promise<number[] | null>
   divide(title: string, question: string, labels: readonly string[], total: number, opts?: {
     eyebrow?: string
+    optionCardIds?: readonly (string | undefined)[]
+    optionSeatIds?: readonly (number | undefined)[]
+    optionStackObjectIds?: readonly (string | undefined)[]
   }): Promise<number[] | null>
   promptNumber(title: string, question: string, opts: {
     min: number
@@ -208,9 +228,18 @@ export function createPromptDialog(doc: Document, galleryContext?: DialogGallery
     title: string,
     question: string,
     options: readonly string[],
-    opts?: { noneLabel?: string; eyebrow?: string; optionCardIds?: readonly (string | undefined)[] },
+    opts?: {
+      noneLabel?: string
+      eyebrow?: string
+      optionCardIds?: readonly (string | undefined)[]
+      optionSeatIds?: readonly (number | undefined)[]
+      optionStackObjectIds?: readonly (string | undefined)[]
+      optionCards?: readonly (InspectableCard | undefined)[]
+      optionZones?: readonly (string | undefined)[]
+      searchMode?: boolean
+    },
   ): Promise<number | null> {
-    openModal(title, opts?.eyebrow ?? 'CHOICE', null)
+    openModal(title, opts?.eyebrow ?? 'DECISION', null)
     return new Promise((resolve) => {
       pendingResolve = resolve as (value: unknown) => void
       body.append(makeQuestion(question))
@@ -219,9 +248,14 @@ export function createPromptDialog(doc: Document, galleryContext?: DialogGallery
         dialog,
         labels: options,
         optionCardIds: opts?.optionCardIds,
+        optionSeatIds: opts?.optionSeatIds,
+        optionStackObjectIds: opts?.optionStackObjectIds,
+        optionCards: opts?.optionCards,
+        optionZones: opts?.optionZones,
         noneLabel: opts?.noneLabel,
         galleryContext,
         testIds: true,
+        searchMode: opts?.searchMode,
         onSelect: (index) => settle(index),
       })
       body.append(...nodes)
@@ -240,9 +274,14 @@ export function createPromptDialog(doc: Document, galleryContext?: DialogGallery
       hint?: string
       check?: (picked: number[]) => string | null
       optionCardIds?: readonly (string | undefined)[]
+      optionSeatIds?: readonly (number | undefined)[]
+      optionStackObjectIds?: readonly (string | undefined)[]
+      optionCards?: readonly (InspectableCard | undefined)[]
+      optionZones?: readonly (string | undefined)[]
+      searchMode?: boolean
     },
   ): Promise<number[] | null> {
-    openModal(title, opts.eyebrow ?? 'CHOOSE TARGETS', null)
+    openModal(title, opts.eyebrow ?? 'TARGETING', null)
     return new Promise((resolve) => {
       pendingResolve = resolve as (value: unknown) => void
       body.append(makeQuestion(question))
@@ -259,7 +298,12 @@ export function createPromptDialog(doc: Document, galleryContext?: DialogGallery
         dialog,
         labels: options,
         optionCardIds: opts.optionCardIds,
+        optionSeatIds: opts.optionSeatIds,
+        optionStackObjectIds: opts.optionStackObjectIds,
+        optionCards: opts.optionCards,
+        optionZones: opts.optionZones,
         galleryContext,
+        searchMode: opts.searchMode,
         onChange: () => refresh(),
       })
       body.append(...nodes)
@@ -298,9 +342,14 @@ export function createPromptDialog(doc: Document, galleryContext?: DialogGallery
     question: string,
     labels: readonly string[],
     total: number,
-    opts?: { eyebrow?: string },
+    opts?: {
+      eyebrow?: string
+      optionCardIds?: readonly (string | undefined)[]
+      optionSeatIds?: readonly (number | undefined)[]
+      optionStackObjectIds?: readonly (string | undefined)[]
+    },
   ): Promise<number[] | null> {
-    openModal(title, opts?.eyebrow ?? 'DIVIDE AMOUNT', null)
+    openModal(title, opts?.eyebrow ?? 'DECISION', null)
     return new Promise((resolve) => {
       pendingResolve = resolve as (value: unknown) => void
       body.append(makeQuestion(question))
@@ -308,8 +357,56 @@ export function createPromptDialog(doc: Document, galleryContext?: DialogGallery
       const submit = makeSubmit('Continue')
       const base = Math.max(1, Math.floor(total / Math.max(1, labels.length)))
       const remainder = Math.max(0, total - base * labels.length)
+      const seats = galleryContext?.getSeats() ?? []
+      const turnState = galleryContext?.getTurnState()
+      const getSeatDisplayName = galleryContext?.getSeatDisplayName
       const inputs = labels.map((label, index) => {
         const row = doc.createElement('label')
+        row.className = 'unified-divide-row'
+        const resolved = resolveGalleryTargetEntry({
+          seats,
+          turnState,
+          cardId: opts?.optionCardIds?.[index],
+          seatId: opts?.optionSeatIds?.[index],
+          stackObjectId: opts?.optionStackObjectIds?.[index],
+        })
+        const info = doc.createElement('span')
+        info.className = 'unified-divide-target-info'
+        if (resolved?.kind === 'card') {
+          const imgUrl = resolveCardImageUrl(resolved.card)
+          const thumb = createCardImageElement(doc, {
+            imageUrl: imgUrl,
+            alt: resolved.card.name,
+            className: 'unified-divide-thumb',
+          })
+          info.append(thumb)
+          const textWrap = doc.createElement('span')
+          textWrap.className = 'unified-divide-text'
+          const nameSpan = doc.createElement('span')
+          nameSpan.className = 'unified-divide-name'
+          nameSpan.textContent = resolved.card.name
+          textWrap.append(nameSpan)
+          if (resolved.ownerSeat && getSeatDisplayName) {
+            const ownerSpan = doc.createElement('span')
+            ownerSpan.className = 'unified-divide-owner'
+            ownerSpan.textContent = getSeatDisplayName(resolved.ownerSeat)
+            textWrap.append(ownerSpan)
+          }
+          info.append(textWrap)
+          attachCardViewPreview({
+            element: row,
+            cardPreview: galleryContext?.cardPreview,
+            imageUrl: imgUrl,
+            name: resolved.card.name,
+            inspectCard: resolved.card,
+            seats,
+            turnState,
+            getSeatDisplayName,
+            zoneLabel: resolved.zone,
+          })
+        } else {
+          info.textContent = label
+        }
         const input = doc.createElement('input')
         input.type = 'number'
         input.min = '1'
@@ -317,7 +414,7 @@ export function createPromptDialog(doc: Document, galleryContext?: DialogGallery
         input.value = String(base + (index < remainder ? 1 : 0))
         input.setAttribute('aria-label', label)
         input.addEventListener('input', refresh)
-        row.append(doc.createTextNode(label), input)
+        row.append(info, input)
         body.append(row)
         return input
       })

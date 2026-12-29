@@ -3,6 +3,7 @@
 
 import type { CastCostPart, KeywordManaCosts, SeatSnapshot, TurnState } from '../models.ts'
 import type { PromptDialog } from '../ui/prompt-dialog.ts'
+import type { TargetGalleryPreview } from '../ui/target-gallery.ts'
 import type { SeatDisplayNameFn } from './action-declaration-pipeline.ts'
 import type { TargetGroupValue } from './target-group-prompt.ts'
 
@@ -190,6 +191,7 @@ export type SpellCastCostContext = {
   getActiveCastSourceZone: () => SpellSourceZone
   setCostPartList: (parts: CastCostPart[]) => void
   getCostPartList: () => CastCostPart[]
+  cardPreview?: TargetGalleryPreview
 }
 
 export type SpellCostFlags = {

@@ -20,17 +20,17 @@ export { canDeclineCastOffer, canLegallyCastOfferOption }
 
 export const CARD_OPTION = object({
   id: string({ maxLength: 64 }),
-  name: string({ maxLength: 200 }),
-  cardName: optional(string({ maxLength: 200 })),
+  name: string({ maxLength: 2000 }),
+  cardName: optional(string({ maxLength: 2000 })),
   seatId: integer(),
   // O23B: the creature's power, for a choice limited by total power.
   power: optional(integer({ min: -999, max: 999 })),
   // RV44: its mana value, for a choice limited by total mana value.
   manaValue: optional(integer({ min: 0, max: 999 })),
 })
-const VALUE_OPTION = object({ value: string({ maxLength: 80 }), label: string({ maxLength: 300 }) })
-const PROMPT = string({ maxLength: 300 })
-const LABEL = string({ maxLength: 120 })
+const VALUE_OPTION = object({ value: string({ maxLength: 80 }), label: string({ maxLength: 2000 }) })
+const PROMPT = string({ maxLength: 2000 })
+const LABEL = string({ maxLength: 600 })
 // A mana cost: { generic, white, blue, black, red, green, colorless }.
 const HYBRID_CHOICE = literal('white', 'blue', 'black', 'red', 'green', 'colorless', 'generic2', 'life2')
 const MANA_AMOUNTS = {
@@ -102,14 +102,14 @@ export const DECISION = union(
   object({
     type: literal('yesNo'),
     chooserSeatId: integer(),
-    prompt: string({ maxLength: 300 }),
-    yesLabel: string({ maxLength: 120 }),
-    noLabel: string({ maxLength: 120 }),
+    prompt: PROMPT,
+    yesLabel: LABEL,
+    noLabel: LABEL,
   }),
   object({
     type: literal('chooseObjects'),
     chooserSeatId: integer(),
-    prompt: string({ maxLength: 300 }),
+    prompt: PROMPT,
     min: integer({ min: 0, max: 100 }),
     max: integer({ min: 1, max: 100 }),
     options: arrayOf(CARD_OPTION, { max: 500 }),
@@ -130,10 +130,10 @@ export const DECISION = union(
   object({
     type: literal('chooseMode'),
     chooserSeatId: integer(),
-    prompt: string({ maxLength: 300 }),
+    prompt: PROMPT,
     min: integer({ min: 1, max: 20 }),
     max: integer({ min: 1, max: 20 }),
-    options: arrayOf(object({ value: string({ maxLength: 8 }), label: string({ maxLength: 300 }) }),
+    options: arrayOf(object({ value: string({ maxLength: 8 }), label: string({ maxLength: 2000 }) }),
       { min: 1, max: 20 }),
   }),
   object({
@@ -161,7 +161,7 @@ export const DECISION = union(
     type: literal('orderObjects'),
     chooserSeatId: integer(),
     prompt: PROMPT,
-    options: arrayOf(object({ id: string({ maxLength: 64 }), name: string({ maxLength: 200 }) }), { min: 2, max: 100 }),
+    options: arrayOf(object({ id: string({ maxLength: 64 }), name: string({ maxLength: 2000 }) }), { min: 2, max: 100 }),
   }),
   object({
     type: literal('distribute'),
@@ -180,7 +180,7 @@ export const DECISION = union(
     type: literal('look'),
     chooserSeatId: integer(),
     prompt: PROMPT,
-    cards: arrayOf(object({ id: string({ maxLength: 64 }), name: string({ maxLength: 200 }), seatId: integer() }),
+    cards: arrayOf(object({ id: string({ maxLength: 64 }), name: string({ maxLength: 2000 }), seatId: integer() }),
       { min: 1, max: 500 }),
   }),
   object({
@@ -380,7 +380,7 @@ export function chooseObjectOptions(ctx, from) {
   const entries = from.cards ? zoneCardEntries(ctx, from.cards) : collectBattlefield(ctx, from)
   return entries.map(({ card, seat }) => ({
     id: card.id,
-    name: hiddenObject(ctx, card, seat) ? 'Face-down card' : typeof card.name === 'string' ? card.name.slice(0, 200) : 'Card',
+    name: hiddenObject(ctx, card, seat) ? 'Face-down card' : typeof card.name === 'string' ? card.name.slice(0, 2000) : 'Card',
     seatId: seat.id,
   }))
 }

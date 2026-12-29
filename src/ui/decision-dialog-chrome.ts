@@ -1,23 +1,19 @@
-// Shared unified decision/targeting dialog chrome:
-// 1. Temporary "Hide" button + floating "Show Prompt" restore bar so players can
-//    dismiss the modal backdrop to inspect the battlefield, graveyards, and log mid-choice.
-// 2. Shared visual card-gallery option renderers (single-select & multi-select) for
-//    PromptDialog, ActivationDialog, and EffectDecision / pendingRulesChoice prompts.
+// Shared unified decision/targeting/search dialog chrome:
+// Temporary "Hide" button + floating "Show Prompt" restore bar so players can
+// dismiss the modal backdrop to inspect the battlefield, graveyards, and log mid-choice,
+// plus re-exported gallery option builders from decision-gallery-builders.ts.
 
-import type { SeatSnapshot, TurnState } from '../models.ts'
-import { findCardAcrossSeats } from '../domain/card-lookup.ts'
-import {
-  createTargetGalleryCheckboxTile,
-  createTargetGalleryTile,
-  type TargetGalleryPreview,
-} from './target-gallery.ts'
-
-export type DialogGalleryContext = {
-  getSeats: () => SeatSnapshot[]
-  getTurnState: () => TurnState
-  getSeatDisplayName: (seat: Pick<SeatSnapshot, 'id' | 'playerName'>) => string
-  cardPreview?: TargetGalleryPreview
-}
+import type { TargetGalleryPreview } from './target-gallery.ts'
+export {
+  buildMultiSelectGalleryNodes,
+  buildSingleSelectGalleryNodes,
+  resolveGalleryTargetEntry,
+  tryRenderDecisionMultiSelectGallery,
+  tryRenderDecisionSingleSelectGallery,
+  type DecisionGalleryOption,
+  type DialogGalleryContext,
+  type ResolvedGalleryEntry,
+} from './decision-gallery-builders.ts'
 
 type RestoreBarState = {
   bar: HTMLElement
@@ -63,6 +59,7 @@ function getOrCreateRestoreBar(doc: Document): RestoreBarState {
   restoreBtn.addEventListener('click', () => {
     const dlg = state.activeDialog
     const cb = state.onRestore
+    const useNonModal = dlg?.dataset.nonModalDialog === 'true'
     state.activeDialog = null
     state.onRestore = null
     state.onSupersede = null
@@ -70,7 +67,8 @@ function getOrCreateRestoreBar(doc: Document): RestoreBarState {
     if (dlg) {
       delete dlg.dataset.temporarilyHidden
       if (!dlg.open) {
-        if (typeof dlg.showModal === 'function') dlg.showModal()
+        if (useNonModal && typeof dlg.show === 'function') dlg.show()
+        else if (typeof dlg.showModal === 'function') dlg.showModal()
         else dlg.setAttribute('open', '')
       }
     }
@@ -115,9 +113,13 @@ export function attachDialogHideControl(
     existingButton?: HTMLButtonElement | null
     cardPreview?: Pick<TargetGalleryPreview, 'clearWithin'>
     onSupersede?: () => void
+    modal?: boolean
   },
 ): DialogHideHandle {
   dialog.classList.add('unified-decision-dialog')
+  if (opts?.modal === false) {
+    dialog.dataset.nonModalDialog = 'true'
+  }
   const hideButton = opts?.existingButton ?? doc.createElement('button')
   if (!opts?.existingButton) {
     hideButton.type = 'button'
@@ -147,7 +149,8 @@ export function attachDialogHideControl(
     if (dialog.dataset.temporarilyHidden !== 'true') return
     clearHidden()
     if (!dialog.open) {
-      if (typeof dialog.showModal === 'function') dialog.showModal()
+      if (opts?.modal === false && typeof dialog.show === 'function') dialog.show()
+      else if (typeof dialog.showModal === 'function') dialog.showModal()
       else dialog.setAttribute('open', '')
     }
   }
@@ -178,323 +181,4 @@ export function attachDialogHideControl(
     supersedeOthers,
     isTemporarilyHidden: () => dialog.dataset.temporarilyHidden === 'true',
   }
-}
-
-export function buildSingleSelectGalleryNodes(opts: {
-  doc: Document
-  dialog: HTMLDialogElement
-  labels: readonly string[]
-  optionCardIds?: readonly (string | undefined)[]
-  noneLabel?: string
-  galleryContext?: DialogGalleryContext
-  testIds?: boolean
-  onSelect: (index: number) => void
-}): HTMLElement[] {
-  const { doc, dialog, labels, optionCardIds, noneLabel, galleryContext, testIds, onSelect } = opts
-  const seats = galleryContext?.getSeats() ?? []
-  const turnState = galleryContext?.getTurnState()
-  const getSeatDisplayName = galleryContext?.getSeatDisplayName
-  const cardPreview = galleryContext?.cardPreview
-
-  const resolved = labels.map((_, index) => {
-    const cardId = optionCardIds?.[index]
-    if (!cardId || seats.length === 0) return undefined
-    const found = findCardAcrossSeats(seats, cardId)
-    if (!found) return undefined
-    const cardObj = found.card as { isFlipped?: boolean; faceDownIdentityVisible?: boolean }
-    if (cardObj.isFlipped === true && cardObj.faceDownIdentityVisible !== true) return undefined
-    return found
-  })
-
-  const hasGallery = resolved.some((entry) => entry !== undefined)
-  dialog.classList.toggle('is-blocker-gallery', hasGallery)
-
-  const galleryTiles: HTMLButtonElement[] = []
-  const actionButtons: HTMLButtonElement[] = []
-
-  labels.forEach((label, index) => {
-    const found = resolved[index]
-    if (hasGallery && found) {
-      const ownerLabel = getSeatDisplayName ? getSeatDisplayName(found.seat) : undefined
-      const tile = createTargetGalleryTile({
-        doc,
-        card: found.card,
-        ownerLabel,
-        ariaLabel: label,
-        onSelect: () => onSelect(index),
-        cardPreview,
-        seats,
-        turnState,
-        getSeatDisplayName,
-        zoneLabel: found.zone,
-      })
-      if (testIds) {
-        tile.dataset.testid = 'prompt-option'
-        tile.dataset.optionIndex = String(index)
-      }
-      galleryTiles.push(tile)
-    } else {
-      const btn = doc.createElement('button')
-      btn.type = 'button'
-      btn.className = 'rules-cast-target'
-      if (testIds) {
-        btn.dataset.testid = 'prompt-option'
-        btn.dataset.optionIndex = String(index)
-      }
-      btn.textContent = label
-      btn.addEventListener('click', () => onSelect(index))
-      actionButtons.push(btn)
-    }
-  })
-
-  if (noneLabel !== undefined) {
-    const noneBtn = doc.createElement('button')
-    noneBtn.type = 'button'
-    noneBtn.className = 'rules-cast-target'
-    if (testIds) noneBtn.dataset.testid = 'prompt-option-none'
-    noneBtn.textContent = noneLabel
-    noneBtn.addEventListener('click', () => onSelect(-1))
-    actionButtons.push(noneBtn)
-  }
-
-  if (!hasGallery) {
-    const list = doc.createElement('div')
-    list.className = 'rules-cast-targets'
-    list.append(...actionButtons)
-    return [list]
-  }
-
-  const out: HTMLElement[] = []
-  if (galleryTiles.length > 0) {
-    const gallery = doc.createElement('div')
-    gallery.className = 'combat-attacker-gallery'
-    gallery.setAttribute('role', 'group')
-    gallery.setAttribute('aria-label', 'Target cards (hold Ctrl to zoom)')
-    gallery.append(...galleryTiles)
-    out.push(gallery)
-  }
-  if (actionButtons.length > 0) {
-    const row = doc.createElement('div')
-    row.className = 'target-gallery-actions'
-    row.append(...actionButtons)
-    out.push(row)
-  }
-  return out
-}
-
-export function buildMultiSelectGalleryNodes(opts: {
-  doc: Document
-  dialog: HTMLDialogElement
-  labels: readonly string[]
-  optionCardIds?: readonly (string | undefined)[]
-  galleryContext?: DialogGalleryContext
-  onChange: () => void
-}): { nodes: HTMLElement[]; boxes: HTMLInputElement[] } {
-  const { doc, dialog, labels, optionCardIds, galleryContext, onChange } = opts
-  const seats = galleryContext?.getSeats() ?? []
-  const turnState = galleryContext?.getTurnState()
-  const getSeatDisplayName = galleryContext?.getSeatDisplayName
-  const cardPreview = galleryContext?.cardPreview
-
-  const resolved = labels.map((_, index) => {
-    const cardId = optionCardIds?.[index]
-    if (!cardId || seats.length === 0) return undefined
-    const found = findCardAcrossSeats(seats, cardId)
-    if (!found) return undefined
-    const cardObj = found.card as { isFlipped?: boolean; faceDownIdentityVisible?: boolean }
-    if (cardObj.isFlipped === true && cardObj.faceDownIdentityVisible !== true) return undefined
-    return found
-  })
-
-  const hasGallery = resolved.some((entry) => entry !== undefined)
-  dialog.classList.toggle('is-blocker-gallery', hasGallery)
-
-  const boxes: HTMLInputElement[] = []
-  const galleryTiles: HTMLElement[] = []
-  const checkboxRows: HTMLElement[] = []
-
-  labels.forEach((label, index) => {
-    const found = resolved[index]
-    const input = doc.createElement('input')
-    input.type = 'checkbox'
-    input.value = String(index)
-    boxes.push(input)
-
-    if (hasGallery && found) {
-      const ownerLabel = getSeatDisplayName ? getSeatDisplayName(found.seat) : undefined
-      const tile = createTargetGalleryCheckboxTile({
-        doc,
-        input,
-        card: found.card,
-        ownerLabel,
-        ariaLabel: label,
-        onToggle: onChange,
-        cardPreview,
-        seats,
-        turnState,
-        getSeatDisplayName,
-        zoneLabel: found.zone,
-      })
-      galleryTiles.push(tile)
-    } else {
-      const row = doc.createElement('label')
-      row.className = 'rules-activate-option'
-      input.addEventListener('change', onChange)
-      row.append(input, doc.createTextNode(label))
-      checkboxRows.push(row)
-    }
-  })
-
-  if (!hasGallery) {
-    return { nodes: checkboxRows, boxes }
-  }
-
-  const nodes: HTMLElement[] = []
-  if (galleryTiles.length > 0) {
-    const gallery = doc.createElement('div')
-    gallery.className = 'combat-attacker-gallery'
-    gallery.setAttribute('role', 'group')
-    gallery.setAttribute('aria-label', 'Selectable cards (click to toggle, hold Ctrl to zoom)')
-    gallery.append(...galleryTiles)
-    nodes.push(gallery)
-  }
-  if (checkboxRows.length > 0) {
-    const extra = doc.createElement('div')
-    extra.className = 'target-gallery-actions'
-    extra.append(...checkboxRows)
-    nodes.push(extra)
-  }
-  return { nodes, boxes }
-}
-
-export function tryRenderDecisionSingleSelectGallery(opts: {
-  options: readonly { value: string; label: string }[]
-  disabled: boolean
-  onChooseValue: (value: string) => void
-  makeTextButton: (label: string, onClick: () => void) => HTMLElement
-  galleryContext?: DialogGalleryContext
-}): HTMLElement[] | null {
-  const { options, disabled, onChooseValue, makeTextButton, galleryContext } = opts
-  const seats = galleryContext?.getSeats() ?? []
-  if (seats.length === 0) return null
-  const turnState = galleryContext?.getTurnState()
-  const getSeatDisplayName = galleryContext?.getSeatDisplayName
-  const resolved = options.map((option) => {
-    const found = findCardAcrossSeats(seats, option.value)
-    if (!found) return undefined
-    const cardObj = found.card as { isFlipped?: boolean; faceDownIdentityVisible?: boolean }
-    return cardObj.isFlipped === true && cardObj.faceDownIdentityVisible !== true ? undefined : found
-  })
-  if (!resolved.some((entry) => entry !== undefined)) return null
-
-  const galleryTiles: HTMLButtonElement[] = []
-  const textButtons: HTMLElement[] = []
-  options.forEach((option, index) => {
-    const found = resolved[index]
-    if (found) {
-      const ownerLabel = getSeatDisplayName ? getSeatDisplayName(found.seat) : undefined
-      const tile = createTargetGalleryTile({
-        doc: document,
-        card: found.card,
-        ownerLabel,
-        ariaLabel: option.label,
-        onSelect: () => {
-          if (!disabled) onChooseValue(option.value)
-        },
-        cardPreview: galleryContext?.cardPreview,
-        seats,
-        turnState,
-        getSeatDisplayName,
-        zoneLabel: found.zone,
-      })
-      tile.disabled = disabled
-      galleryTiles.push(tile)
-    } else {
-      textButtons.push(makeTextButton(option.label, () => onChooseValue(option.value)))
-    }
-  })
-  const out: HTMLElement[] = []
-  if (galleryTiles.length > 0) {
-    const gallery = document.createElement('div')
-    gallery.className = 'combat-attacker-gallery'
-    gallery.setAttribute('role', 'group')
-    gallery.setAttribute('aria-label', 'Target cards (hold Ctrl to zoom)')
-    gallery.append(...galleryTiles)
-    out.push(gallery)
-  }
-  if (textButtons.length > 0) {
-    const row = document.createElement('div')
-    row.className = 'target-gallery-actions'
-    row.append(...textButtons)
-    out.push(row)
-  }
-  return out
-}
-
-export function tryRenderDecisionMultiSelectGallery(opts: {
-  options: readonly { value: string; label: string }[]
-  max: number
-  disabled: boolean
-  selected: Set<string>
-  refresh: () => void
-  confirmButton: HTMLElement
-  makeTextToggle: (option: { value: string; label: string }) => HTMLElement
-  galleryContext?: DialogGalleryContext
-}): HTMLElement[] | null {
-  const { options, max, disabled, selected, refresh, confirmButton, makeTextToggle, galleryContext } = opts
-  const seats = galleryContext?.getSeats() ?? []
-  if (seats.length === 0) return null
-  const turnState = galleryContext?.getTurnState()
-  const getSeatDisplayName = galleryContext?.getSeatDisplayName
-  const resolved = options.map((option) => {
-    const found = findCardAcrossSeats(seats, option.value)
-    if (!found) return undefined
-    const cardObj = found.card as { isFlipped?: boolean; faceDownIdentityVisible?: boolean }
-    return cardObj.isFlipped === true && cardObj.faceDownIdentityVisible !== true ? undefined : found
-  })
-  if (!resolved.some((entry) => entry !== undefined)) return null
-
-  const galleryTiles: HTMLButtonElement[] = []
-  const textToggles: HTMLElement[] = []
-  options.forEach((option, index) => {
-    const found = resolved[index]
-    if (found) {
-      const ownerLabel = getSeatDisplayName ? getSeatDisplayName(found.seat) : undefined
-      const tile = createTargetGalleryTile({
-        doc: document,
-        card: found.card,
-        ownerLabel,
-        ariaLabel: option.label,
-        onSelect: () => {
-          if (disabled) return
-          if (selected.has(option.value)) selected.delete(option.value)
-          else if (selected.size < max) selected.add(option.value)
-          const isSelected = selected.has(option.value)
-          tile.classList.toggle('is-selected', isSelected)
-          tile.setAttribute('aria-pressed', String(isSelected))
-          refresh()
-        },
-        cardPreview: galleryContext?.cardPreview,
-        seats,
-        turnState,
-        getSeatDisplayName,
-        zoneLabel: found.zone,
-      })
-      tile.disabled = disabled
-      tile.setAttribute('aria-pressed', 'false')
-      galleryTiles.push(tile)
-    } else {
-      textToggles.push(makeTextToggle(option))
-    }
-  })
-  refresh()
-  const gallery = document.createElement('div')
-  gallery.className = 'combat-attacker-gallery'
-  gallery.setAttribute('role', 'group')
-  gallery.setAttribute('aria-label', 'Selectable cards (hold Ctrl to zoom)')
-  gallery.append(...galleryTiles)
-  const actions = document.createElement('div')
-  actions.className = 'target-gallery-actions'
-  actions.append(...textToggles, confirmButton)
-  return [gallery, actions]
 }

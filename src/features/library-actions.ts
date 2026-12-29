@@ -1,8 +1,12 @@
-import { sanitizeCardImageUrl } from '../domain/card-lookup.ts'
 import type { InspectionPlacement, InspectionResolution, PendingInspection, PendingLandcycling, SeatSnapshot, ServerResponse, TurnState } from '../models.ts'
 import { socket } from '../services/socket.ts'
-import type { DialogGalleryContext } from '../ui/decision-dialog-chrome.ts'
+import { attachDialogHideControl, type DialogGalleryContext } from '../ui/decision-dialog-chrome.ts'
 import { createEffectDecisionDialog, type LibraryCardPreview } from './effect-decision-dialog.ts'
+import {
+  createUnifiedSearchDialogView,
+  isSearchStyleInspection,
+  renderTopDeckInspectionCards,
+} from './library-search-dialog-view.ts'
 
 export function initializeLibraryActions(
   ownedSeat: () => SeatSnapshot | undefined,
@@ -26,17 +30,60 @@ export function initializeLibraryActions(
   const deckActionStatus = document.querySelector<HTMLOutputElement>('#deck-action-status')!
   const untapButton = document.querySelector<HTMLButtonElement>('#untap-cards')!
   const quickActionsRow = document.querySelector<HTMLElement>('#phase-bar-quick-actions')
-  const inspectionChoice = document.querySelector<HTMLDivElement>('#inspection-choice')!
+  const inspectionChoice = document.querySelector<HTMLElement>('#inspection-choice')!
+  const inspectionTitle = document.querySelector<HTMLElement>('#inspection-title')
   const inspectionCards = document.querySelector<HTMLDivElement>('#inspection-cards')!
-  const inspectionPrompt = document.querySelector<HTMLSpanElement>('#inspection-prompt')!
+  const inspectionPrompt = document.querySelector<HTMLElement>('#inspection-prompt')!
   const inspectionMoreButton = document.querySelector<HTMLButtonElement>('#inspection-more-button')!
+  const inspectionHideCtrl = inspectionChoice instanceof HTMLDialogElement
+    ? attachDialogHideControl(
+      document,
+      inspectionChoice,
+      () => inspectionTitle?.textContent ?? 'Top-card inspection',
+      {
+        existingButton: document.querySelector<HTMLButtonElement>('#inspection-hide'),
+        cardPreview,
+      },
+    )
+    : null
   const libraryActionButtons = document.querySelectorAll<HTMLButtonElement>('[data-library-action]')
   const landcyclingDialog = document.querySelector<HTMLDialogElement>('#landcycling-dialog')!
+  const landcyclingEyebrow = landcyclingDialog.querySelector<HTMLElement>('.eyebrow')
   const landcyclingTitle = document.querySelector<HTMLHeadingElement>('#landcycling-title')!
   const landcyclingStatus = document.querySelector<HTMLOutputElement>('#landcycling-status')!
+  const landcyclingFilter = document.querySelector<HTMLInputElement>('#landcycling-filter')
   const landcyclingCards = document.querySelector<HTMLDivElement>('#landcycling-card-choices')!
   const landcyclingFailButton = document.querySelector<HTMLButtonElement>('#landcycling-fail-to-find')!
   const landcyclingDeclineButton = document.querySelector<HTMLButtonElement>('#landcycling-decline-search')!
+  const landcyclingHideCtrl = attachDialogHideControl(
+    document,
+    landcyclingDialog,
+    () => landcyclingTitle.textContent ?? 'Search',
+    {
+      existingButton: document.querySelector<HTMLButtonElement>('#landcycling-hide'),
+      cardPreview,
+    },
+  )
+
+  function openInspectionContainer(): void {
+    if (inspectionChoice instanceof HTMLDialogElement) {
+      if (!inspectionChoice.open && !inspectionHideCtrl?.isTemporarilyHidden()) {
+        inspectionHideCtrl?.supersedeOthers()
+        inspectionChoice.showModal()
+      }
+    } else {
+      inspectionChoice.hidden = false
+    }
+  }
+
+  function closeInspectionContainer(): void {
+    inspectionHideCtrl?.clearHidden()
+    if (inspectionChoice instanceof HTMLDialogElement) {
+      if (inspectionChoice.open) inspectionChoice.close()
+    } else {
+      inspectionChoice.hidden = true
+    }
+  }
 
   const effectDecisionDialog = createEffectDecisionDialog({
     ownedSeat,
@@ -51,92 +98,73 @@ export function initializeLibraryActions(
     galleryContext,
   })
 
+  const searchDialogView = createUnifiedSearchDialogView({
+    dialog: landcyclingDialog,
+    eyebrowEl: landcyclingEyebrow,
+    titleEl: landcyclingTitle,
+    statusEl: landcyclingStatus,
+    filterInput: landcyclingFilter,
+    cardsContainer: landcyclingCards,
+    failButton: landcyclingFailButton,
+    declineButton: landcyclingDeclineButton,
+    ownedSeat,
+    cardPreview,
+    galleryContext,
+  })
+
   function renderInspectionCards(): void {
-    const inspection = pendingInspection
-    cardPreview?.clearWithin(inspectionCards)
-    if (!inspection) {
-      inspectionCards.replaceChildren()
-      return
-    }
-
-    const choices: { placement: InspectionPlacement; label: string }[] = inspection.mode === 'chooseToHand'
-      ? [{ placement: 'hand', label: 'Put into hand' }, { placement: 'bottom', label: 'Put on bottom' }]
-      : inspection.mode === 'aladdinsLamp'
-        ? [{ placement: 'top', label: 'Draw this card' }, { placement: 'bottom', label: 'Put on bottom' }]
-        : ['fertileThicket', 'planarAtlas'].includes(inspection.mode)
-          ? [{ placement: 'top', label: 'Reveal and put on top' }, { placement: 'bottom', label: 'Put on bottom' }]
-          : inspection.mode === 'reorder'
-            ? [{ placement: 'top', label: 'Keep on top in this order' }]
-            : inspection.mode === 'scry'
-              ? [{ placement: 'top', label: 'Keep on top' }, { placement: 'bottom', label: 'Put on bottom' }]
-              : [{ placement: 'top', label: 'Keep on top' }, { placement: 'graveyard', label: 'Put in graveyard' }]
-
-    inspectionCards.replaceChildren(...inspection.cards.map((card, index) => {
-      const item = document.createElement('article')
-      item.className = 'inspection-card-item'
-
-      const image = document.createElement('img')
-      image.className = 'inspection-card-image'
-      image.src = sanitizeCardImageUrl(card.imageUrl)
-      image.alt = card.cardName
-      item.append(image)
-
-      const actions = document.createElement('div')
-      actions.className = 'inspection-card-actions'
-      for (const choice of choices) {
-        if (inspection.mode === 'fertileThicket'
-          && choice.placement === 'top' && card.isBasicLand !== true) continue
-        if (inspection.mode === 'planarAtlas'
-          && choice.placement === 'top' && card.isLand !== true) continue
-        const button = document.createElement('button')
-        button.type = 'button'
-        button.textContent = inspection.placements[index] === choice.placement
-          ? `Selected: ${choice.label}` : choice.label
-        const anotherCardOnTop = ['fertileThicket', 'planarAtlas', 'aladdinsLamp'].includes(inspection.mode)
-          && choice.placement === 'top'
-          && inspection.placements.some((placement, otherIndex) =>
-            otherIndex !== index && placement === 'top')
-        button.disabled = inspection.placements[index] !== null
-          || anotherCardOnTop || isResolvingInspection
-        button.addEventListener('click', () => chooseInspectionPlacement(index, choice.placement))
-        actions.append(button)
-      }
-      item.append(actions)
-      if (card.imageUrl) cardPreview?.attach(item, card.imageUrl, card.cardName)
-      return item
-    }))
-    cardPreview?.refresh()
+    renderTopDeckInspectionCards({
+      inspection: pendingInspection,
+      container: inspectionCards,
+      isResolving: isResolvingInspection,
+      onChoosePlacement: chooseInspectionPlacement,
+      cardPreview,
+      galleryContext,
+    })
   }
 
   function renderLandcyclingCards(): void {
-    cardPreview?.clearWithin(landcyclingCards)
-    landcyclingCards.replaceChildren(...(pendingLandcycling?.cards ?? []).map((card) => {
-      const button = document.createElement('button')
-      button.className = 'landcycling-card-choice'
-      button.type = 'button'
-      button.disabled = isResolvingLandcycling
-      button.setAttribute('aria-label', `Choose ${card.name}, ${card.type_line}`)
+    searchDialogView.renderLandcyclingCards(
+      pendingLandcycling,
+      isResolvingLandcycling,
+      (cardId) => resolveLandcyclingChoice(cardId),
+    )
+  }
 
-      const image = document.createElement('img')
-      image.src = sanitizeCardImageUrl(card.imageUrl)
-      image.alt = ''
-      const name = document.createElement('strong')
-      name.textContent = card.name
-      const typeLine = document.createElement('span')
-      typeLine.textContent = card.type_line
-      button.append(image, name, typeLine)
-      if (card.imageUrl) cardPreview?.attach(button, card.imageUrl, card.name)
-      button.addEventListener('click', () => resolveLandcyclingChoice(card.id))
-      return button
-    }))
-    cardPreview?.refresh()
-    landcyclingFailButton.disabled = isResolvingLandcycling
-    landcyclingFailButton.hidden = pendingLandcycling?.choiceKind === 'behold'
-    landcyclingDeclineButton.hidden = pendingLandcycling?.optionalSearch !== true
-    landcyclingDeclineButton.textContent = pendingLandcycling?.choiceKind === 'behold'
-      ? "Don't behold"
-      : "Don't search"
-    landcyclingDeclineButton.disabled = isResolvingLandcycling
+  function resolveSearchInspectionPick(chosenOriginalIndex: number | null): void {
+    const inspection = pendingInspection
+    if (!inspection || isResolvingInspection || !socket.connected) return
+    const winPlacement: InspectionPlacement = inspection.mode === 'chooseToHand' ? 'hand' : 'top'
+    const placements: InspectionPlacement[] = inspection.cards.map((_, idx) =>
+      idx === chosenOriginalIndex ? winPlacement : 'bottom')
+    const choiceOrder = [
+      ...(chosenOriginalIndex !== null ? [chosenOriginalIndex] : []),
+      ...inspection.cards.map((_, idx) => idx).filter((idx) => idx !== chosenOriginalIndex),
+    ]
+    isResolvingInspection = true
+    updateControls()
+    void emitLibraryRequest('resolve-inspection', { placements, choiceOrder })
+      .then((response) => {
+        if (!response.ok) throw new Error(response.error ?? 'Unable to resolve the library choice.')
+        pendingInspection = null
+        isResolvingInspection = false
+        landcyclingHideCtrl.clearHidden()
+        if (landcyclingDialog.open) landcyclingDialog.close()
+        updateControls()
+      })
+      .catch((error: unknown) => {
+        isResolvingInspection = false
+        landcyclingStatus.textContent = error instanceof Error ? error.message : 'Unable to resolve the library choice.'
+        updateControls()
+      })
+  }
+
+  function renderSearchInspectionDialog(inspection: PendingInspection): void {
+    searchDialogView.renderSearchInspectionDialog(
+      inspection,
+      isResolvingInspection,
+      (originalIndex) => resolveSearchInspectionPick(originalIndex),
+    )
   }
 
   function resolveLandcyclingChoice(cardId: string | null, declineSearch = false): void {
@@ -165,6 +193,8 @@ export function initializeLibraryActions(
         return
       }
       pendingLandcycling = null
+      searchDialogView.clearFilter()
+      landcyclingHideCtrl.clearHidden()
       landcyclingDialog.close()
     })
   }
@@ -266,15 +296,20 @@ export function initializeLibraryActions(
       pendingLandcycling = null
       effectDecisionDialog.reset()
       isResolvingLandcycling = false
+      landcyclingHideCtrl.clearHidden()
       if (landcyclingDialog.open) landcyclingDialog.close()
       isInspectingMore = false
       isResolvingInspection = false
-      inspectionChoice.hidden = true
+      closeInspectionContainer()
       renderInspectionCards()
       deckActionStatus.dataset.state = 'idle'
       deckActionStatus.textContent = socket.connected ? 'Take a seat to use library actions.' : 'Reconnecting to the table...'
       return
     }
+
+    const searchInspection = !pendingLandcycling && isSearchStyleInspection(pendingInspection)
+      ? pendingInspection
+      : null
 
     if (pendingLandcycling) {
       effectDecisionDialog.closeDiscoverDialog()
@@ -306,15 +341,30 @@ export function initializeLibraryActions(
         landcyclingStatus.textContent = `Choose ${searchDescription} to ${destinationDescription}, then shuffle.`
       }
       renderLandcyclingCards()
-      if (!landcyclingDialog.open) landcyclingDialog.showModal()
-    } else if (landcyclingDialog.open) {
-      landcyclingDialog.close()
-      renderLandcyclingCards()
+      if (!landcyclingDialog.open && !landcyclingHideCtrl.isTemporarilyHidden()) {
+        landcyclingHideCtrl.supersedeOthers()
+        landcyclingDialog.showModal()
+      }
+    } else if (searchInspection) {
+      effectDecisionDialog.closeDiscoverDialog()
+      closeInspectionContainer()
+      renderSearchInspectionDialog(searchInspection)
+      if (!landcyclingDialog.open && !landcyclingHideCtrl.isTemporarilyHidden()) {
+        landcyclingHideCtrl.supersedeOthers()
+        landcyclingDialog.showModal()
+      }
+    } else {
+      landcyclingHideCtrl.clearHidden()
+      if (landcyclingDialog.open) {
+        searchDialogView.clearFilter()
+        landcyclingDialog.close()
+        renderLandcyclingCards()
+      }
     }
 
     effectDecisionDialog.renderDialogs()
 
-    if (pendingInspection) {
+    if (pendingInspection && !searchInspection) {
       deckActionStatus.dataset.state = 'idle'
       const modeLabel = pendingInspection.mode === 'scry'
         ? 'Scry' : pendingInspection.mode === 'surveil'
@@ -324,6 +374,7 @@ export function initializeLibraryActions(
                 : pendingInspection.mode === 'aladdinsLamp' ? "Aladdin's Lamp"
                   : pendingInspection.mode === 'gatheringStone' ? 'Gathering Stone'
                     : pendingInspection.mode === 'chooseToHand' ? 'Library selection' : 'Explore'
+      if (inspectionTitle) inspectionTitle.textContent = `${modeLabel} ${pendingInspection.cards.length}`
       deckActionStatus.textContent = `${modeLabel} ${pendingInspection.cards.length}: choose where each card goes.`
       inspectionPrompt.textContent = pendingInspection.mode === 'fertileThicket'
         ? 'Choose a basic land to reveal and put on top first, or put all cards on the bottom.'
@@ -333,7 +384,7 @@ export function initializeLibraryActions(
             ? 'Choose exactly one card to draw. The rest will be randomized on the bottom.'
             : pendingInspection.mode === 'gatheringStone'
               ? 'Look at the top card. You may put it into your graveyard.'
-              : `${modeLabel} ${pendingInspection.cards.length}`
+              : `${modeLabel} ${pendingInspection.cards.length}: choose where each card goes.`
       renderInspectionCards()
       const hasChosenPlacement = pendingInspection.placements.some((placement) => placement !== null)
       inspectionMoreButton.textContent = `${modeLabel} one more`
@@ -342,11 +393,11 @@ export function initializeLibraryActions(
         || pendingInspection.cards.length >= seat.deckCount
         || hasChosenPlacement
       inspectionMoreButton.disabled = !socket.connected || isInspectingMore || isResolvingInspection
-      inspectionChoice.hidden = false
+      openInspectionContainer()
       return
     }
 
-    inspectionChoice.hidden = true
+    closeInspectionContainer()
     renderInspectionCards()
     if (getTurnState().pregameStatus?.active === true && deckActionStatus.dataset.state === 'idle') {
       deckActionStatus.textContent = 'Resolving pregame actions...'
@@ -397,10 +448,19 @@ export function initializeLibraryActions(
   }
 
   landcyclingDialog.addEventListener('close', () => cardPreview?.clearWithin(landcyclingCards))
-  landcyclingFailButton.addEventListener('click', () => resolveLandcyclingChoice(null))
+  landcyclingFailButton.addEventListener('click', () => {
+    if (!pendingLandcycling && isSearchStyleInspection(pendingInspection)) {
+      resolveSearchInspectionPick(null)
+      return
+    }
+    resolveLandcyclingChoice(null)
+  })
   landcyclingDeclineButton.addEventListener('click', () => resolveLandcyclingChoice(null, true))
   landcyclingDialog.addEventListener('cancel', (event) => {
-    if (pendingLandcycling) event.preventDefault()
+    if (pendingLandcycling || isSearchStyleInspection(pendingInspection)) event.preventDefault()
+  })
+  inspectionChoice.addEventListener('cancel', (event) => {
+    if (pendingInspection) event.preventDefault()
   })
 
   libraryActionButtons.forEach((button) => {

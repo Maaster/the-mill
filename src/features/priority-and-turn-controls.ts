@@ -13,7 +13,7 @@ import {
   type TableStore,
 } from '../state/table-store.ts'
 import { getPhaseLabel, mapTurnStepToPhase, type PhaseOverviewId, updatePhaseTrack } from '../ui/phase-bar.ts'
-import { dismissTemporarilyHiddenDialogs } from '../ui/decision-dialog-chrome.ts'
+import { dismissTemporarilyHiddenDialogs, type DialogGalleryContext } from '../ui/decision-dialog-chrome.ts'
 import type { PromptDialog } from '../ui/prompt-dialog.ts'
 import { getClientStartGameReadiness } from '../ui/table-view-model.ts'
 import { createPaymentDialogs } from '../ui/auto-tap-dialog.ts'
@@ -33,12 +33,13 @@ export type PriorityAndTurnControlsDeps = {
   applyTwoPlayerFocusView: () => void
   showTableNotice: (message: string, state?: 'error' | 'success') => void
   onSyncSpecialActions?: (turnState: TurnState, seats: SeatSnapshot[], mineSeat: SeatSnapshot | undefined) => void
+  galleryContext?: DialogGalleryContext
 }
 
 export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps) {
   const {
     socket, store, promptDialog, stackPanelController,
-    judgeDrawer, applyTwoPlayerFocusView, showTableNotice, onSyncSpecialActions,
+    judgeDrawer, applyTwoPlayerFocusView, showTableNotice, onSyncSpecialActions, galleryContext,
   } = deps
 
   const turnStatusPill = document.querySelector<HTMLElement>('.turn-status-pill')!
@@ -61,7 +62,7 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
   const phaseMenuEndTurnButton = document.querySelector<HTMLButtonElement>('#phase-menu-end-turn')!
   const phaseMenuCancelSkipButton = document.querySelector<HTMLButtonElement>('#phase-menu-cancel-skip')!
 
-  const paymentDialogs = createPaymentDialogs({ socket, showTableNotice })
+  const paymentDialogs = createPaymentDialogs({ socket, showTableNotice, galleryContext })
 
   function closePhaseActionMenu(): void {
     phaseActionMenu.hidden = true

@@ -12,7 +12,9 @@ import {
   type TurnState,
 } from '../models.ts'
 import type { TableSocket } from '../services/socket.ts'
+import { attachDialogHideControl, type DialogGalleryContext } from '../ui/decision-dialog-chrome.ts'
 import type { PromptDialog } from '../ui/prompt-dialog.ts'
+import { createTargetGalleryTile } from '../ui/target-gallery.ts'
 import {
   ALL_MANA_COLORS,
   MANA_COLOR_LABELS,
@@ -181,6 +183,7 @@ type LandControllerDeps = {
   ownedSeat: () => SeatSnapshot | undefined
   showTableNotice: (message: string, state?: 'error' | 'success') => void
   onCastSpellFace: (card: SeatSnapshot['handCards'][number]) => void
+  galleryContext?: DialogGalleryContext
 }
 
 type LandController = {
@@ -204,16 +207,29 @@ export function createLandController(deps: LandControllerDeps): LandController {
     ownedSeat,
     showTableNotice,
     onCastSpellFace,
+    galleryContext,
   } = deps
 
   const landManaChoiceDialog = doc.querySelector<HTMLDialogElement>('#land-mana-choice-dialog')!
+  const landManaChoiceTitle = doc.querySelector<HTMLElement>('#land-mana-choice-title')
   const landManaChoiceSelect = doc.querySelector<HTMLSelectElement>('#land-mana-choice-select')!
   const landManaCreatureLabel = doc.querySelector<HTMLLabelElement>('#land-mana-creature-label')!
   const landManaCreatureSelect = doc.querySelector<HTMLSelectElement>('#land-mana-creature-select')!
+  const landManaCreatureGallery = doc.createElement('div')
+  landManaCreatureGallery.className = 'combat-attacker-gallery'
+  landManaCreatureGallery.hidden = true
+  landManaCreatureSelect.parentElement?.insertBefore(landManaCreatureGallery, landManaCreatureSelect)
   const landManaChoiceForm = doc.querySelector<HTMLFormElement>('#land-mana-choice-form')!
   const landManaChoiceStatus = doc.querySelector<HTMLOutputElement>('#land-mana-choice-status')!
   const landManaChoiceCloseButton = doc.querySelector<HTMLButtonElement>('#land-mana-choice-close')!
   const landManaChoiceCancelButton = doc.querySelector<HTMLButtonElement>('#land-mana-choice-cancel')!
+  const landManaHideCtrl = attachDialogHideControl(
+    doc,
+    landManaChoiceDialog,
+    () => landManaChoiceTitle?.textContent ?? 'Choose mana output',
+    { cardPreview: galleryContext?.cardPreview },
+  )
+  landManaChoiceCloseButton.parentElement?.insertBefore(landManaHideCtrl.hideButton, landManaChoiceCloseButton)
   let pendingLandManaChoice: { cardId: string } | null = null
 
   const landEntryDialog = createLandEntryDialog({
@@ -223,6 +239,7 @@ export function createLandController(deps: LandControllerDeps): LandController {
     showTableNotice,
     onCastSpellFace,
     onPlayLand: playLand,
+    galleryContext,
   })
 
   function isLandManaOptionAvailable(cardId: string, optionData: LandManaAbilityOption): boolean {
@@ -297,7 +314,7 @@ export function createLandController(deps: LandControllerDeps): LandController {
         title,
         count === 1 ? 'Choose a mana color:' : `Choose mana color ${i + 1} of ${count}:`,
         available.map((entry) => entry.label),
-        { eyebrow: 'MANA COLOR' },
+        { eyebrow: 'DECISION' },
       )
       if (idx === null) return null
       picked.push(available[idx].id)
@@ -329,7 +346,7 @@ export function createLandController(deps: LandControllerDeps): LandController {
           ? 'Choose a color of a permanent you control:'
           : 'Choose a mana color:',
         available.map((entry) => entry.label),
-        { eyebrow: 'MANA COLOR' },
+        { eyebrow: 'DECISION' },
       )
       if (idx === null) return
       manaColor = available[idx]?.id as Exclude<ManaColor, 'colorless'> | undefined
@@ -341,7 +358,7 @@ export function createLandController(deps: LandControllerDeps): LandController {
       const entered = await promptDialog.promptText(
         landName,
         'Choose a creature type.',
-        { label: 'Creature type', placeholder: 'e.g. Elf', eyebrow: 'CREATURE TYPE' },
+        { label: 'Creature type', placeholder: 'e.g. Elf', eyebrow: 'DECISION' },
       )
       if (entered === null || !entered.trim()) return
       creatureType = entered.trim()
@@ -376,7 +393,12 @@ export function createLandController(deps: LandControllerDeps): LandController {
         landName,
         `Choose ${count} card${count === 1 ? '' : 's'} from your graveyard to exile:`,
         graveyardCards.map((card) => card.name),
-        { min: count, max: count, eyebrow: 'EXILE FROM GRAVEYARD' },
+        {
+          min: count,
+          max: count,
+          eyebrow: 'DECISION',
+          optionCardIds: graveyardCards.map((card) => card.id),
+        },
       )
       if (indexes === null) return
       graveyardCardIds = indexes.map((index) => graveyardCards[index].id)
@@ -385,7 +407,7 @@ export function createLandController(deps: LandControllerDeps): LandController {
       const value = await promptDialog.promptNumber(
         landName,
         'Choose a whole-number value for X (0–999).',
-        { min: 0, max: 999, initial: 1, label: 'X', eyebrow: 'CHOOSE X' },
+        { min: 0, max: 999, initial: 1, label: 'X', eyebrow: 'DECISION' },
       )
       if (value === null) return
       manaAmount = value
@@ -480,7 +502,13 @@ export function createLandController(deps: LandControllerDeps): LandController {
         ? 'Choose a creature to sacrifice'
         : 'Choose an untapped creature to tap'
     landManaCreatureSelect.replaceChildren()
-    if (!requiresCreature || !pending) return
+    galleryContext?.cardPreview?.clearWithin(landManaCreatureGallery)
+    landManaCreatureGallery.replaceChildren()
+    landManaCreatureGallery.hidden = true
+    if (!requiresCreature || !pending) {
+      landManaChoiceDialog.classList.remove('is-blocker-gallery')
+      return
+    }
     const sourceSeat = tableSeats.find((seat) =>
       seat.battlefieldCards.some((card) => card.id === pending.cardId))
     const creatures = sourceSeat?.battlefieldCards.filter((card) =>
@@ -503,6 +531,41 @@ export function createLandController(deps: LandControllerDeps): LandController {
       optionElement.value = creature.id
       optionElement.textContent = creature.name
       landManaCreatureSelect.append(optionElement)
+    }
+    if (galleryContext && creatures.length > 0 && sourceSeat) {
+      const turnState = getTurnState()
+      const ownerLabel = galleryContext.getSeatDisplayName(sourceSeat)
+      const tiles = creatures.map((creature) => createTargetGalleryTile({
+        doc,
+        card: creature,
+        ownerLabel,
+        ariaLabel: creature.name,
+        onSelect: () => {
+          landManaCreatureSelect.value = creature.id
+          landManaCreatureGallery.querySelectorAll<HTMLElement>('.target-gallery-card').forEach((el) => {
+            const selected = el.dataset.targetCardId === creature.id
+            el.classList.toggle('is-selected', selected)
+            if (selected) el.setAttribute('aria-selected', 'true')
+            else el.removeAttribute('aria-selected')
+          })
+        },
+        onDoubleSelect: () => {
+          landManaCreatureSelect.value = creature.id
+          landManaChoiceForm.requestSubmit()
+        },
+        cardPreview: galleryContext.cardPreview,
+        seats: tableSeats,
+        turnState,
+        getSeatDisplayName: galleryContext.getSeatDisplayName,
+        zoneLabel: 'battlefield',
+      }))
+      landManaCreatureGallery.replaceChildren(...tiles)
+      landManaCreatureGallery.hidden = false
+      landManaCreatureSelect.hidden = true
+      landManaChoiceDialog.classList.add('is-blocker-gallery')
+      galleryContext.cardPreview?.refresh?.()
+    } else {
+      landManaChoiceDialog.classList.remove('is-blocker-gallery')
     }
   }
 
@@ -531,13 +594,25 @@ export function createLandController(deps: LandControllerDeps): LandController {
       landManaChoiceSelect.value = firstEnabledOption.value
     }
     updateLandManaCreatureChoice()
+    landManaHideCtrl.clearHidden()
+    landManaHideCtrl.supersedeOthers()
     if (!landManaChoiceDialog.open) landManaChoiceDialog.showModal()
   }
 
-  landManaChoiceCloseButton.addEventListener('click', () => landManaChoiceDialog.close())
-  landManaChoiceCancelButton.addEventListener('click', () => landManaChoiceDialog.close())
+  const closeLandManaDialog = (): void => {
+    landManaHideCtrl.clearHidden()
+    landManaChoiceDialog.close()
+  }
+  landManaChoiceCloseButton.addEventListener('click', closeLandManaDialog)
+  landManaChoiceCancelButton.addEventListener('click', closeLandManaDialog)
   landManaChoiceSelect.addEventListener('change', updateLandManaCreatureChoice)
   landManaChoiceDialog.addEventListener('close', () => {
+    if (landManaHideCtrl.isTemporarilyHidden()) return
+    landManaHideCtrl.clearHidden()
+    galleryContext?.cardPreview?.clearWithin(landManaCreatureGallery)
+    landManaCreatureGallery.replaceChildren()
+    landManaCreatureGallery.hidden = true
+    landManaChoiceDialog.classList.remove('is-blocker-gallery')
     pendingLandManaChoice = null
     landManaCreatureLabel.hidden = true
     landManaCreatureSelect.hidden = true
@@ -565,7 +640,7 @@ export function createLandController(deps: LandControllerDeps): LandController {
       landManaChoiceStatus.textContent = 'Choose an eligible permanent to pay the cost.'
       return
     }
-    landManaChoiceDialog.close()
+    closeLandManaDialog()
     activateLandMana(pending.cardId, manaOptionIndex, tappedCreatureCardId, sacrificeCardId)
   })
 

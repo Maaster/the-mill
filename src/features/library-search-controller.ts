@@ -11,6 +11,8 @@ import type {
 import { sanitizeCardImageUrl } from '../domain/card-lookup.ts'
 import type { TableSocket } from '../services/socket.ts'
 import type { createCardPreview } from '../ui/card-preview.ts'
+import { attachCardViewPreview } from '../ui/card-view.ts'
+import { attachDialogHideControl } from '../ui/decision-dialog-chrome.ts'
 import { filterLibraryCards } from '../services/deck-data.ts'
 import { getDungeonRooms, isDungeonCard, type DungeonRoom } from '../../shared/dungeon-rooms.ts'
 
@@ -41,6 +43,14 @@ export function createDungeonDialog(deps: DungeonDialogDeps) {
   const dungeonRoomImage = document.querySelector<HTMLImageElement>('#dungeon-room-image')!
   const dungeonRoomList = document.querySelector<HTMLDivElement>('#dungeon-room-list')!
   const dungeonRoomStatus = document.querySelector<HTMLOutputElement>('#dungeon-room-status')!
+  const dungeonCloseButton = document.querySelector<HTMLButtonElement>('#dungeon-room-close')!
+  const dungeonHideCtrl = attachDialogHideControl(
+    document,
+    dungeonRoomDialog,
+    () => dungeonRoomTitle.textContent ?? 'Dungeon',
+    { cardPreview },
+  )
+  dungeonCloseButton.parentElement?.insertBefore(dungeonHideCtrl.hideButton, dungeonCloseButton)
   let activeDungeon: { seatId: number; cardId: string } | null = null
 
   function renderDungeonRoomDialog(): void {
@@ -58,6 +68,17 @@ export function createDungeonDialog(deps: DungeonDialogDeps) {
     dungeonRoomOwner.textContent = seat.isMine ? 'YOUR DUNGEON' : `${getSeatDisplayName(seat)}'S DUNGEON`
     dungeonRoomImage.src = sanitizeCardImageUrl(card.imageUrl)
     dungeonRoomImage.alt = card.name
+    cardPreview.clearWithin(dungeonRoomDialog)
+    attachCardViewPreview({
+      element: dungeonRoomImage,
+      cardPreview,
+      imageUrl: card.imageUrl,
+      name: card.name,
+      inspectCard: card,
+      seats: getSeats,
+      getSeatDisplayName,
+      zoneLabel: 'Dungeon',
+    })
     const currentRoom = Number.isInteger(card.dungeonRoom) ? rooms[card.dungeonRoom!] : undefined
     dungeonRoomStatus.textContent = canChangeRoom
       ? card.dungeonCompleted
@@ -113,17 +134,18 @@ export function createDungeonDialog(deps: DungeonDialogDeps) {
 
   function openDungeonRoomDialog(seat: SeatSnapshot, card: BattlefieldCard): void {
     activeDungeon = { seatId: seat.id, cardId: card.id }
+    dungeonHideCtrl.clearHidden()
+    dungeonHideCtrl.supersedeOthers()
     if (!dungeonRoomDialog.open) dungeonRoomDialog.showModal()
     renderDungeonRoomDialog()
   }
 
-  document.querySelector<HTMLButtonElement>('#dungeon-room-close')!.addEventListener('click', () => dungeonRoomDialog.close())
-  dungeonRoomImage.addEventListener('pointerenter', () => {
-    const imageUrl = dungeonRoomImage.getAttribute('src')
-    if (imageUrl) cardPreview.setHoveredCard(dungeonRoomImage, imageUrl, dungeonRoomImage.alt || 'Dungeon')
+  dungeonCloseButton.addEventListener('click', () => {
+    dungeonHideCtrl.clearHidden()
+    dungeonRoomDialog.close()
   })
-  dungeonRoomImage.addEventListener('pointerleave', () => cardPreview.clearWithin(dungeonRoomDialog))
   dungeonRoomDialog.addEventListener('close', () => {
+    dungeonHideCtrl.clearHidden()
     activeDungeon = null
     cardPreview.clearWithin(dungeonRoomDialog)
   })
@@ -172,11 +194,28 @@ export function createLibrarySearchController(deps: LibrarySearchControllerDeps)
   const librarySearchFilter = document.querySelector<HTMLInputElement>('#library-search-filter')!
   const librarySearchStatus = document.querySelector<HTMLOutputElement>('#library-search-status')!
   const librarySearchResults = document.querySelector<HTMLDivElement>('#library-search-results')!
+  const librarySearchCloseButton = document.querySelector<HTMLButtonElement>('#library-search-close')!
+  const librarySearchHideCtrl = attachDialogHideControl(
+    document,
+    librarySearchDialog,
+    () => librarySearchTitle.textContent ?? 'Search library',
+    { cardPreview, modal: false },
+  )
+  librarySearchCloseButton.parentElement?.insertBefore(librarySearchHideCtrl.hideButton, librarySearchCloseButton)
   let librarySearchCards: NonNullable<ServerResponse['cards']> = []
   let librarySearchRequestId = 0
   let viewingLibrarySeatId: number | null = null
 
   const supplementalDialog = document.querySelector<HTMLDialogElement>('#supplemental-dialog')!
+  const supplementalTitle = document.querySelector<HTMLElement>('#supplemental-title')
+  const supplementalCloseButton = document.querySelector<HTMLButtonElement>('#supplemental-close')!
+  const supplementalHideCtrl = attachDialogHideControl(
+    document,
+    supplementalDialog,
+    () => supplementalTitle?.textContent ?? 'Supplemental cards',
+    { cardPreview, modal: false },
+  )
+  supplementalCloseButton.parentElement?.insertBefore(supplementalHideCtrl.hideButton, supplementalCloseButton)
   const supplementalTypeFilter = document.querySelector<HTMLSelectElement>('#supplemental-type-filter')!
   const supplementalCardFilter = document.querySelector<HTMLInputElement>('#supplemental-card-filter')!
   const supplementalCardStatus = document.querySelector<HTMLOutputElement>('#supplemental-card-status')!
@@ -224,7 +263,16 @@ export function createLibrarySearchController(deps: LibrarySearchControllerDeps)
       name.className = 'library-search-card-name'
       name.textContent = card.name
       row.append(image, name)
-      cardPreview.attach(row, card.imageUrl, card.name)
+      attachCardViewPreview({
+        element: row,
+        cardPreview,
+        imageUrl: card.imageUrl,
+        name: card.name,
+        inspectCard: card,
+        seats: getSeats,
+        getSeatDisplayName,
+        zoneLabel: 'library',
+      })
       return row
     })
     librarySearchResults.replaceChildren(...rows)
@@ -273,7 +321,18 @@ export function createLibrarySearchController(deps: LibrarySearchControllerDeps)
       name.className = 'library-search-card-name'
       name.textContent = card.name
       row.append(name)
-      if (card.imageUrl) cardPreview.attach(row, card.imageUrl, card.name)
+      if (card.imageUrl) {
+        attachCardViewPreview({
+          element: row,
+          cardPreview,
+          imageUrl: card.imageUrl,
+          name: card.name,
+          inspectCard: { ...card, imageUrl: card.imageUrl },
+          seats: getSeats,
+          getSeatDisplayName,
+          zoneLabel: 'catalog',
+        })
+      }
       row.addEventListener('dragstart', (event) => {
         if (!card.imageUrl || isTableReadOnly()) {
           event.preventDefault()
@@ -289,6 +348,8 @@ export function createLibrarySearchController(deps: LibrarySearchControllerDeps)
   }
 
   async function openSupplementalCards(): Promise<void> {
+    supplementalHideCtrl.clearHidden()
+    supplementalHideCtrl.supersedeOthers()
     if (!supplementalDialog.open) supplementalDialog.show()
     supplementalCardFilter.value = ''
     supplementalTypeFilter.value = 'all'
@@ -333,6 +394,8 @@ export function createLibrarySearchController(deps: LibrarySearchControllerDeps)
       setZoneView('library', viewingLibrarySeatId, false)
       viewingLibrarySeatId = null
     }
+    librarySearchHideCtrl.clearHidden()
+    librarySearchHideCtrl.supersedeOthers()
     if (!librarySearchDialog.open) librarySearchDialog.show()
     if (zone === 'library') {
       viewingLibrarySeatId = seatId
@@ -372,12 +435,19 @@ export function createLibrarySearchController(deps: LibrarySearchControllerDeps)
   }
 
   librarySearchFilter.addEventListener('input', renderLibrarySearchResults)
-  document.querySelector<HTMLButtonElement>('#library-search-close')!.addEventListener('click', () => librarySearchDialog.close())
+  librarySearchCloseButton.addEventListener('click', () => {
+    librarySearchHideCtrl.clearHidden()
+    librarySearchDialog.close()
+  })
   document.querySelector<HTMLButtonElement>('#open-supplemental-cards')!.addEventListener('click', () => { void openSupplementalCards() })
   supplementalCardFilter.addEventListener('input', renderSupplementalCards)
   supplementalTypeFilter.addEventListener('change', renderSupplementalCards)
-  document.querySelector<HTMLButtonElement>('#supplemental-close')!.addEventListener('click', () => supplementalDialog.close())
+  supplementalCloseButton.addEventListener('click', () => {
+    supplementalHideCtrl.clearHidden()
+    supplementalDialog.close()
+  })
   librarySearchDialog.addEventListener('close', () => {
+    if (librarySearchHideCtrl.isTemporarilyHidden()) return
     librarySearchRequestId += 1
     if (viewingLibrarySeatId !== null) setZoneView('library', viewingLibrarySeatId, false)
     viewingLibrarySeatId = null

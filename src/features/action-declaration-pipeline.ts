@@ -26,8 +26,26 @@ import {
   type AutoTapSelection,
 } from '../../shared/auto-tap.ts'
 import { chooseTargetGroupAsync, type TargetGroupValue } from './target-group-prompt.ts'
+import {
+  canActorIgnoreOpponentHexproof,
+  canTargetBattlefieldPermanent,
+  canTargetGraveyardCard,
+  canTargetPlayer,
+  isPermanentCurrentlyCreature,
+  type TargetingSourceCardLike,
+  type TargetingSourceKind,
+} from './target-legality-client.ts'
 
-export { isValidManaCost }
+export {
+  canActorIgnoreOpponentHexproof,
+  canTargetBattlefieldPermanent,
+  canTargetGraveyardCard,
+  canTargetPlayer,
+  isPermanentCurrentlyCreature,
+  isValidManaCost,
+  type TargetingSourceCardLike,
+  type TargetingSourceKind,
+}
 
 export type SeatDisplayNameFn = (seat: Pick<SeatSnapshot, 'id' | 'playerName'>) => string
 
@@ -243,45 +261,7 @@ export function tryAutoTapForManaCost(opts: {
   return false
 }
 
-// --- Target legality & candidate builders ---
-
-export function canActorIgnoreOpponentHexproof(
-  actorSeat: SeatSnapshot | undefined,
-  turnState: TurnState,
-  actorSeatId: number,
-  targetSeatId: number,
-  targetIsCreature: boolean,
-): boolean {
-  if (targetSeatId === actorSeatId) return false
-  if (targetIsCreature && actorSeat?.canIgnoreOpponentHexproof === true) return true
-  if (!targetIsCreature && actorSeat?.canIgnoreOpponentNoncreatureHexproof === true) return true
-  // Fallback for synthetic unit-test TurnState snapshots that bypass server/table-view.mjs.
-  return (turnState.continuousEffects ?? []).some((effect) =>
-    effect.controllerSeatId === actorSeatId
-    && (effect.duration === 'untilEndOfTurn' || effect.duration === 'whileSourceOnBattlefield')
-    && effect.operation?.type === 'ignoreOpponentHexproofForTargeting'
-    && (targetIsCreature || (effect.operation as { includeNoncreature?: boolean }).includeNoncreature === true))
-}
-
-export function canTargetBattlefieldPermanent(
-  permanent: BattlefieldCard,
-  targetSeat: SeatSnapshot,
-  actorSeat: SeatSnapshot | undefined,
-  turnState: TurnState,
-  creatureOnlyHexproofBypass = false,
-): boolean {
-  if (permanent.cantBeTargeted === true) return false
-  const actorSeatId = actorSeat?.id
-  const keywords = permanent.keywords ?? []
-  if (keywords.some((keyword) => keyword.toLowerCase() === 'shroud')) return false
-  const hasHexproof = keywords.some((keyword) => keyword.toLowerCase() === 'hexproof')
-  if (!hasHexproof || targetSeat.id === actorSeatId) return true
-  if (actorSeatId === undefined) return false
-  const isCreature = /\bCreature\b/i.test(permanent.type_line)
-  if (creatureOnlyHexproofBypass && !isCreature) return false
-  return canActorIgnoreOpponentHexproof(actorSeat, turnState, actorSeatId, targetSeat.id, isCreature)
-    || (isCreature && targetSeat.creaturesIgnoreHexproof === true)
-}
+// --- Target candidate builders ---
 
 export function buildPlayerTargetCandidates(
   seats: readonly SeatSnapshot[],

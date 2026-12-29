@@ -8,8 +8,12 @@ import { matchesCostFilter, matchesTargetRequirements } from './spell-cast-choic
 import {
   allowsStackKind,
   canTargetBattlefieldPermanent,
+  canTargetGraveyardCard,
+  canTargetPlayer,
+  isPermanentCurrentlyCreature,
   seatLabelForId,
   type SeatDisplayNameFn,
+  type TargetingSourceCardLike,
 } from './action-declaration-pipeline.ts'
 import type { LandActivatedAbility } from './ability-labels.ts'
 
@@ -147,10 +151,40 @@ export function createAbilityTargetChooser(deps: AbilityTargetChooserDeps) {
     activateLandAbilityRequest,
   } = deps
 
-  function canTargetPermanent(permanent: SeatSnapshot['battlefieldCards'][number], targetSeat: SeatSnapshot): boolean {
+  function findSourceCard(cardId: string): TargetingSourceCardLike | undefined {
+    for (const seat of getSeats()) {
+      const hit = [...seat.battlefieldCards, ...seat.handCards, ...seat.graveyardCards, ...seat.exileCards]
+        .find((c) => c.id === cardId)
+      if (hit) return hit
+    }
+    return undefined
+  }
+
+  function canTargetPermanent(
+    permanent: SeatSnapshot['battlefieldCards'][number],
+    targetSeat: SeatSnapshot,
+    sourceCardId?: string,
+  ): boolean {
     const seats = getSeats()
     const actorSeat = ownedSeat() ?? seats.find((item) => item.isMine)
-    return canTargetBattlefieldPermanent(permanent, targetSeat, actorSeat, getTurnState())
+    const sourceCard = sourceCardId ? findSourceCard(sourceCardId) : undefined
+    return canTargetBattlefieldPermanent(
+      permanent,
+      targetSeat,
+      actorSeat,
+      getTurnState(),
+      false,
+      sourceCard,
+      'activatedAbility',
+      seats,
+    )
+  }
+
+  function canTargetSeat(targetSeat: SeatSnapshot, sourceCardId?: string): boolean {
+    const seats = getSeats()
+    const actorSeat = ownedSeat() ?? seats.find((item) => item.isMine)
+    const sourceCard = sourceCardId ? findSourceCard(sourceCardId) : undefined
+    return canTargetPlayer(targetSeat, actorSeat, getTurnState(), sourceCard, 'activatedAbility')
   }
 
   async function chooseCountedAbilityTargets(
@@ -160,26 +194,38 @@ export function createAbilityTargetChooser(deps: AbilityTargetChooserDeps) {
     ability: LandActivatedAbility | undefined,
     countedTarget: NonNullable<ReturnType<typeof countedTargetOf>>,
   ): Promise<void> {
-    const casterSeatId = ownedSeat()?.id
-    const liveSeats = getSeats().filter((seat) => seat.occupied && !seat.isEliminated)
+    const seats = getSeats()
+    const actorSeat = ownedSeat() ?? seats.find((item) => item.isMine)
+    const casterSeatId = actorSeat?.id
+    const liveSeats = seats.filter((seat) => seat.occupied && !seat.isEliminated)
     const options: { id?: string; seatId?: number; label: string }[] = [
       ...liveSeats.flatMap((seat) =>
         (countedTarget.zone === 'graveyard' ? seat.graveyardCards : seat.battlefieldCards)
           .filter((candidate) => matchesTargetRequirements(candidate, seat.id, casterSeatId, countedTarget.requirements, cardId))
+          .filter((candidate) => countedTarget.zone === 'graveyard'
+            ? canTargetGraveyardCard(candidate, actorSeat, seats)
+            : canTargetPermanent(candidate as SeatSnapshot['battlefieldCards'][number], seat, cardId))
           .map((candidate) => ({ id: candidate.id, label: `${candidate.name} — ${getSeatDisplayName(seat)}` }))),
-      ...(countedTarget.players ? liveSeats.map((seat) => ({ seatId: seat.id, label: getSeatDisplayName(seat) })) : []),
+      ...(countedTarget.players
+        ? liveSeats
+          .filter((seat) => canTargetSeat(seat, cardId))
+          .map((seat) => ({ seatId: seat.id, label: getSeatDisplayName(seat) }))
+        : []),
     ]
     if (options.length < countedTarget.count.min) {
       showTableNotice(`There are not enough legal targets for ${cardName}.`)
       return
     }
+    if (!activationDialog.isOpen) activationDialog.open?.(cardName, 'TARGETING')
     const selection = options.length === 0 ? [] : await activationDialog.ask({
       kind: 'many',
+      eyebrow: 'TARGETING',
       question: countedTarget.count.min === countedTarget.count.max
         ? `Choose ${countedTarget.count.min} targets:`
         : `Choose ${countedTarget.count.min} to ${countedTarget.count.max} targets:`,
       options: options.map((option) => option.label),
       optionCardIds: options.map((option) => option.id),
+      optionSeatIds: options.map((option) => option.seatId),
       min: countedTarget.count.min,
       max: Math.min(countedTarget.count.max, options.length),
     })
@@ -189,9 +235,12 @@ export function createAbilityTargetChooser(deps: AbilityTargetChooserDeps) {
     if (countedTarget.divideAmount !== undefined && chosen.length > 1) {
       const shares = await activationDialog.ask({
         kind: 'divide',
+        eyebrow: 'DECISION',
         question: `Divide ${countedTarget.divideAmount} among the targets (at least 1 each):`,
         amount: countedTarget.divideAmount,
         labels: chosen.map((option) => option.label),
+        optionCardIds: chosen.map((option) => option.id),
+        optionSeatIds: chosen.map((option) => option.seatId),
       })
       if (shares === null) return
       divisions = shares
@@ -211,18 +260,23 @@ export function createAbilityTargetChooser(deps: AbilityTargetChooserDeps) {
     ability: LandActivatedAbility | undefined,
     declaredTarget: NonNullable<ReturnType<typeof declaredTargetOf>>,
   ): Promise<void> {
-    const casterSeatId = ownedSeat()?.id
-    const options = getSeats().filter((seat) => seat.occupied).flatMap((seat) => seat.graveyardCards
+    const seats = getSeats()
+    const actorSeat = ownedSeat() ?? seats.find((item) => item.isMine)
+    const casterSeatId = actorSeat?.id
+    const options = seats.filter((seat) => seat.occupied).flatMap((seat) => seat.graveyardCards
       .filter((candidate) => candidate.isToken !== true
         && !(declaredTarget.excludeSourceCard === true && candidate.id === cardId)
-        && matchesTargetRequirements(candidate, seat.id, casterSeatId, declaredTarget, cardId))
+        && matchesTargetRequirements(candidate, seat.id, casterSeatId, declaredTarget, cardId)
+        && canTargetGraveyardCard(candidate, actorSeat, seats))
       .map((candidate) => ({ id: candidate.id, label: `${candidate.name} — ${getSeatDisplayName(seat)}'s graveyard` })))
     if (options.length === 0) {
       showTableNotice(`There are no legal graveyard cards for ${cardName} to target.`)
       return
     }
+    if (!activationDialog.isOpen) activationDialog.open?.(cardName, 'TARGETING')
     const chosen = await activationDialog.ask({
       kind: 'one',
+      eyebrow: 'TARGETING',
       question: 'Choose a card in a graveyard to target:',
       options: options.map((option) => option.label),
       optionCardIds: options.map((option) => option.id),
@@ -239,11 +293,13 @@ export function createAbilityTargetChooser(deps: AbilityTargetChooserDeps) {
   ): Promise<void> {
     if (ability.targetCount === 'x' && ability.targetFilter === 'land') {
       const candidates = getSeats().flatMap((seat) => seat.battlefieldCards
-        .filter((permanent) => /\bLand\b/i.test(permanent.type_line) && canTargetPermanent(permanent, seat))
+        .filter((permanent) => /\bLand\b/i.test(permanent.type_line) && canTargetPermanent(permanent, seat, cardId))
         .map((card) => ({ seat, card })))
       const maximumX = Math.min(999, candidates.length)
+      if (!activationDialog.isOpen) activationDialog.open(cardName, 'DECISION')
       const xValue = await activationDialog.ask({
         kind: 'number',
+        eyebrow: 'DECISION',
         question: 'Choose X. The ability targets exactly X lands.',
         min: 0,
         max: maximumX,
@@ -254,6 +310,7 @@ export function createAbilityTargetChooser(deps: AbilityTargetChooserDeps) {
       if (xValue > 0) {
         const indexes = await activationDialog.ask({
           kind: 'many',
+          eyebrow: 'TARGETING',
           question: `Choose ${xValue} lands to target:`,
           options: candidates.map(({ seat, card }) => `${card.name} — ${getSeatDisplayName(seat)}`),
           optionCardIds: candidates.map(({ card }) => card.id),
@@ -270,12 +327,19 @@ export function createAbilityTargetChooser(deps: AbilityTargetChooserDeps) {
       return
     }
     if (ability.targetPlayerChoice === 'anyNumber' || ability.targetPlayerChoice === 'exactlyTwo') {
-      const candidates = getSeats().filter((seat) => !seat.isEliminated)
+      const candidates = getSeats().filter((seat) => canTargetSeat(seat, cardId))
       const exactlyTwo = ability.targetPlayerChoice === 'exactlyTwo'
+      if (exactlyTwo && candidates.length < 2) {
+        showTableNotice(`There are not enough legal player targets for ${cardName}.`)
+        return
+      }
+      if (!activationDialog.isOpen) activationDialog.open(cardName, 'TARGETING')
       const indexes = await activationDialog.ask({
         kind: 'many',
+        eyebrow: 'TARGETING',
         question: exactlyTwo ? 'Choose two players to target:' : 'Choose any number of players whose graveyards to exile:',
         options: candidates.map((seat) => getSeatDisplayName(seat)),
+        optionSeatIds: candidates.map((seat) => seat.id),
         min: exactlyTwo ? 2 : 0,
         max: exactlyTwo ? 2 : candidates.length,
       })
@@ -295,18 +359,23 @@ export function createAbilityTargetChooser(deps: AbilityTargetChooserDeps) {
       const sources = [
         ...getSeats().flatMap((seat) => seat.battlefieldCards.map((card) => ({
           id: card.id,
+          stackObjectId: undefined as string | undefined,
           label: `${card.name} — ${getSeatDisplayName(seat)}`,
         }))),
         ...(getTurnState().stack ?? []).flatMap((stackObject) =>
           stackObject.cardSnapshot?.id
-            ? [{ id: stackObject.cardSnapshot.id, label: `${stackObject.cardSnapshot.name ?? stackObject.label} — stack` }]
+            ? [{ id: stackObject.cardSnapshot.id, stackObjectId: stackObject.id, label: `${stackObject.cardSnapshot.name ?? stackObject.label} — stack` }]
             : []),
       ]
       const uniqueSources = [...new Map(sources.map((source) => [source.id, source])).values()]
+      if (!activationDialog.isOpen) activationDialog.open(cardName, 'DECISION')
       const index = await activationDialog.ask({
         kind: 'one',
+        eyebrow: 'DECISION',
         question: 'Choose the damage source:',
         options: uniqueSources.map((source) => source.label),
+        optionCardIds: uniqueSources.map((source) => source.id),
+        optionStackObjectIds: uniqueSources.map((source) => source.stackObjectId),
       })
       return index === null ? undefined : uniqueSources[index].id
     }
@@ -396,26 +465,27 @@ export function createAbilityTargetChooser(deps: AbilityTargetChooserDeps) {
       : seats.filter((seat) => seat.occupied && !seat.isEliminated).flatMap((seat) => seat.battlefieldCards
         .filter((permanent) => {
           const typeLine = permanent.type_line ?? ''
+          const isCreature = isPermanentCurrentlyCreature(permanent)
           const matches = choosesDamageSource ? true
-            : targetsAny || ability.targetFilter === 'anyDamageTarget' ? /\b(?:Creature|Planeswalker|Battle)\b/i.test(typeLine)
+            : targetsAny || ability.targetFilter === 'anyDamageTarget' ? isCreature || /\b(?:Planeswalker|Battle)\b/i.test(typeLine)
             : targetsPlayerOrPlaneswalker ? /\bPlaneswalker\b/i.test(typeLine)
             : ability.targetFilter === 'artifact' ? /\bArtifact\b/i.test(typeLine)
             : ability.targetFilter === 'enchantment' ? /\bEnchantment\b/i.test(typeLine)
             : ability.targetFilter === 'room'
               ? seat.isMine && permanent.card_faces?.length === 2
                 && permanent.card_faces.every((face) => /\bRoom\b/i.test(face.type_line ?? ''))
-            : ability.targetFilter === 'artifactCreatureOrPlaneswalker' ? /\b(?:Artifact|Creature|Planeswalker)\b/i.test(typeLine)
-            : ability.targetFilter === 'creatureOrPlaneswalker' ? /\b(?:Creature|Planeswalker)\b/i.test(typeLine)
+            : ability.targetFilter === 'artifactCreatureOrPlaneswalker' ? isCreature || /\b(?:Artifact|Planeswalker)\b/i.test(typeLine)
+            : ability.targetFilter === 'creatureOrPlaneswalker' ? isCreature || /\bPlaneswalker\b/i.test(typeLine)
             : ability.targetFilter === 'planeswalker' ? /\bPlaneswalker\b/i.test(typeLine)
-            : ability.targetFilter === 'creatureOrEnchantment' ? /\b(?:Creature|Enchantment)\b/i.test(typeLine)
+            : ability.targetFilter === 'creatureOrEnchantment' ? isCreature || /\bEnchantment\b/i.test(typeLine)
             : ability.targetFilter === 'vehicle' ? /\bVehicle\b/i.test(typeLine)
             : ability.targetFilter === 'artifactOrEnchantment' ? /\b(?:Artifact|Enchantment)\b/i.test(typeLine)
-            : ability.targetFilter === 'artifactOrCreature' ? /\b(?:Artifact|Creature)\b/i.test(typeLine)
+            : ability.targetFilter === 'artifactOrCreature' ? isCreature || /\bArtifact\b/i.test(typeLine)
             : ability.targetFilter === 'nonlandPermanent' ? /\b(?:Artifact|Battle|Creature|Enchantment|Planeswalker)\b/i.test(typeLine)
             : ability.targetFilter === 'permanent' || ability.targetFilter === 'anyPermanent'
               ? /\b(?:Artifact|Battle|Creature|Enchantment|Land|Planeswalker)\b/i.test(typeLine)
             : ability.targetFilter === 'land' || ability.targetFilter === 'nonbasic-land' ? /\bLand\b/i.test(typeLine)
-            : /\bCreature\b/i.test(typeLine)
+            : isCreature
           const [cardTypes] = typeLine.split('—', 1)
           const subtypeLine = typeLine.split('—', 2)[1] ?? ''
           const power = typeof permanent.derivedPower === 'number' ? permanent.derivedPower : Number(permanent.power)
@@ -455,12 +525,14 @@ export function createAbilityTargetChooser(deps: AbilityTargetChooserDeps) {
             && (ability.targetPowerMax === undefined || power <= ability.targetPowerMax)
             && (!ability.targetWhere || matchesCostFilter(permanent, ability.targetWhere, { sourceId: cardId, casterSeatId: mySeatId, controllerSeatId: seat.id }))
             && (!declaredTarget || matchesTargetRequirements(permanent, seat.id, mySeatId, declaredTarget, cardId))
-            && (choosesDamageSource || canTargetPermanent(permanent, seat))
+            && (choosesDamageSource || canTargetPermanent(permanent, seat, cardId))
         })
         .map((card) => ({ seatName: getSeatDisplayName(seat), card })))
 
     const playerCandidates = targetsPlayer
-      ? seats.filter((seat) => seat.occupied && !seat.isEliminated && (ability.targetController !== 'opponent' || !seat.isMine))
+      ? seats.filter((seat) => seat.occupied && !seat.isEliminated
+        && (ability.targetController !== 'opponent' || !seat.isMine)
+        && (ability.targetKind === 'playerChoice' || canTargetSeat(seat, cardId)))
       : []
 
     if (!candidates.length && !playerCandidates.length && !spellCandidates.length
@@ -478,7 +550,7 @@ export function createAbilityTargetChooser(deps: AbilityTargetChooserDeps) {
       : targetsPlayerOrPlaneswalker ? 'Choose a player or planeswalker to target.'
       : `Choose a ${targetType.toLocaleLowerCase('en')} to target.`
 
-    const choices: { label: string; cardId?: string; run: () => Promise<void> }[] = []
+    const choices: { label: string; cardId?: string; seatId?: number; stackObjectId?: string; run: () => Promise<void> }[] = []
     for (const { seatName, card } of candidates) {
       choices.push({
         label: `${card.name} — ${seatName}`,
@@ -496,6 +568,7 @@ export function createAbilityTargetChooser(deps: AbilityTargetChooserDeps) {
     for (const seat of playerCandidates) {
       choices.push({
         label: `${getSeatDisplayName(seat)} — player`,
+        seatId: seat.id,
         run: async () => {
           if (ability.additionalDamageTarget !== true) {
             const chosenSourceId = await chooseSeparateDamageSource()
@@ -505,14 +578,22 @@ export function createAbilityTargetChooser(deps: AbilityTargetChooserDeps) {
           }
           const damageTargets: { label: string; cardId?: string; seatId?: number }[] = seats.flatMap((targetSeat) => [
             ...targetSeat.battlefieldCards
-              .filter((permanent) => /\b(?:Battle|Creature|Planeswalker)\b/i.test(permanent.type_line ?? ''))
+              .filter((permanent) => (isPermanentCurrentlyCreature(permanent) || /\b(?:Battle|Planeswalker)\b/i.test(permanent.type_line ?? ''))
+                && canTargetPermanent(permanent, targetSeat, cardId))
               .map((permanent) => ({ label: `${permanent.name} — ${getSeatDisplayName(targetSeat)}`, cardId: permanent.id })),
-            ...(!targetSeat.isEliminated ? [{ label: `${getSeatDisplayName(targetSeat)} — player`, seatId: targetSeat.id }] : []),
+            ...(canTargetSeat(targetSeat, cardId) ? [{ label: `${getSeatDisplayName(targetSeat)} — player`, seatId: targetSeat.id }] : []),
           ])
+          if (damageTargets.length === 0) {
+            showTableNotice(`There are no legal damage targets for ${cardName}.`)
+            return
+          }
           const damageTargetIndex = await activationDialog.ask({
             kind: 'one',
+            eyebrow: 'TARGETING',
             question: 'Choose a separate target for 3 damage:',
             options: damageTargets.map((target) => target.label),
+            optionCardIds: damageTargets.map((target) => target.cardId),
+            optionSeatIds: damageTargets.map((target) => target.seatId),
           })
           if (damageTargetIndex === null) return
           const damageChoice = damageTargets[damageTargetIndex]
@@ -523,6 +604,7 @@ export function createAbilityTargetChooser(deps: AbilityTargetChooserDeps) {
     for (const stackObject of spellCandidates) {
       choices.push({
         label: `${stackObject.cardSnapshot?.name ?? stackObject.label} — ${choosesDamageSource ? 'source' : 'spell'}`,
+        stackObjectId: stackObject.id,
         run: () => activateLandAbilityRequest(
           cardId, abilityIndex, choosesDamageSource ? stackObject.cardSnapshot?.id : undefined,
           ability, undefined, choosesDamageSource ? undefined : stackObject.id,
@@ -532,6 +614,7 @@ export function createAbilityTargetChooser(deps: AbilityTargetChooserDeps) {
     for (const stackObject of stackObjectCandidates) {
       choices.push({
         label: `${stackObject.label} — ${seatLabelForId(seats, stackObject.controllerSeatId, getSeatDisplayName)}`,
+        stackObjectId: stackObject.id,
         run: () => {
           const manaValue = getStackObjectManaValue(stackObject)
           const xValue = ability.targetStackManaValueXMultiplier !== undefined && manaValue !== null
@@ -542,11 +625,16 @@ export function createAbilityTargetChooser(deps: AbilityTargetChooserDeps) {
       })
     }
 
+    const stepEyebrow = choosesDamageSource || ability.targetKind === 'playerChoice' ? 'DECISION' : 'TARGETING'
+    if (!activationDialog.isOpen) activationDialog.open?.(cardName, stepEyebrow)
     const chosen = await activationDialog.ask({
       kind: 'one',
+      eyebrow: stepEyebrow,
       question,
       options: choices.map((choice) => choice.label),
       optionCardIds: choices.map((choice) => choice.cardId),
+      optionSeatIds: choices.map((choice) => choice.seatId),
+      optionStackObjectIds: choices.map((choice) => choice.stackObjectId),
       ...(ability.optionalTarget === true ? { noneLabel: 'Activate without a target' } : {}),
     })
     if (chosen === null) return

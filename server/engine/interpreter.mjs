@@ -101,8 +101,8 @@ function takeAnswer(continuation, type) {
 // names the (first) card in that binding, in any zone.
 function wait(continuation, decision, ctx) {
   if (typeof decision.prompt === 'string' && decision.prompt.includes('{source}')) {
-    const name = String(ctx?.stackObject?.cardSnapshot?.name ?? ctx?.stackObject?.label ?? 'this permanent').slice(0, 120)
-    decision.prompt = decision.prompt.split('{source}').join(name).slice(0, 500)
+    const name = String(ctx?.stackObject?.cardSnapshot?.name ?? ctx?.stackObject?.label ?? 'this permanent').slice(0, 200)
+    decision.prompt = decision.prompt.split('{source}').join(name).slice(0, 2000)
   }
   if (typeof decision.prompt === 'string' && decision.prompt.includes('{bound:')) {
     decision.prompt = decision.prompt.replace(/\{bound:([A-Za-z][A-Za-z0-9_]{0,39})\}/g, (_, binding) => {
@@ -110,8 +110,8 @@ function wait(continuation, decision, ctx) {
       const cardId = entry?.cardId ?? entry?.value
       const card = (ctx?.seats ?? []).flatMap((seat) => ['mainDeck', 'handCards', 'battlefieldCards', 'graveyardCards', 'exileCards']
         .flatMap((zone) => seat[zone] ?? [])).find((item) => item.id === cardId)
-      return typeof card?.name === 'string' ? card.name.slice(0, 120) : 'a card'
-    }).slice(0, 500)
+      return typeof card?.name === 'string' ? card.name.slice(0, 200) : 'a card'
+    }).slice(0, 2000)
   }
   continuation.pending = decision
   return { status: 'waiting', decision }

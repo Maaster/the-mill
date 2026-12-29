@@ -14,7 +14,11 @@ import {
   buildPlayerTargetCandidates,
   buildStackTargetCandidates,
   canTargetBattlefieldPermanent,
+  canTargetGraveyardCard,
+  canTargetPlayer,
+  isPermanentCurrentlyCreature,
   type SeatDisplayNameFn,
+  type TargetingSourceCardLike,
 } from './action-declaration-pipeline.ts'
 import type {
   ModeTarget,
@@ -29,20 +33,31 @@ export function modeTargetOptions(
   seats: readonly SeatSnapshot[],
   turnState: TurnState,
   getSeatDisplayName: SeatDisplayNameFn,
+  sourceCard?: TargetingSourceCardLike,
 ): { label: string; target: { stackObjectId?: string; targetCardId?: string; targetSeatId?: number } }[] {
   const liveSeats = seats.filter((seat) => seat.occupied && !seat.isEliminated)
+  const actorSeat = seats.find((seat) => seat.id === casterSeatId)
   const players = buildPlayerTargetCandidates(liveSeats, getSeatDisplayName, {
     excludeSeatId: mode.targetRequirements?.requireOpponent === true ? casterSeatId : undefined,
-  }).map(({ seat, label }) => ({ label, target: { targetSeatId: seat.id } }))
+  })
+    .filter(({ seat }) => canTargetPlayer(seat, actorSeat, turnState, sourceCard, 'spell'))
+    .map(({ seat, label }) => ({ label, target: { targetSeatId: seat.id } }))
   if (mode.targetKind === 'player') return players
   if (mode.targetKind === 'spell') {
-    return (turnState.stack ?? []).map((item) => ({ label: item.label, target: { stackObjectId: item.id } }))
+    const stackKinds = (mode.targetRequirements as { requireStackKinds?: string[] } | undefined)?.requireStackKinds
+    return (turnState.stack ?? [])
+      .filter((item) => allowsStackKind(stackKinds, item.kind))
+      .map((item) => ({ label: item.label, target: { stackObjectId: item.id } }))
   }
   const graveyard = mode.targetKind === 'graveyardCard'
   const cards = liveSeats.flatMap((seat) => (graveyard ? seat.graveyardCards : seat.battlefieldCards)
-    .filter((candidate) => matchesTargetRequirements(candidate, seat.id, casterSeatId, mode.targetRequirements))
+    .filter((candidate) => matchesTargetRequirements(candidate, seat.id, casterSeatId, mode.targetRequirements, sourceCard?.id))
+    .filter((candidate) => graveyard
+      ? canTargetGraveyardCard(candidate, actorSeat, seats)
+      : canTargetBattlefieldPermanent(candidate as BattlefieldCard, seat, actorSeat, turnState, true, sourceCard, 'spell', seats))
     .filter((candidate) => mode.targetKind !== 'creatureOrPlayer'
-      || /\b(?:Creature|Planeswalker|Battle)\b/i.test(candidate.type_line))
+      || (!graveyard && isPermanentCurrentlyCreature(candidate as BattlefieldCard))
+      || /\b(?:Planeswalker|Battle)\b/i.test(candidate.type_line))
     .map((candidate) => ({ label: `${candidate.name} — ${getSeatDisplayName(seat)}`, target: { targetCardId: candidate.id } })))
   return mode.targetKind === 'creatureOrPlayer' ? [...cards, ...players] : cards
 }
@@ -57,12 +72,15 @@ export async function collectModeTargets(
   for (const index of chosenModes) {
     const mode = modalCard.rulesSpell?.modes?.[index]
     if (!mode?.targetKind) continue
-    const modeOptions = modeTargetOptions(mode, casterSeatId, deps.getSeats(), deps.getTurnState(), deps.getSeatDisplayName)
+    const modeOptions = modeTargetOptions(mode, casterSeatId, deps.getSeats(), deps.getTurnState(), deps.getSeatDisplayName, modalCard)
     const count = mode.targetCount ?? { min: 1, max: 1 }
     if (modeOptions.length < count.min || (modeOptions.length === 0 && count.min > 0)) {
       deps.shell.status.textContent = `There is no legal target for "${mode.label}".`
       return null
     }
+    const optionCardIds = modeOptions.map((option) => option.target.targetCardId)
+    const optionSeatIds = modeOptions.map((option) => option.target.targetSeatId)
+    const optionStackObjectIds = modeOptions.map((option) => option.target.stackObjectId)
     let selection: number[]
     if (modeOptions.length === 0) {
       selection = []
@@ -71,7 +89,7 @@ export async function collectModeTargets(
         modalCard.name,
         `Choose a target for "${mode.label}":`,
         modeOptions.map((option) => option.label),
-        { eyebrow: 'MODE TARGET', optionCardIds: modeOptions.map((option) => option.target.targetCardId) },
+        { eyebrow: 'TARGETING', optionCardIds, optionSeatIds, optionStackObjectIds },
       )
       if (picked === null) return null
       selection = [picked]
@@ -82,7 +100,7 @@ export async function collectModeTargets(
           ? `Choose ${count.min} target${count.min === 1 ? '' : 's'} for "${mode.label}":`
           : `Choose ${count.min} to ${count.max} targets for "${mode.label}":`,
         modeOptions.map((option) => option.label),
-        { min: count.min, max: count.max, eyebrow: 'MODE TARGETS', optionCardIds: modeOptions.map((option) => option.target.targetCardId) },
+        { min: count.min, max: count.max, eyebrow: 'TARGETING', optionCardIds, optionSeatIds, optionStackObjectIds },
       )
       if (picked === null) return null
       selection = picked
@@ -146,16 +164,20 @@ export async function collectSpellTargetChoices(
     }
     for (const seat of seats) {
       if (!seat.occupied || seat.isEliminated) continue
-      if (!creatureOnly && !(playerOnly && card.rulesSpell?.targetController === 'opponent' && seat.id === casterSeatId)) {
+      if (
+        !creatureOnly
+        && !(card.rulesSpell?.targetController === 'opponent' && seat.id === casterSeatId)
+        && canTargetPlayer(seat, actorSeat, turnState, card, 'spell')
+      ) {
         choices.push({ label: `${getSeatDisplayName(seat)} (${seat.lifeTotal} life)`, targets: { targetSeatId: seat.id } })
       }
       if (playerOnly) continue
       for (const permanent of seat.battlefieldCards) {
-        if (!/\bCreature\b/i.test(permanent.type_line) || permanent.isFlipped) continue
+        if (!isPermanentCurrentlyCreature(permanent) || (permanent.isFlipped && !/\bCreature\b/i.test(permanent.type_line))) continue
         if (!matchesTargetCreatureFilter(permanent)) continue
         if (card.rulesSpell?.targetController === 'opponent' && seat.id === casterSeatId) continue
         if (card.rulesSpell?.targetController === 'controller' && seat.id !== casterSeatId) continue
-        if (!canTargetBattlefieldPermanent(permanent, seat, actorSeat, turnState, true)) continue
+        if (!canTargetBattlefieldPermanent(permanent, seat, actorSeat, turnState, true, card, 'spell', seats)) continue
         choices.push({ label: `${permanent.name} — ${getSeatDisplayName(seat)}`, targets: { targetCardId: permanent.id } })
       }
     }
@@ -189,7 +211,7 @@ export async function collectSpellTargetChoices(
           || !matchesTargetPermanentFilter(permanent.type_line)) continue
         if (card.rulesSpell?.targetController === 'opponent' && seat.id === casterSeatId) continue
         if (card.rulesSpell?.targetController === 'controller' && seat.id !== casterSeatId) continue
-        if (!canTargetBattlefieldPermanent(permanent, seat, actorSeat, turnState, true)) continue
+        if (!canTargetBattlefieldPermanent(permanent, seat, actorSeat, turnState, true, card, 'spell', seats)) continue
         choices.push({ label: `${permanent.name} — ${getSeatDisplayName(seat)}`, targets: { targetCardId: permanent.id } })
       }
     }
@@ -204,7 +226,9 @@ export async function collectSpellTargetChoices(
                     : nonlandOnly ? 'a nonland permanent' : 'a permanent'
     promptText = `Choose ${targetLabel} for ${card.name} to target.`
   } else if (targetKind === 'graveyardCard') {
-    for (const { card: graveyardCard, label } of buildGraveyardTargetCandidates(seats, getSeatDisplayName)) {
+    for (const { card: graveyardCard, label } of buildGraveyardTargetCandidates(seats, getSeatDisplayName, {
+      filter: (gCard) => canTargetGraveyardCard(gCard, actorSeat, seats),
+    })) {
       choices.push({ label, targets: { targetCardId: graveyardCard.id } })
     }
   } else if (targetKind) {
@@ -227,9 +251,12 @@ export async function collectSpellTargetChoices(
         ? buildStackTargetCandidates(turnState.stack ?? [], seats, getSeatDisplayName, (item) => item.kind === 'spell')
           .map(({ stackObject, label }) => ({ id: `stack:${stackObject.id}`, stackObjectId: stackObject.id, label }))
         : [
-          ...seats.flatMap((seat) => (seat.occupied && requirements.playersOnly !== true
+          ...seats.flatMap((seat) => (seat.occupied && !seat.isEliminated && requirements.playersOnly !== true
             ? (requirements.graveyard === true ? seat.graveyardCards : seat.battlefieldCards)
-              .filter((candidate) => matchesTargetRequirements(candidate, seat.id, casterSeatId, requirements))
+              .filter((candidate) => matchesTargetRequirements(candidate, seat.id, casterSeatId, requirements, card.id))
+              .filter((candidate) => requirements.graveyard === true
+                ? canTargetGraveyardCard(candidate, actorSeat, seats)
+                : canTargetBattlefieldPermanent(candidate as BattlefieldCard, seat, actorSeat, turnState, true, card, 'spell', seats))
               .map((candidate) => ({
                 id: candidate.id,
                 label: `${candidate.name} — ${getSeatDisplayName(seat)}${requirements.graveyard === true ? "'s graveyard" : ''}`,
@@ -239,7 +266,9 @@ export async function collectSpellTargetChoices(
             ? buildPlayerTargetCandidates(seats, getSeatDisplayName, {
               excludeSeatId: requirements.requireOpponent === true ? casterSeatId : undefined,
               formatLabel: (seat, displayName) => `${displayName} (${seat.lifeTotal} life)`,
-            }).map(({ seat, label }) => ({ id: `seat:${seat.id}`, seatId: seat.id, label }))
+            })
+              .filter(({ seat }) => canTargetPlayer(seat, actorSeat, turnState, card, 'spell'))
+              .map(({ seat, label }) => ({ id: `seat:${seat.id}`, seatId: seat.id, label }))
             : []),
         ]
     const picked: ({ id: string; seatId?: number; stackObjectId?: string; label: string } | undefined)[] = []
@@ -258,13 +287,15 @@ export async function collectSpellTargetChoices(
         : requirements.unlessKicked === true ? ' (only without the optional cost)' : ''
       const optionCardIds = options.map((option) =>
         option.seatId === undefined && option.stackObjectId === undefined ? option.id : undefined)
+      const optionSeatIds = options.map((option) => option.seatId)
+      const optionStackObjectIds = options.map((option) => option.stackObjectId)
       const pickedIndex = await promptDialog.chooseOne(
         card.name,
         `Choose the ${['first', 'second', 'third'][index]} target for ${card.name}${kickedNote}:`,
         options.map((option) => option.label),
         optional
-          ? { noneLabel: 'No target', eyebrow: 'CHOOSE TARGET', optionCardIds }
-          : { eyebrow: 'CHOOSE TARGET', optionCardIds },
+          ? { noneLabel: 'No target', eyebrow: 'TARGETING', optionCardIds, optionSeatIds, optionStackObjectIds }
+          : { eyebrow: 'TARGETING', optionCardIds, optionSeatIds, optionStackObjectIds },
       )
       if (pickedIndex === null) return null
       if (optional && pickedIndex === -1) {
@@ -298,6 +329,7 @@ export async function collectSpellTargetChoices(
         && matchesTargetRequirements(candidate, seat.id, casterSeatId, card.rulesSpell?.targetRequirements))))
     const playerOptions = card.rulesSpell?.targetCountPlayers === true
       ? buildPlayerTargetCandidates(seats, getSeatDisplayName, { formatLabel: (_seat, name) => name })
+        .filter(({ seat }) => canTargetPlayer(seat, actorSeat, turnState, card, 'spell'))
         .map(({ seat, label }) => ({ label, targets: { targetSeatId: seat.id } as SpellCastTargets }))
       : []
     const options = [...cardOptions, ...playerOptions]
@@ -326,8 +358,9 @@ export async function collectSpellTargetChoices(
         {
           min: targetCount.min,
           max: targetCount.max,
-          eyebrow: 'CHOOSE TARGETS',
+          eyebrow: 'TARGETING',
           optionCardIds: options.map((option) => option.targets.targetCardId),
+          optionSeatIds: options.map((option) => option.targets.targetSeatId),
         },
       )
       if (picked === null) return null
@@ -354,7 +387,7 @@ export async function collectSpellTargetChoices(
         const pickedX = await promptDialog.promptNumber(
           card.name,
           `Choose a value for X (at least ${chosen.length}) to divide among the targets:`,
-          { min: chosen.length, max: 999, initial: chosen.length, label: 'X', eyebrow: 'CHOOSE X' },
+          { min: chosen.length, max: 999, initial: chosen.length, label: 'X', eyebrow: 'DECISION' },
         )
         if (pickedX === null) return null
         totalToDivide = pickedX
@@ -363,7 +396,7 @@ export async function collectSpellTargetChoices(
         const pickedX = await promptDialog.promptNumber(
           card.name,
           `Choose a value for X (at least ${minX}; divides X + ${divideAmount.plus} among the targets):`,
-          { min: minX, max: 999, initial: minX, label: 'X', eyebrow: 'CHOOSE X' },
+          { min: minX, max: 999, initial: minX, label: 'X', eyebrow: 'DECISION' },
         )
         if (pickedX === null) return null
         totalToDivide = pickedX + divideAmount.plus
@@ -380,7 +413,7 @@ export async function collectSpellTargetChoices(
             card.name,
             `Choose the total amount to divide among the ${chosen.length} targets of ${card.name}:`,
             validTotals.map((amount) => String(amount)),
-            { eyebrow: 'DIVIDE TOTAL' },
+            { eyebrow: 'DECISION' },
           )
           if (pickedIndex === null) return null
           totalToDivide = validTotals[pickedIndex]
@@ -391,6 +424,11 @@ export async function collectSpellTargetChoices(
         `Divide ${totalToDivide} among the targets of ${card.name} (at least 1 each):`,
         chosen.map((option) => option.label),
         totalToDivide,
+        {
+          eyebrow: 'DECISION',
+          optionCardIds: chosen.map((option) => option.targets.targetCardId),
+          optionSeatIds: chosen.map((option) => option.targets.targetSeatId),
+        },
       )
       if (shares === null) return null
       divisions = shares

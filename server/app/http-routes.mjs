@@ -613,6 +613,8 @@ export function createHttpRequestHandler(ctx, testRouteHandler = null) {
         imageUrl: getScryfallImageUrl(card.image_uris),
         backImageUrl: getScryfallImageUrl(card.card_faces?.[1]?.image_uris),
         card_faces: card.card_faces,
+        oracle_text: card.oracle_text ?? '',
+        colors: card.colors ?? [],
         keywords: card.keywords ?? [],
         keywordValues: card.keywordValues ?? {},
         cmc: card.cmc,

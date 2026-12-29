@@ -3,10 +3,17 @@
 // ability, targets, a second target, X, mana colors, hybrid payments, a card
 // name, and what pays each cost) is asked in turn in one dialog.
 
+import type { InspectableCard } from '../domain/card-inspect-model.ts'
+import {
+  attachCardViewPreview,
+  createCardImageElement,
+  resolveCardImageUrl,
+} from './card-view.ts'
 import {
   attachDialogHideControl,
   buildMultiSelectGalleryNodes,
   buildSingleSelectGalleryNodes,
+  resolveGalleryTargetEntry,
   type DialogGalleryContext,
 } from './decision-dialog-chrome.ts'
 
@@ -15,7 +22,13 @@ export type ChooseOneStep = {
   question: string
   options: string[]
   noneLabel?: string
+  eyebrow?: string
   optionCardIds?: readonly (string | undefined)[]
+  optionSeatIds?: readonly (number | undefined)[]
+  optionStackObjectIds?: readonly (string | undefined)[]
+  optionCards?: readonly (InspectableCard | undefined)[]
+  optionZones?: readonly (string | undefined)[]
+  searchMode?: boolean
 }
 export type ChooseManyStep = {
   kind: 'many'
@@ -23,10 +36,16 @@ export type ChooseManyStep = {
   options: string[]
   min: number
   max: number
+  eyebrow?: string
   check?: (indexes: number[]) => string | null
   optionCardIds?: readonly (string | undefined)[]
+  optionSeatIds?: readonly (number | undefined)[]
+  optionStackObjectIds?: readonly (string | undefined)[]
+  optionCards?: readonly (InspectableCard | undefined)[]
+  optionZones?: readonly (string | undefined)[]
+  searchMode?: boolean
 }
-export type NumberStep = { kind: 'number'; question: string; min: number; max: number; initial?: number }
+export type NumberStep = { kind: 'number'; question: string; min: number; max: number; initial?: number; eyebrow?: string }
 export type ColorsStep = {
   kind: 'colors'
   question: string
@@ -34,10 +53,20 @@ export type ColorsStep = {
   count: number
   distinct?: boolean
   initial?: string[]
+  eyebrow?: string
 }
-export type TextStep = { kind: 'text'; question: string }
-export type DivideStep = { kind: 'divide'; question: string; amount: number; labels: string[] }
-export type CountersStep = { kind: 'counters'; question: string; types: { label: string; max: number }[]; total: number }
+export type TextStep = { kind: 'text'; question: string; eyebrow?: string }
+export type DivideStep = {
+  kind: 'divide'
+  question: string
+  amount: number
+  labels: string[]
+  eyebrow?: string
+  optionCardIds?: readonly (string | undefined)[]
+  optionSeatIds?: readonly (number | undefined)[]
+  optionStackObjectIds?: readonly (string | undefined)[]
+}
+export type CountersStep = { kind: 'counters'; question: string; types: { label: string; max: number }[]; total: number; eyebrow?: string }
 export type ActivationStep =
   | ChooseOneStep
   | ChooseManyStep
@@ -134,7 +163,7 @@ export function answerLabel(step: ActivationStep, answer: unknown): string {
 
 export type ActivationDialog = {
   // Opens the dialog (or keeps it open) with this heading.
-  open(title: string): void
+  open(title: string, eyebrowText?: string): void
   // Asks the step; resolves with the answer, or null when cancelled.
   ask<S extends ActivationStep>(step: S): Promise<StepAnswer<S> | null>
   close(): void
@@ -153,7 +182,7 @@ export function createActivationDialog(doc: Document, galleryContext?: DialogGal
   const heading = doc.createElement('div')
   const eyebrow = doc.createElement('span')
   eyebrow.className = 'eyebrow'
-  eyebrow.textContent = 'ACTIVATE ABILITY'
+  eyebrow.textContent = 'DECISION'
   const title = doc.createElement('h2')
   title.id = 'rules-activate-title'
   heading.append(eyebrow, title)
@@ -194,11 +223,13 @@ export function createActivationDialog(doc: Document, galleryContext?: DialogGal
     close()
   })
 
-  function open(text: string) {
+  function open(text: string, eyebrowText?: string) {
     hideCtrl.clearHidden()
     hideCtrl.supersedeOthers()
     title.textContent = text
+    if (eyebrowText) eyebrow.textContent = eyebrowText
     if (!dialog.open) {
+      if (!eyebrowText) eyebrow.textContent = 'DECISION'
       dialog.classList.remove('is-blocker-gallery')
       answers.replaceChildren()
       body.replaceChildren()
@@ -222,7 +253,8 @@ export function createActivationDialog(doc: Document, galleryContext?: DialogGal
     hideCtrl.supersedeOthers()
     galleryContext?.cardPreview?.clearWithin(body)
     dialog.classList.remove('is-blocker-gallery')
-    if (!dialog.open) open(title.textContent ?? '')
+    if (!dialog.open) open(title.textContent ?? '', step.eyebrow)
+    else if (step.eyebrow) eyebrow.textContent = step.eyebrow
     settle(null)
     const question = doc.createElement('p')
     question.className = 'rules-cast-prompt'
@@ -268,8 +300,13 @@ export function createActivationDialog(doc: Document, galleryContext?: DialogGal
         dialog,
         labels: step.options,
         optionCardIds: step.optionCardIds,
+        optionSeatIds: step.optionSeatIds,
+        optionStackObjectIds: step.optionStackObjectIds,
+        optionCards: step.optionCards,
+        optionZones: step.optionZones,
         noneLabel: step.noneLabel,
         galleryContext,
+        searchMode: step.searchMode,
         onSelect: (index) => finish(index),
       })
       body.replaceChildren(question, ...nodes)
@@ -280,7 +317,12 @@ export function createActivationDialog(doc: Document, galleryContext?: DialogGal
           dialog,
           labels: step.options,
           optionCardIds: step.optionCardIds,
+          optionSeatIds: step.optionSeatIds,
+          optionStackObjectIds: step.optionStackObjectIds,
+          optionCards: step.optionCards,
+          optionZones: step.optionZones,
           galleryContext,
+          searchMode: step.searchMode,
           onChange: refresh,
         })
         controls.append(...nodes)
@@ -313,12 +355,67 @@ export function createActivationDialog(doc: Document, galleryContext?: DialogGal
         controls.append(input)
         read = () => input.value.trim()
       } else if (step.kind === 'divide') {
-        const inputs = step.labels.map((label, index) => numberInput(
-          1,
-          step.amount,
-          index === 0 ? step.amount - (step.labels.length - 1) : 1,
-          `${label} `,
-        ))
+        const seats = galleryContext?.getSeats() ?? []
+        const turnState = galleryContext?.getTurnState()
+        const getSeatDisplayName = galleryContext?.getSeatDisplayName
+        const inputs = step.labels.map((label, index) => {
+          const resolved = resolveGalleryTargetEntry({
+            seats,
+            turnState,
+            cardId: step.optionCardIds?.[index],
+            seatId: step.optionSeatIds?.[index],
+            stackObjectId: step.optionStackObjectIds?.[index],
+          })
+          const wrapper = doc.createElement('label')
+          wrapper.className = 'unified-divide-row'
+          const info = doc.createElement('span')
+          info.className = 'unified-divide-target-info'
+          if (resolved?.kind === 'card') {
+            const imgUrl = resolveCardImageUrl(resolved.card)
+            const thumb = createCardImageElement(doc, {
+              imageUrl: imgUrl,
+              alt: resolved.card.name,
+              className: 'unified-divide-thumb',
+            })
+            info.append(thumb)
+            const textWrap = doc.createElement('span')
+            textWrap.className = 'unified-divide-text'
+            const nameSpan = doc.createElement('span')
+            nameSpan.className = 'unified-divide-name'
+            nameSpan.textContent = resolved.card.name
+            textWrap.append(nameSpan)
+            if (resolved.ownerSeat && getSeatDisplayName) {
+              const ownerSpan = doc.createElement('span')
+              ownerSpan.className = 'unified-divide-owner'
+              ownerSpan.textContent = getSeatDisplayName(resolved.ownerSeat)
+              textWrap.append(ownerSpan)
+            }
+            info.append(textWrap)
+            attachCardViewPreview({
+              element: wrapper,
+              cardPreview: galleryContext?.cardPreview,
+              imageUrl: imgUrl,
+              name: resolved.card.name,
+              inspectCard: resolved.card,
+              seats,
+              turnState,
+              getSeatDisplayName,
+              zoneLabel: resolved.zone,
+            })
+          } else {
+            info.textContent = `${label} `
+          }
+          const input = doc.createElement('input')
+          input.type = 'number'
+          input.min = '1'
+          input.max = String(step.amount)
+          input.step = '1'
+          input.value = String(index === 0 ? step.amount - (step.labels.length - 1) : 1)
+          input.addEventListener('input', refresh)
+          wrapper.append(info, input)
+          controls.append(wrapper)
+          return input
+        })
         read = () => inputs.map((input) => Number(input.value))
       } else {
         const inputs = step.types.map((type) => numberInput(0, type.max, 0, `${type.label} (${type.max}) `))

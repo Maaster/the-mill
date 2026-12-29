@@ -112,7 +112,7 @@ function askTriggerTarget(seats, turnState, events, stackObject, multiple, reque
   const program = [...(otherChooser?.before ?? []), ...(multiple
     ? [
       { do: 'chooseObjects', chooser, from: { listed: cards.map((card) => ({ id: String(card.id).slice(0, 64),
-        name: String(card.name ?? 'Card').slice(0, 200), seatId: card.seatId,
+        name: String(card.name ?? 'Card').slice(0, 2000), seatId: card.seatId,
         ...(capped ? { manaValue: manaValueOf(card.id) } : {}) })) },
       ...(capped ? { listedMaxTotalManaValue: request.maxTotalManaValue } : {}),
       min: Math.min(request.minimumTargets ?? 0, request.maxTargets ?? 1), max: Math.max(1, request.maxTargets ?? 1),
@@ -127,7 +127,7 @@ function askTriggerTarget(seats, turnState, events, stackObject, multiple, reque
         from: { values: [
           ...(request.candidateSeatIds ?? []).map((seatId) => ({ value: String(seatId), label: triggerSeatLabel(seats, seatId) })),
           ...cards.map((card) => ({ value: String(card.id).slice(0, 64),
-            label: `${String(card.name ?? 'Card').slice(0, 150)} (${triggerSeatLabel(seats, card.seatId)})` })),
+            label: `${String(card.name ?? 'Card').slice(0, 2000)} (${triggerSeatLabel(seats, card.seatId)})` })),
           ...(request.candidateStackObjects ?? []).map((item) => ({ value: String(item.id).slice(0, 64),
             label: `${faceDown.has(item.id) ? 'Face-down spell' : item.name} (on the stack, ${triggerSeatLabel(seats, item.seatId)})` })),
           ...(request.optionalSelection ? [{ value: 'decline', label: 'Decline' }] : []),
@@ -219,7 +219,7 @@ export function startNextTriggeredTargetChoice(seats, turnState, events = []) {
           && (!mode.condition || evaluateSourceCondition(mode.condition, seats, turnState, stackObject.controllerSeatId, stackObject.sourceCardId))
           && !(Number.isSafeInteger(mode.maxModesFromEventX) && (Number.isSafeInteger(stackObject.eventXValue) ? stackObject.eventXValue : 0) < mode.maxModesFromEventX)
           && !(mode.notChosen && chosenModeIndexes(sourceCard, mode.notChosen, turnState).has(index))
-          ? [{ id: String(index), name: String(mode.label).slice(0, 200), seatId: stackObject.controllerSeatId }] : [])
+          ? [{ id: String(index), name: String(mode.label).slice(0, 2000), seatId: stackObject.controllerSeatId }] : [])
       if (options.length === 0) {
         delete stackObject.triggerModes
         continue
@@ -243,7 +243,7 @@ export function startNextTriggeredTargetChoice(seats, turnState, events = []) {
       // RV45: every split is listed while there are few; with more, the shares are entered one by one.
       const listed = divisionCount(amount, labels.length, upTo === true) <= MAX_LISTED_DIVISIONS
       const values = !listed ? [] : (upTo === true ? upToDivisionOptions(amount, labels.length, divisionOptions) : divisionOptions(amount, labels.length)).map((shares) => ({ value: shares.join(','),
-        label: shares.map((share, index) => `${labels[index]}: ${share}`).join(', ').slice(0, 200) }))
+        label: shares.map((share, index) => `${labels[index]}: ${share}`).join(', ').slice(0, 2000) }))
       const started = startProcedure(seats, turnState, { kind: 'triggerTarget', controllerSeatId: stackObject.controllerSeatId,
         ...(listed ? {} : { initialBindings: { divisionTargets: (stackObject.targets ?? []).map((target) => target.cardId !== undefined
           ? { cardId: target.cardId } : { seatId: target.seatId }) } }),
@@ -350,7 +350,7 @@ export function startNextTriggeredTargetChoice(seats, turnState, events = []) {
         instructionIndex: stackInstructionIndex,
         targetKind: 'stackObject',
         candidateStackObjects: candidates.slice(0, 200).map((item) => ({ id: item.id,
-          name: String(item.cardSnapshot?.name ?? item.label ?? 'Spell').slice(0, 150), seatId: item.controllerSeatId })),
+          name: String(item.cardSnapshot?.name ?? item.label ?? 'Spell').slice(0, 2000), seatId: item.controllerSeatId })),
       })
     }
     const instructionIndex = stackObject.instructions.findIndex((instruction) =>

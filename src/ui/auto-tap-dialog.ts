@@ -1,6 +1,9 @@
 import type { SeatSnapshot, ServerResponse, TurnState } from '../models.ts'
-import { sanitizeCardImageUrl } from '../domain/card-lookup.ts'
+import type { CardInspectData } from '../domain/card-inspect-model.ts'
+import { findCardAcrossSeats, sanitizeCardImageUrl } from '../domain/card-lookup.ts'
 import type { TableSocket } from '../services/socket.ts'
+import { attachCardViewPreview, resolveCardImageUrl } from './card-view.ts'
+import { attachDialogHideControl, type DialogGalleryContext } from './decision-dialog-chrome.ts'
 import {
   addManaToPool,
   canManaPayCost,
@@ -24,7 +27,12 @@ type AutoTapDialogRequest = {
 }
 
 type AutoTapCardPreview = {
-  attach(element: HTMLElement, imageUrl: string, name: string): void
+  attach(
+    element: HTMLElement,
+    imageUrl: string,
+    name: string,
+    getInspectData?: () => CardInspectData | null,
+  ): void
   clearWithin(container: HTMLElement): void
   refresh(): void
 }
@@ -32,6 +40,7 @@ type AutoTapCardPreview = {
 export function createAutoTapDialogController(
   doc: Document,
   cardPreview?: AutoTapCardPreview,
+  galleryContext?: DialogGalleryContext,
 ) {
   const dialog = doc.querySelector<HTMLDialogElement>('#auto-tap-dialog')!
   const titleEl = doc.querySelector<HTMLElement>('#auto-tap-title')!
@@ -43,10 +52,21 @@ export function createAutoTapDialogController(
   const closeBtn = doc.querySelector<HTMLButtonElement>('#auto-tap-close')!
 
   let activeResolve: ((selections: AutoTapSelection[] | null) => void) | null = null
+  const hideCtrl = attachDialogHideControl(
+    doc,
+    dialog,
+    () => titleEl.textContent ?? 'Choose lands to tap',
+    {
+      cardPreview,
+      onSupersede: () => finish(null),
+    },
+  )
+  closeBtn.parentElement?.insertBefore(hideCtrl.hideButton, closeBtn)
 
   function finish(result: AutoTapSelection[] | null): void {
     const resolve = activeResolve
     activeResolve = null
+    hideCtrl.clearHidden()
     cardPreview?.clearWithin(listEl)
     if (dialog.open && typeof dialog.close === 'function') dialog.close()
     dialog.removeAttribute('open')
@@ -111,7 +131,26 @@ export function createAutoTapDialogController(
         thumb.src = sanitizeCardImageUrl(source.imageUrl)
         thumb.alt = source.name
         thumb.draggable = false
-        if (source.imageUrl) cardPreview?.attach(row, source.imageUrl, source.name)
+        if (source.imageUrl) {
+          const seats = galleryContext?.getSeats() ?? []
+          const found = seats.length > 0 ? findCardAcrossSeats(seats, source.cardId) : null
+          attachCardViewPreview({
+            element: row,
+            cardPreview,
+            imageUrl: source.imageUrl,
+            name: source.name,
+            inspectCard: found?.card ?? {
+              id: source.cardId,
+              name: source.name,
+              type_line: 'Land',
+              imageUrl: source.imageUrl,
+            },
+            seats: galleryContext?.getSeats,
+            turnState: galleryContext?.getTurnState,
+            getSeatDisplayName: galleryContext?.getSeatDisplayName,
+            zoneLabel: found?.zone ?? 'battlefield',
+          })
+        }
 
         const name = doc.createElement('span')
         name.className = 'auto-tap-source-name'
@@ -184,6 +223,8 @@ export function createAutoTapDialogController(
         finish([...chosenByCardId.values()])
       }
 
+      hideCtrl.clearHidden()
+      hideCtrl.supersedeOthers()
       if (!dialog.open) dialog.showModal()
     })
   }
@@ -199,35 +240,69 @@ export function createAutoTapDialogController(
 export type PaymentDialogsDeps = {
   socket: TableSocket
   showTableNotice: (message: string, state?: 'error' | 'success') => void
+  galleryContext?: DialogGalleryContext
 }
 
 export function createPaymentDialogs(deps: PaymentDialogsDeps) {
-  const { socket, showTableNotice } = deps
+  const { socket, showTableNotice, galleryContext } = deps
 
   const wardPaymentDialog = document.createElement('dialog')
-  wardPaymentDialog.className = 'rules-cast-dialog'
+  wardPaymentDialog.className = 'deck-dialog combat-choice-dialog rules-cast-dialog unified-decision-dialog'
   wardPaymentDialog.setAttribute('aria-modal', 'true')
+  const panel = document.createElement('section')
+  panel.className = 'deck-dialog-panel'
+  const header = document.createElement('header')
+  header.className = 'deck-dialog-heading'
+  const heading = document.createElement('div')
+  const eyebrow = document.createElement('span')
+  eyebrow.className = 'eyebrow'
+  eyebrow.textContent = 'DECISION'
   const wardPaymentTitle = document.createElement('h2')
   wardPaymentTitle.id = 'ward-payment-title'
   wardPaymentTitle.textContent = 'Ward payment'
   wardPaymentDialog.setAttribute('aria-labelledby', wardPaymentTitle.id)
+  heading.append(eyebrow, wardPaymentTitle)
+  const headerActions = document.createElement('div')
+  headerActions.className = 'dialog-header-actions'
+  const wardHideCtrl = attachDialogHideControl(
+    document,
+    wardPaymentDialog,
+    () => wardPaymentTitle.textContent ?? 'Ward payment',
+    { cardPreview: galleryContext?.cardPreview },
+  )
+  headerActions.append(wardHideCtrl.hideButton)
+  header.append(heading, headerActions)
+
   const wardPaymentPrompt = document.createElement('p')
+  wardPaymentPrompt.className = 'rules-cast-prompt'
+  const wardCardFeature = document.createElement('div')
+  wardCardFeature.className = 'unified-feature-card-box'
+  wardCardFeature.hidden = true
   const wardPaymentStatus = document.createElement('output')
+  wardPaymentStatus.className = 'deck-action-status'
+  const wardActions = document.createElement('div')
+  wardActions.className = 'rules-cast-targets'
   const wardPayButton = document.createElement('button')
   wardPayButton.type = 'button'
+  wardPayButton.className = 'rules-activate-continue'
   wardPayButton.textContent = 'Pay Ward cost'
   const wardDeclineButton = document.createElement('button')
   wardDeclineButton.type = 'button'
+  wardDeclineButton.className = 'rules-cast-target'
   wardDeclineButton.textContent = 'Decline — counter the spell'
-  wardPaymentDialog.append(
-    wardPaymentTitle,
+  wardActions.append(wardPayButton, wardDeclineButton)
+  panel.append(
+    header,
     wardPaymentPrompt,
+    wardCardFeature,
+    wardActions,
     wardPaymentStatus,
-    wardPayButton,
-    wardDeclineButton,
   )
+  wardPaymentDialog.append(panel)
   document.body.append(wardPaymentDialog)
   wardPaymentDialog.addEventListener('cancel', (event) => event.preventDefault())
+
+  let activeWardSpellId: string | null = null
 
   function chooseWardPayment(pay: boolean): void {
     if (!socket.connected) return
@@ -243,6 +318,9 @@ export function createPaymentDialogs(deps: PaymentDialogsDeps) {
         wardPayButton.disabled = false
         wardDeclineButton.disabled = false
       } else {
+        activeWardSpellId = null
+        wardHideCtrl.clearHidden()
+        galleryContext?.cardPreview?.clearWithin(wardCardFeature)
         wardPaymentDialog.close()
         showTableNotice(pay ? 'Ward cost paid.' : `${response.counteredCardName ?? 'The spell'} was countered by Ward.`, 'success')
       }
@@ -256,20 +334,72 @@ export function createPaymentDialogs(deps: PaymentDialogsDeps) {
     const wardPayment = turnState.pendingWardPayment
     const showingWardPayment = Boolean(wardPayment && ownedSeat?.id === wardPayment.payerSeatId)
     if (showingWardPayment && wardPayment) {
+      if (activeWardSpellId !== wardPayment.targetStackObjectId) {
+        activeWardSpellId = wardPayment.targetStackObjectId
+        wardHideCtrl.clearHidden()
+      }
       const targetSpell = (turnState.stack ?? [])
         .find((item) => item.id === wardPayment.targetStackObjectId)
       wardPaymentPrompt.textContent = `Pay ${wardPayment.amount} generic mana to prevent Ward from countering ${targetSpell?.label ?? 'the spell'}?`
       wardPaymentStatus.textContent = ''
+      galleryContext?.cardPreview?.clearWithin(wardCardFeature)
+      const spellSnap = targetSpell?.cardSnapshot
+      if (spellSnap?.imageUrl) {
+        const seats = galleryContext?.getSeats() ?? []
+        const controllerSeat = seats.find((s) => s.id === targetSpell?.controllerSeatId)
+        const ownerName = controllerSeat && galleryContext?.getSeatDisplayName
+          ? galleryContext.getSeatDisplayName(controllerSeat)
+          : undefined
+        const imgUrl = resolveCardImageUrl(spellSnap)
+        const img = document.createElement('img')
+        img.src = sanitizeCardImageUrl(imgUrl)
+        img.alt = spellSnap.name
+        const meta = document.createElement('div')
+        meta.className = 'unified-feature-card-meta'
+        const nameEl = document.createElement('span')
+        nameEl.className = 'unified-feature-card-name'
+        nameEl.textContent = spellSnap.name
+        const subEl = document.createElement('span')
+        subEl.className = 'unified-feature-card-sub'
+        subEl.textContent = [ownerName, 'Stack'].filter(Boolean).join(' · ')
+        meta.append(nameEl, subEl)
+        wardCardFeature.replaceChildren(img, meta)
+        wardCardFeature.hidden = false
+        attachCardViewPreview({
+          element: wardCardFeature,
+          cardPreview: galleryContext?.cardPreview,
+          imageUrl: imgUrl,
+          name: spellSnap.name,
+          inspectCard: spellSnap,
+          seats: galleryContext?.getSeats,
+          turnState: () => turnState,
+          getSeatDisplayName: galleryContext?.getSeatDisplayName,
+          zoneLabel: 'stack',
+        })
+      } else {
+        wardCardFeature.replaceChildren()
+        wardCardFeature.hidden = true
+      }
       const manaTotal = Object.values(ownedSeat?.manaCounters ?? {}).reduce((total, amount) => total + amount, 0)
       wardPayButton.disabled = !socket.connected || manaTotal < wardPayment.amount
       wardDeclineButton.disabled = !socket.connected
-      if (!wardPaymentDialog.open) wardPaymentDialog.showModal()
-    } else if (wardPaymentDialog.open) {
-      wardPaymentDialog.close()
+      if (!wardPaymentDialog.open && !wardHideCtrl.isTemporarilyHidden()) {
+        wardHideCtrl.supersedeOthers()
+        wardPaymentDialog.showModal()
+      }
+    } else {
+      activeWardSpellId = null
+      wardHideCtrl.clearHidden()
+      galleryContext?.cardPreview?.clearWithin(wardCardFeature)
+      if (wardPaymentDialog.open) {
+        wardPaymentDialog.close()
+      }
     }
   }
 
   function destroy(): void {
+    wardHideCtrl.clearHidden()
+    galleryContext?.cardPreview?.clearWithin(wardCardFeature)
     if (wardPaymentDialog.open && typeof wardPaymentDialog.close === 'function') {
       wardPaymentDialog.close()
     }

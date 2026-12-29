@@ -6,12 +6,17 @@ import {
   getPlayerStatics,
 } from '../card-rules.mjs'
 import { getCounterAmount } from '../rules-state/rules-counters.mjs'
-import { hasPlayerEffect } from '../rules-state/player-effects.mjs'
+import { findPlayerEffects, hasPlayerEffect } from '../rules-state/player-effects.mjs'
 import { redactPendingInteractionsForViewer } from '../rules-state/pending-interaction.mjs'
 import { hasUnusedSideboardPlayStatic } from '../rules-casting/graveyard-cast-statics.mjs'
-import { getSideboardViewForSeat } from '../engine/sideboard.mjs'
+import { getSeatSideboardCards, getSideboardViewForSeat } from '../engine/sideboard.mjs'
 import { canTapOpponentLandsForMana } from '../engine/domains/mana-rules.mjs'
 import { hasNowhereToRunEffect } from '../engine/domains/combat-statics.mjs'
+import { isPeaceTalksBlockingAttack } from '../engine/domains/ability-grants-and-emblems.mjs'
+import {
+  isProtectedPlayerFromSourceSeat,
+  redactSecretChoiceForViewer,
+} from '../engine/domains/choices-and-players.mjs'
 import { unpaidSearchLockArbiters } from '../engine/domains/zone-and-target-rules.mjs'
 import {
   getCamouflagePendingDefenderSeatIds,
@@ -61,6 +66,40 @@ export function getSeatPlayPermissionView(seats, turnState, seat, options = {}) 
     canIgnoreOpponentHexproofForTargeting(turnState, seat.id, opponentSeatId, true))
   const canIgnoreOpponentNoncreatureHexproof = probeOpponentSeatIds.some((opponentSeatId) =>
     canIgnoreOpponentHexproofForTargeting(turnState, seat.id, opponentSeatId, false))
+  const canIgnoreOpponentPlayerHexproof = probeOpponentSeatIds.some((opponentSeatId) =>
+    canIgnoreOpponentHexproofForTargeting(turnState, seat.id, opponentSeatId, false, true))
+  const playerHasShroud = Boolean(
+    statics.shroud
+    || (seat.protectionFromEverything
+      && Number.isSafeInteger(turnState?.turnNumber)
+      && turnState.turnNumber >= seat.protectionFromEverything.activeFromTurnNumber),
+  )
+  const playerHasHexproof = Boolean(
+    statics.hexproof
+    || battlefieldCards.some((permanent) =>
+      cardHasRule(permanent, 'grantsHexproofToController', seats, turnState) === true),
+  )
+  const playerProtectionFromOpponents = Boolean(
+    probeOpponentSeatIds.some((opponentSeatId) =>
+      isProtectedPlayerFromSourceSeat(seat.id, opponentSeatId, seats, turnState, cardHasRule, hasLostAllAbilities)),
+  )
+  const playerProtections = Array.isArray(statics.protections) && statics.protections.length > 0
+    ? statics.protections
+    : undefined
+  const playerHexproofFrom = Array.isArray(statics.hexproofFrom) && statics.hexproofFrom.length > 0
+    ? statics.hexproofFrom
+    : undefined
+  const playerHexproofFromColors = [...new Set(
+    findPlayerEffects(turnState, 'hexproofFromColors', seat.id)
+      .flatMap((eff) => Array.isArray(eff.colors) ? eff.colors : []),
+  )]
+  const creaturesCantBeTargetedByColorSpells = [...new Set(
+    findPlayerEffects(turnState, 'creaturesCantBeTargetedByColorSpells', seat.id)
+      .flatMap((eff) => Array.isArray(eff.colors) ? eff.colors : []),
+  )]
+  const controlsTomikLandShield = battlefieldCards.some((permanent) =>
+    cardHasRule(permanent, 'landsAndGraveyardLandsHexproofFromOpponents', seats, turnState) === true
+    && !hasLostAllAbilities(permanent, seats, turnState))
   return {
     ...(canPlayLandsFromGraveyard ? { canPlayLandsFromGraveyard: true } : {}),
     ...(hasPlayerEffect(turnState, 'playFromOutsideGame', seat.id) || hasUnusedSideboardPlayStatic(seats, turnState, seat.id) ? { canPlayFromSideboard: true } : {}),
@@ -70,6 +109,15 @@ export function getSeatPlayPermissionView(seats, turnState, seat, options = {}) 
     ...(hasNowhereToRunEffect(seats, turnState, seat.id, true, cardHasRule, hasLostAllAbilities) ? { creaturesIgnoreHexproof: true } : {}),
     ...(canIgnoreOpponentHexproof ? { canIgnoreOpponentHexproof: true } : {}),
     ...(canIgnoreOpponentNoncreatureHexproof ? { canIgnoreOpponentNoncreatureHexproof: true } : {}),
+    ...(canIgnoreOpponentPlayerHexproof ? { canIgnoreOpponentPlayerHexproof: true } : {}),
+    ...(playerHasShroud ? { playerHasShroud: true } : {}),
+    ...(playerHasHexproof ? { playerHasHexproof: true } : {}),
+    ...(playerProtectionFromOpponents ? { playerProtectionFromOpponents: true } : {}),
+    ...(playerProtections ? { playerProtections } : {}),
+    ...(playerHexproofFrom ? { playerHexproofFrom } : {}),
+    ...(playerHexproofFromColors.length > 0 ? { playerHexproofFromColors } : {}),
+    ...(creaturesCantBeTargetedByColorSpells.length > 0 ? { creaturesCantBeTargetedByColorSpells } : {}),
+    ...(controlsTomikLandShield ? { controlsTomikLandShield: true } : {}),
     ...(canSerumPowderMulligan ? { canSerumPowderMulligan: true } : {}),
     ...(hasThreefoldReplicate ? { hasThreefoldReplicate: true } : {}),
     ...(canDarksteelMonolithFreeCast ? { canDarksteelMonolithFreeCast: true } : {}),
@@ -168,56 +216,175 @@ export function canViewerSeeStackItemIdentity(seats, turnState, viewerSeatId, it
   return canViewerSeeSeatPrivateZones(seats, turnState, viewerSeatId, controllerSeat)
 }
 
+function buildInspectableCardSnapshot(card, viewerSeatId = null) {
+  if (!card || typeof card !== 'object') return undefined
+  const safeCard = card.secretChoice ? redactSecretChoiceForViewer({ ...card }, viewerSeatId) : card
+  const imageUrl = safeCard.isTransformed && safeCard.backImageUrl
+    ? safeCard.backImageUrl
+    : safeCard.imageUrl
+  if (typeof imageUrl !== 'string' || imageUrl.length === 0) return undefined
+  return {
+    id: typeof safeCard.id === 'string' && safeCard.id ? safeCard.id : String(safeCard.name ?? 'card'),
+    name: typeof safeCard.name === 'string' ? safeCard.name : 'Card',
+    type_line: typeof safeCard.type_line === 'string' ? safeCard.type_line : '',
+    scryfall_uri: typeof safeCard.scryfall_uri === 'string' ? safeCard.scryfall_uri : '',
+    imageUrl,
+    ...(typeof safeCard.backImageUrl === 'string' && safeCard.backImageUrl ? { backImageUrl: safeCard.backImageUrl } : {}),
+    ...(safeCard.isTransformed === true ? { isTransformed: true } : {}),
+    ...(typeof safeCard.mana_cost === 'string' ? { mana_cost: safeCard.mana_cost } : {}),
+    ...(Number.isFinite(safeCard.cmc) ? { cmc: safeCard.cmc } : {}),
+    ...(typeof safeCard.oracle_text === 'string' ? { oracle_text: safeCard.oracle_text } : {}),
+    ...(safeCard.power !== undefined ? { power: String(safeCard.power) } : {}),
+    ...(safeCard.toughness !== undefined ? { toughness: String(safeCard.toughness) } : {}),
+    ...(safeCard.loyalty !== undefined ? { loyalty: String(safeCard.loyalty) } : {}),
+    ...(safeCard.defense !== undefined ? { defense: String(safeCard.defense) } : {}),
+    ...(Array.isArray(safeCard.keywords) ? { keywords: safeCard.keywords } : {}),
+    ...(Array.isArray(safeCard.colors) ? { colors: safeCard.colors } : {}),
+    ...(Array.isArray(safeCard.card_faces) ? { card_faces: safeCard.card_faces } : {}),
+    ...(Number.isSafeInteger(safeCard.ownerSeatId) ? { ownerSeatId: safeCard.ownerSeatId } : {}),
+  }
+}
+
 function buildCardPreviewLookup(seats, viewerSeat = null, turnState = null, { includeHidden = false } = {}) {
   const byId = new Map()
   if (!Array.isArray(seats)) return byId
   const viewerSeatId = Number.isSafeInteger(viewerSeat?.id) ? viewerSeat.id : null
-  const register = (card) => {
-    if (!card || typeof card.id !== 'string' || !card.id || byId.has(card.id)) return
+  const register = (card, zone, seatId, keyId = card?.id) => {
+    if (!card || typeof keyId !== 'string' || !keyId || byId.has(keyId)) return
     const imageUrl = card.isTransformed && card.backImageUrl ? card.backImageUrl : card.imageUrl
     if (typeof imageUrl === 'string' && imageUrl.length > 0) {
-      byId.set(card.id, {
+      const cardSnapshot = buildInspectableCardSnapshot(card, viewerSeatId)
+      byId.set(keyId, {
         imageUrl,
         ...(typeof card.name === 'string' ? { cardName: card.name } : {}),
+        ...(cardSnapshot ? { cardSnapshot } : {}),
+        ...(typeof zone === 'string' ? { zone } : {}),
+        ...(Number.isSafeInteger(seatId) ? { seatId } : {}),
       })
     }
   }
   for (const seat of seats) {
-    for (const zone of [
-      seat?.mainDeck,
-      seat?.handCards,
-      seat?.graveyardCards,
-      seat?.sideboardCards,
-    ]) {
-      if (!Array.isArray(zone)) continue
-      for (const card of zone) register(card)
+    const seatId = seat?.id
+    const zonePairs = [
+      [seat?.mainDeck, 'library'],
+      [seat?.handCards, 'hand'],
+      [seat?.graveyardCards, 'graveyard'],
+      [seat?.sideboardCards, 'sideboard'],
+      [getSeatSideboardCards(seat), 'sideboard'],
+    ]
+    for (const [zoneCards, zoneName] of zonePairs) {
+      if (!Array.isArray(zoneCards)) continue
+      for (const card of zoneCards) register(card, zoneName, seatId)
     }
     if (Array.isArray(seat?.battlefieldCards)) {
       for (const card of seat.battlefieldCards) {
         if (includeHidden || canViewerSeeBattlefieldCardIdentity(seats, turnState, viewerSeatId, seat, card)) {
-          register(card)
+          register(card, 'battlefield', seatId)
         }
       }
     }
     if (Array.isArray(seat?.exileCards)) {
       for (const card of seat.exileCards) {
         if (includeHidden || canViewerSeeExileCardIdentity(seats, turnState, viewerSeatId, card)) {
-          register(card)
+          register(card, 'exile', seatId)
         }
       }
     }
-    register(seat?.commanderCard)
-    register(seat?.partnerCommanderCard)
-    register(seat?.companionCard)
+    register(seat?.commanderCard, 'command', seatId)
+    register(seat?.partnerCommanderCard, 'command', seatId)
+    register(seat?.companionCard, 'command', seatId)
     for (const group of seat?.phasedOutPermanentGroups ?? []) {
       for (const entry of group?.cards ?? []) {
         if (entry?.card && (includeHidden || canViewerSeeBattlefieldCardIdentity(seats, turnState, viewerSeatId, seat, entry.card))) {
-          register(entry.card)
+          register(entry.card, 'battlefield', entry.controllerSeatId ?? seatId)
         }
       }
     }
   }
+  for (const item of turnState?.stack ?? []) {
+    if (!item?.cardSnapshot) continue
+    if (includeHidden || canViewerSeeStackItemIdentity(seats, turnState, viewerSeatId, item)) {
+      if (typeof item.id === 'string' && item.id) {
+        register(item.cardSnapshot, 'stack', item.controllerSeatId, item.id)
+      }
+      register(item.cardSnapshot, 'stack', item.controllerSeatId)
+    }
+  }
   return byId
+}
+
+function classifyPendingDecisionUiGroup(pendingChoice, seats, turnState, previews) {
+  const decision = pendingChoice?.decision
+  if (!decision) return 'decision'
+
+  let continuation = null
+  const procedure = typeof pendingChoice.procedureId === 'string' && turnState?.pendingProcedure?.id === pendingChoice.procedureId
+    ? turnState.pendingProcedure
+    : null
+  if (procedure) {
+    continuation = procedure.continuation ?? null
+    if (procedure.kind === 'activationTarget') return 'targeting'
+    if (procedure.kind === 'triggerTarget') {
+      const topFrame = continuation?.frames?.at(-1)
+      const step = topFrame?.steps?.[topFrame.pc]
+      if (step?.bind === 'triggerMode' || step?.bind === 'triggerDivision' || decision.type === 'distribute') {
+        return 'decision'
+      }
+      return 'targeting'
+    }
+  } else if (typeof pendingChoice.stackObjectId === 'string' && Number.isSafeInteger(pendingChoice.instructionIndex)) {
+    const stackObj = (turnState?.stack ?? []).find((item) => item?.id === pendingChoice.stackObjectId)
+    continuation = stackObj?.instructions?.[pendingChoice.instructionIndex]?.effectContinuation ?? null
+  }
+
+  const topFrame = continuation?.frames?.at(-1)
+  const activeStep = topFrame?.steps?.[topFrame.pc]
+  if (activeStep?.do === 'chooseTarget') return 'targeting'
+  if (activeStep?.do === 'chooseObjects' || activeStep?.do === 'chooseOption') {
+    const from = activeStep.from
+    const zones = from?.cards?.zones
+    if (Array.isArray(zones) && zones.length > 0 && zones.every((z) => z?.zone === 'library' || z?.zone === 'sideboard')) {
+      return 'search'
+    }
+    if (from?.in === 'library' || from?.in === 'sideboard') {
+      return 'search'
+    }
+    if (typeof from?.binding === 'string' && continuation?.bindings?.[from.binding]) {
+      const boundEntries = [continuation.bindings[from.binding]].flat().filter(Boolean)
+      const resolvedZones = boundEntries
+        .map((entry) => previews.get(entry?.cardId)?.zone)
+        .filter(Boolean)
+      if (resolvedZones.length > 0 && resolvedZones.every((z) => z === 'library' || z === 'sideboard')) {
+        return 'search'
+      }
+    }
+  }
+
+  if (decision.type === 'chooseObjects' && Array.isArray(decision.options) && decision.options.length > 0) {
+    const resolvedZones = decision.options.map((opt) => previews.get(opt?.id)?.zone).filter(Boolean)
+    if (resolvedZones.length === decision.options.length
+      && resolvedZones.every((z) => z === 'library' || z === 'sideboard')) {
+      return 'search'
+    }
+  }
+  if (decision.type === 'chooseOption' && Array.isArray(decision.options) && decision.options.length > 0) {
+    const nonDecline = decision.options.filter((opt) => opt?.value !== 'decline' && opt?.value !== 'none')
+    const resolvedZones = nonDecline.map((opt) => previews.get(opt?.value)?.zone).filter(Boolean)
+    if (nonDecline.length > 0 && resolvedZones.length === nonDecline.length
+      && resolvedZones.every((z) => z === 'library' || z === 'sideboard')) {
+      return 'search'
+    }
+  }
+  if (
+    (decision.type === 'chooseObjects' || decision.type === 'chooseOption')
+    && typeof decision.prompt === 'string'
+    && Number(decision.max ?? 1) === 1
+    && /\btop\s+(?:[a-z0-9]+\s+)?cards?\s+of\s+(?:your|their|his or her|a|target player's|[a-z0-9_'-]+'s)\s+library\b/i.test(decision.prompt)
+  ) {
+    return 'search'
+  }
+
+  return 'decision'
 }
 
 function withDecisionCardPreviews(pendingChoice, seats, viewerSeat = null, turnState = null) {
@@ -225,18 +392,27 @@ function withDecisionCardPreviews(pendingChoice, seats, viewerSeat = null, turnS
   if (!decision || !Array.isArray(seats) || seats.length === 0) return pendingChoice
   if (decision.type === 'look' && Array.isArray(decision.cards)) {
     const previews = buildCardPreviewLookup(seats, viewerSeat, turnState, { includeHidden: true })
-    if (previews.size === 0) return pendingChoice
     let changed = false
     const cards = decision.cards.map((card) => {
       const preview = previews.get(card?.id)
       if (!preview) return card
       changed = true
-      return { ...card, imageUrl: preview.imageUrl }
+      return {
+        ...card,
+        imageUrl: preview.imageUrl,
+        ...(preview.cardSnapshot ? { cardSnapshot: preview.cardSnapshot } : {}),
+        ...(preview.zone ? { zone: preview.zone } : {}),
+      }
     })
-    return changed ? { ...pendingChoice, decision: { ...decision, cards } } : pendingChoice
+    return {
+      ...pendingChoice,
+      uiGroup: 'decision',
+      ...(changed ? { decision: { ...decision, cards } } : {}),
+    }
   }
   const previews = buildCardPreviewLookup(seats, viewerSeat, turnState)
-  if (previews.size === 0) return pendingChoice
+  const uiGroup = classifyPendingDecisionUiGroup(pendingChoice, seats, turnState, previews)
+  if (previews.size === 0) return { ...pendingChoice, uiGroup }
   const previewsByName = new Map()
   for (const preview of previews.values()) {
     if (preview?.cardName && !previewsByName.has(preview.cardName)) {
@@ -246,23 +422,42 @@ function withDecisionCardPreviews(pendingChoice, seats, viewerSeat = null, turnS
   if (decision.type === 'chooseOption' && Array.isArray(decision.options)) {
     let changed = false
     const options = decision.options.map((option) => {
-      const preview = previews.get(option?.value)
-        ?? (decision.cardPreviewByName === true ? previewsByName.get(option?.value) : undefined)
+      const rawValue = typeof option?.value === 'string' ? option.value : ''
+      const lookupKey = rawValue.startsWith('card:') ? rawValue.slice('card:'.length) : rawValue
+      const preview = previews.get(lookupKey)
+        ?? (decision.cardPreviewByName === true ? previewsByName.get(rawValue) : undefined)
       if (!preview) return option
       changed = true
       return { ...option, ...preview }
     })
-    return changed ? { ...pendingChoice, decision: { ...decision, options } } : pendingChoice
+    return {
+      ...pendingChoice,
+      uiGroup,
+      ...(changed ? { decision: { ...decision, options } } : {}),
+    }
   }
   if (decision.type === 'chooseName' && Array.isArray(decision.suggestions) && decision.suggestions.length > 0) {
-    const suggestionCards = decision.suggestions
-      .map((name) => {
-        const preview = previewsByName.get(name)
-        return preview?.imageUrl ? { name, imageUrl: preview.imageUrl } : null
-      })
-      .filter(Boolean)
+    const suggestionCards = []
+    const suggestionCardSnapshots = {}
+    for (const name of decision.suggestions) {
+      const preview = previewsByName.get(name)
+      if (preview?.imageUrl) {
+        suggestionCards.push({ name, imageUrl: preview.imageUrl })
+        if (preview.cardSnapshot) {
+          suggestionCardSnapshots[name] = preview.cardSnapshot
+        }
+      }
+    }
     if (suggestionCards.length > 0) {
-      return { ...pendingChoice, decision: { ...decision, suggestionCards } }
+      return {
+        ...pendingChoice,
+        uiGroup,
+        decision: {
+          ...decision,
+          suggestionCards,
+          ...(Object.keys(suggestionCardSnapshots).length > 0 ? { suggestionCardSnapshots } : {}),
+        },
+      }
     }
   }
   if ((decision.type === 'chooseObjects' || decision.type === 'orderObjects') && Array.isArray(decision.options)) {
@@ -271,11 +466,44 @@ function withDecisionCardPreviews(pendingChoice, seats, viewerSeat = null, turnS
       const preview = previews.get(option?.id)
       if (!preview) return option
       changed = true
-      return { ...option, imageUrl: preview.imageUrl }
+      return {
+        ...option,
+        imageUrl: preview.imageUrl,
+        ...(preview.cardSnapshot ? { cardSnapshot: preview.cardSnapshot } : {}),
+        ...(preview.zone ? { zone: preview.zone } : {}),
+        ...(option.seatId === undefined && Number.isSafeInteger(preview.seatId) ? { seatId: preview.seatId } : {}),
+      }
     })
-    return changed ? { ...pendingChoice, decision: { ...decision, options } } : pendingChoice
+    return {
+      ...pendingChoice,
+      uiGroup,
+      ...(changed ? { decision: { ...decision, options } } : {}),
+    }
   }
-  return pendingChoice
+  if (decision.type === 'distribute' && Array.isArray(decision.options)) {
+    let changed = false
+    const options = decision.options.map((option) => {
+      const rawValue = typeof option?.value === 'string' ? option.value : ''
+      const cardKey = rawValue.startsWith('card:') ? rawValue.slice('card:'.length) : rawValue
+      const preview = previews.get(cardKey)
+      if (!preview) return option
+      changed = true
+      return {
+        ...option,
+        imageUrl: preview.imageUrl,
+        ...(preview.cardName ? { cardName: preview.cardName } : {}),
+        ...(preview.cardSnapshot ? { cardSnapshot: preview.cardSnapshot } : {}),
+        ...(preview.zone ? { zone: preview.zone } : {}),
+        ...(Number.isSafeInteger(preview.seatId) ? { seatId: preview.seatId } : {}),
+      }
+    })
+    return {
+      ...pendingChoice,
+      uiGroup,
+      ...(changed ? { decision: { ...decision, options } } : {}),
+    }
+  }
+  return { ...pendingChoice, uiGroup }
 }
 
 export function getPendingRulesChoiceForSeat(seat, pendingChoice, canActForSeat, seats = [], turnState = null) {
@@ -373,6 +601,9 @@ export function getPublicTurnState(turnState, viewerSeatId = null, seats = null)
     if (defenderIds.length > 0) {
       publicState.camouflagePendingDefenderSeatIds = defenderIds
     }
+  }
+  if (isPeaceTalksBlockingAttack(turnState)) {
+    publicState.peaceTalksActive = true
   }
   const stack = Array.isArray(publicState.subgameStack) ? publicState.subgameStack : null
   if (!stack) return publicState

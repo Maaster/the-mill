@@ -1,5 +1,6 @@
 import {
   cardHasRule,
+  getCardHexproofFromQualities,
   getCardKeywordAbilitySummary,
   getCardRuleDefinition,
   getCardSpellSummary,
@@ -445,6 +446,25 @@ export function serializeSeatsUncached(seats, turnState, socketId, options = {})
                 : {}),
               ...(characteristics.abilitiesRemoved === true ? { abilitiesRemoved: true } : {}),
               ...(characteristics.cantBeTargeted === true ? { cantBeTargeted: true } : {}),
+              ...(Array.isArray(characteristics.protections) && characteristics.protections.length > 0
+                ? { protections: characteristics.protections }
+                : {}),
+              ...(Number.isSafeInteger(characteristics.protectionFromManaValueAtMost)
+                ? { protectionFromManaValueAtMost: characteristics.protectionFromManaValueAtMost }
+                : {}),
+              ...((() => {
+                if (characteristics.hexproofFromRemoved === true) return {}
+                const qualities = [
+                  ...new Set([
+                    ...getCardHexproofFromQualities(card),
+                    ...(Array.isArray(characteristics.hexproofFrom) ? characteristics.hexproofFrom : []),
+                  ]),
+                ]
+                return qualities.length > 0 ? { hexproofFrom: qualities } : {}
+              })()),
+              ...(Array.isArray(characteristics.cantBeTargetedBy) && characteristics.cantBeTargetedBy.length > 0
+                ? { cantBeTargetedBy: characteristics.cantBeTargetedBy }
+                : {}),
               ...(isPermanentCantBeEquipped(characteristics) ? { cantBeEquipped: true } : {}),
               ...(isPermanentCantCrew(characteristics) ? { cantCrew: true } : {}),
               ...(activeEffects.length > 0 ? { activeEffects } : {}),

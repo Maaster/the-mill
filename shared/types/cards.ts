@@ -249,6 +249,16 @@ export type ZoneCardSnapshot = {
   abilitiesRemoved?: boolean
   isCommander?: boolean
   cantBeTargeted?: boolean
+  protections?: Array<string | Record<string, unknown>>
+  protectionFromManaValueAtMost?: number
+  hexproofFrom?: string[]
+  cantBeTargetedBy?: Array<{
+    opponentsOnly?: boolean
+    only?: 'spells' | 'abilities'
+    controllerSeatId?: number
+    sourceCardId?: string
+    sourceFilter?: Record<string, unknown>
+  }>
   cantBeEquipped?: boolean
   cantCrew?: boolean
   activeEffects?: Array<{
@@ -342,6 +352,16 @@ export type BattlefieldCard = {
   abilitiesRemoved?: boolean
   isCommander?: boolean
   cantBeTargeted?: boolean
+  protections?: Array<string | Record<string, unknown>>
+  protectionFromManaValueAtMost?: number
+  hexproofFrom?: string[]
+  cantBeTargetedBy?: Array<{
+    opponentsOnly?: boolean
+    only?: 'spells' | 'abilities'
+    controllerSeatId?: number
+    sourceCardId?: string
+    sourceFilter?: Record<string, unknown>
+  }>
   cantBeEquipped?: boolean
   cantCrew?: boolean
   activeEffects?: Array<{

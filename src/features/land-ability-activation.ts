@@ -169,7 +169,7 @@ export async function collectPermanentCostChoices(
         continue
       }
       const zoneCards: CostCandidate[] = costPartZoneCards(part, seat, ctx.getSeats(), cardId)
-      const candidates = activationCostCandidates(part, zoneCards, source, taken)
+      const candidates = activationCostCandidates(part, zoneCards, source, taken, seat?.id)
       if (!part.anyNumber && candidates.length < (part.count ?? 1)) {
         ctx.showTableNotice(`You do not have enough eligible cards to pay "${part.label}".`)
         return { ok: false }

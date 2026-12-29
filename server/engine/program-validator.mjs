@@ -24,13 +24,13 @@ export const MAX_FRAMES = 32
 
 export const PROGRAM = lazy(() => arrayOf(STEP, { min: 0, max: MAX_PROGRAM_STEPS }))
 
-const PROMPT = string({ maxLength: 300 })
-const LABEL = string({ maxLength: 120 })
+const PROMPT = string({ maxLength: 2000 })
+const LABEL = string({ maxLength: 600 })
 const ERROR = string({ maxLength: 200 })
-const VALUE_OPTION = object({ value: string({ maxLength: 80 }), label: string({ maxLength: 300 }) })
+const VALUE_OPTION = object({ value: string({ maxLength: 80 }), label: string({ maxLength: 2000 }) })
 const LISTED_VALUE_OPTION = object({
   value: string({ maxLength: 80 }),
-  label: string({ maxLength: 300 }),
+  label: string({ maxLength: 2000 }),
   cardsFrom: optional(BINDING_NAME),
   countFrom: optional(BINDING_NAME),
 })
@@ -101,7 +101,7 @@ const CONTROL_SCHEMAS = {
     prompt: PROMPT,
     min: integer({ min: 1, max: 20 }),
     max: integer({ min: 1, max: 20 }),
-    modes: arrayOf(object({ label: string({ maxLength: 300 }), program: PROGRAM }), { min: 1, max: 20 }),
+    modes: arrayOf(object({ label: string({ maxLength: 2000 }), program: PROGRAM }), { min: 1, max: 20 }),
   }),
   choosePlayer: object({
     do: literal('choosePlayer'),

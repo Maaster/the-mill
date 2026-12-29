@@ -292,9 +292,14 @@ export function costRotationFits(part: CastCostPart, card: { rotation?: number }
 }
 
 // The cards of the part's zone the cast dialog offers to pay it (never the spell itself).
-export function castCostCandidates<T extends FilterCard & { id: string }>(part: CastCostPart, zoneCards: T[], spellCardId: string): T[] {
+export function castCostCandidates<T extends FilterCard & { id: string }>(
+  part: CastCostPart,
+  zoneCards: T[],
+  spellCardId: string,
+  casterSeatId?: number,
+): T[] {
   return zoneCards.filter((card) => card.id !== spellCardId && costRotationFits(part, card as { rotation?: number })
-    && matchesCostFilter(card, part.filter))
+    && matchesCostFilter(card, part.filter, { sourceId: spellCardId, casterSeatId }))
 }
 
 // The payments for the cost parts, in part order: the checked card ids of each
@@ -404,23 +409,36 @@ export function activationCostCandidates(
   zoneCards: CostCandidate[],
   source: ActivationSource,
   taken: ReadonlySet<string> = new Set(),
+  casterSeatId?: number,
 ): CostCandidate[] {
   return zoneCards.filter((card) => !taken.has(card.id)
     && (card.id !== source.id || sourceMayPay(part, source) && !anotherRequired(part.filter))
     && costRotationFits(part, card)
     && (!tokenRequired(part.filter) || card.isToken === true)
-    && matchesCostFilter(card, part.filter, source.attachedToCardId !== undefined ? { attachedToCardId: source.attachedToCardId } : {}))
+    && matchesCostFilter(card, part.filter, {
+      sourceId: source.id,
+      ...(casterSeatId !== undefined ? { casterSeatId } : {}),
+      ...(source.attachedToCardId !== undefined ? { attachedToCardId: source.attachedToCardId } : {}),
+    }))
 }
 
 // The activation dialog step that chooses what pays the part.
 export function costPartStep(part: CastCostPart, candidates: CostCandidate[]): ChooseManyStep {
   // RV45: "any number of ..." (the server checks a total or a least number).
   if (part.anyNumber) {
-    return { kind: 'many', question: `${part.label}: choose any number.`, options: candidates.map((card) => card.name), min: 0, max: candidates.length }
+    return {
+      kind: 'many',
+      eyebrow: 'DECISION',
+      question: `${part.label}: choose any number.`,
+      options: candidates.map((card) => card.name),
+      min: 0,
+      max: candidates.length,
+    }
   }
   const count = part.count ?? 1
   return {
     kind: 'many',
+    eyebrow: 'DECISION',
     question: `${part.label}: choose ${count}.`,
     options: candidates.map((card) => card.name),
     min: count,

@@ -2,8 +2,12 @@
 // and target button rendering. Extracted from spell-cast-controller.ts.
 
 import type { SeatSnapshot, TurnState } from '../models.ts'
-import { findCardAcrossSeats } from '../domain/card-lookup.ts'
-import { createTargetGalleryTile, type TargetGalleryPreview } from '../ui/target-gallery.ts'
+import { resolveGalleryTargetEntry } from '../ui/decision-dialog-chrome.ts'
+import {
+  createPlayerTargetGalleryTile,
+  createTargetGalleryTile,
+  type TargetGalleryPreview,
+} from '../ui/target-gallery.ts'
 import type { PromptDialog } from '../ui/prompt-dialog.ts'
 import { manaCostText } from '../../shared/mana-cost.ts'
 import { parseRoomManaCost } from './action-declaration-pipeline.ts'
@@ -44,7 +48,7 @@ export async function resolveSpellFaceSelection(
       card.name,
       `Choose an escape cost for ${card.name}:`,
       escapeOptions.map((option) => `${formatManaCost(option.manaCost)} and exile ${option.exileCount} other cards`),
-      { eyebrow: 'ESCAPE COST' },
+      { eyebrow: 'DECISION' },
     )
     if (idx === null) return null
     const chosen = escapeOptions[idx]
@@ -61,7 +65,7 @@ export async function resolveSpellFaceSelection(
       card.name,
       'Choose a Room door to cast:',
       roomFaces.map((face) => `${face.name} (${face.mana_cost})`),
-      { eyebrow: 'CAST ROOM' },
+      { eyebrow: 'DECISION' },
     )
     if (picked === null) return null
     roomDoorIndex = picked
@@ -91,7 +95,7 @@ export async function resolveSpellFaceSelection(
       castCard.name,
       `Choose a half of ${castCard.name} to cast:`,
       splitFaces.map((face, index) => `${face.name}${castCard.card_faces?.[index]?.mana_cost ? ` — ${castCard.card_faces[index].mana_cost}` : ''}`),
-      { eyebrow: 'SPLIT CARD' },
+      { eyebrow: 'DECISION' },
     )
     if (picked === null) return null
     splitFaceIndex = picked
@@ -121,7 +125,7 @@ export async function resolveSpellFaceSelection(
       `${card.card_faces?.[0]?.name ?? card.name}${card.card_faces?.[0]?.mana_cost ? ` — ${card.card_faces[0].mana_cost}` : ''}`,
       ...adventureFaces.map(({ face }) => `${face.name} — ${face.mana_cost}`),
     ]
-    const picked = await promptDialog.chooseOne(card.name, 'Choose a face to cast:', faceLabels, { eyebrow: 'CHOOSE FACE' })
+    const picked = await promptDialog.chooseOne(card.name, 'Choose a face to cast:', faceLabels, { eyebrow: 'DECISION' })
     if (picked === null) return null
     if (picked > 0) {
       const chosen = adventureFaces[picked - 1]
@@ -141,7 +145,7 @@ export async function resolveSpellFaceSelection(
     const backMana = backSummary.manaCostText ?? card.card_faces?.[1]?.mana_cost ?? ''
     const frontLabel = `${card.card_faces?.[0]?.name ?? card.name} — ${card.card_faces?.[0]?.mana_cost ?? card.mana_cost ?? ''}`
     const backLabel = `${backSummary.name} — ${backMana}`
-    const picked = await promptDialog.chooseOne(card.name, 'Choose a face to cast:', [frontLabel, backLabel], { eyebrow: 'CHOOSE FACE' })
+    const picked = await promptDialog.chooseOne(card.name, 'Choose a face to cast:', [frontLabel, backLabel], { eyebrow: 'DECISION' })
     if (picked === null) return null
     if (picked === 1) {
       if (modalSpellBackFace) adventureFaceIndex = 1
@@ -219,10 +223,12 @@ export function renderSpellCastTargetButtons(opts: {
   turnState?: TurnState
   getSeatDisplayName?: (seat: Pick<SeatSnapshot, 'id' | 'playerName'>) => string
   cardPreview?: TargetGalleryPreview
+  onBackToDecisions?: () => void
 }): void {
   const {
     shell, controls, card, sourceZone, normalTargetKind, choices, getDialogCastOptions,
     castRuleSpell, onComplete, onCancel, seats = [], turnState, getSeatDisplayName, cardPreview,
+    onBackToDecisions,
   } = opts
   const hasBestowOption = Boolean(controls.bestow)
   const doc = shell.targets.ownerDocument
@@ -246,16 +252,30 @@ export function renderSpellCastTargetButtons(opts: {
   }
 
   for (const { label, targets, mutate } of choices) {
-    const resolvedCard = targets.targetCardId && seats.length > 0
-      ? findCardAcrossSeats(seats, targets.targetCardId)
+    const isSingleVisualTarget = !targets.targetCardIds
+      && !targets.targetSeatIds
+      && !targets.secondTargetCardId
+      && !targets.secondTargetSeatId
+      && (Boolean(targets.targetCardId) || targets.targetSeatId !== undefined || Boolean(targets.stackObjectId))
+    const resolvedEntry = isSingleVisualTarget
+      ? resolveGalleryTargetEntry({
+        seats,
+        turnState,
+        cardId: targets.targetCardId,
+        seatId: targets.targetSeatId,
+        stackObjectId: targets.stackObjectId,
+      })
       : undefined
-    if (resolvedCard && !targets.targetCardIds && !targets.targetSeatId && !targets.stackObjectId) {
-      const ownerLabel = getSeatDisplayName ? getSeatDisplayName(resolvedCard.seat) : undefined
-      const tile = createTargetGalleryTile({
+    const ariaLabel = !hasBestowOption || normalTargetKind ? label : `Cast with Bestow targeting ${label}`
+    if (resolvedEntry?.kind === 'player') {
+      const displayName = getSeatDisplayName
+        ? getSeatDisplayName(resolvedEntry.seat)
+        : (resolvedEntry.seat.playerName ?? `Player ${resolvedEntry.seat.id}`)
+      const tile = createPlayerTargetGalleryTile({
         doc,
-        card: resolvedCard.card,
-        ownerLabel,
-        ariaLabel: !hasBestowOption || normalTargetKind ? label : `Cast with Bestow targeting ${label}`,
+        seat: resolvedEntry.seat,
+        displayName,
+        ariaLabel,
         onSelect: () => handleChoiceClick(targets, mutate),
         cardPreview,
         seats,
@@ -263,13 +283,28 @@ export function renderSpellCastTargetButtons(opts: {
         getSeatDisplayName,
       })
       galleryTiles.push(tile)
+    } else if (resolvedEntry?.kind === 'card') {
+      const ownerLabel = resolvedEntry.ownerSeat && getSeatDisplayName
+        ? getSeatDisplayName(resolvedEntry.ownerSeat)
+        : undefined
+      const tile = createTargetGalleryTile({
+        doc,
+        card: resolvedEntry.card,
+        ownerLabel,
+        ariaLabel,
+        onSelect: () => handleChoiceClick(targets, mutate),
+        cardPreview,
+        seats,
+        turnState,
+        getSeatDisplayName,
+        zoneLabel: resolvedEntry.zone,
+      })
+      galleryTiles.push(tile)
     } else {
       const button = doc.createElement('button')
       button.type = 'button'
       button.className = 'rules-cast-target'
-      button.textContent = !hasBestowOption || normalTargetKind
-        ? label
-        : `Cast with Bestow targeting ${label}`
+      button.textContent = ariaLabel
       button.addEventListener('click', () => handleChoiceClick(targets, mutate))
       actionButtons.push(button)
     }
@@ -297,6 +332,16 @@ export function renderSpellCastTargetButtons(opts: {
       castRuleSpell(card.id, {}, { ...getDialogCastOptions(), overload: true }, onComplete, onCancel)
     })
     actionButtons.push(button)
+  }
+
+  if (onBackToDecisions) {
+    const backBtn = doc.createElement('button')
+    backBtn.type = 'button'
+    backBtn.className = 'rules-cast-target'
+    backBtn.dataset.testid = 'cast-back-to-decisions'
+    backBtn.textContent = '← Back to choices'
+    backBtn.addEventListener('click', onBackToDecisions)
+    actionButtons.unshift(backBtn)
   }
 
   const gallery = galleryTiles.length > 0 ? doc.createElement('div') : null

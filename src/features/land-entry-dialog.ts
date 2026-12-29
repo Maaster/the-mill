@@ -8,6 +8,9 @@ import {
   type ZoneCardSnapshot,
 } from '../models.ts'
 import type { PromptDialog } from '../ui/prompt-dialog.ts'
+import { findCardAcrossSeats } from '../domain/card-lookup.ts'
+import { attachDialogHideControl, type DialogGalleryContext } from '../ui/decision-dialog-chrome.ts'
+import { createTargetGalleryCheckboxTile, createTargetGalleryTile } from '../ui/target-gallery.ts'
 import { hasCardSubtype } from '../../shared/auto-tap.ts'
 
 export { hasCardSubtype }
@@ -74,6 +77,7 @@ export type LandEntryDialogDeps = {
   showTableNotice: (message: string, state?: 'error' | 'success') => void
   onCastSpellFace: (card: SeatSnapshot['handCards'][number]) => void
   onPlayLand: (cardId: string, choices?: PlayLandChoices, sourceZone?: LandSourceZone) => void
+  galleryContext?: DialogGalleryContext
 }
 
 export type ResolveLandEntryChoicesInput = {
@@ -99,17 +103,31 @@ export function createLandEntryDialog(deps: LandEntryDialogDeps): LandEntryDialo
     showTableNotice,
     onCastSpellFace,
     onPlayLand,
+    galleryContext,
   } = deps
 
   const landEntryChoiceDialog = doc.querySelector<HTMLDialogElement>('#land-entry-choice-dialog')!
+  const landEntryEyebrow = landEntryChoiceDialog.querySelector<HTMLElement>('.eyebrow')
+  if (landEntryEyebrow) landEntryEyebrow.textContent = 'DECISION'
   const landEntryChoiceTitle = doc.querySelector<HTMLHeadingElement>('#land-entry-choice-title')!
   const landEntryChoiceLabel = doc.querySelector<HTMLLabelElement>(
     '#land-entry-choice-label, label[for="land-entry-choice-select"]',
   )
   const landEntryChoiceForm = doc.querySelector<HTMLFormElement>('#land-entry-choice-form')!
   const landEntryChoiceSelect = doc.querySelector<HTMLSelectElement>('#land-entry-choice-select')!
+  const landEntryGallery = doc.createElement('div')
+  landEntryGallery.className = 'combat-attacker-gallery'
+  landEntryGallery.hidden = true
+  landEntryChoiceSelect.parentElement?.insertBefore(landEntryGallery, landEntryChoiceSelect)
   const landEntryChoiceStatus = doc.querySelector<HTMLOutputElement>('#land-entry-choice-status')!
   const landEntryChoiceCloseButton = doc.querySelector<HTMLButtonElement>('#land-entry-choice-close')!
+  const landEntryHideCtrl = attachDialogHideControl(
+    doc,
+    landEntryChoiceDialog,
+    () => landEntryChoiceTitle.textContent ?? 'Land entry choice',
+    { cardPreview: galleryContext?.cardPreview },
+  )
+  landEntryChoiceCloseButton.parentElement?.insertBefore(landEntryHideCtrl.hideButton, landEntryChoiceCloseButton)
   const landEntryChoiceCancelButton = doc.querySelector<HTMLButtonElement>('#land-entry-choice-cancel')!
   const landEntryChoiceDeclineButton = doc.querySelector<HTMLButtonElement>('#land-entry-choice-decline')!
   const landEntryChoiceSubmitButton = doc.querySelector<HTMLButtonElement>('#land-entry-choice-submit')!
@@ -122,6 +140,7 @@ export function createLandEntryDialog(deps: LandEntryDialogDeps): LandEntryDialo
       sourceZone: config.sourceZone,
       baseChoices: config.baseChoices ? { ...config.baseChoices } : undefined,
     }
+    if (landEntryEyebrow) landEntryEyebrow.textContent = 'DECISION'
     landEntryChoiceSelect.multiple = config.multiple === true
     landEntryChoiceTitle.textContent = config.title
     if (landEntryChoiceLabel) landEntryChoiceLabel.textContent = config.label
@@ -133,13 +152,86 @@ export function createLandEntryDialog(deps: LandEntryDialogDeps): LandEntryDialo
       landEntryChoiceDeclineButton.hidden = false
       landEntryChoiceDeclineButton.textContent = config.declineLabel ?? 'Decline'
     }
-    landEntryChoiceSelect.replaceChildren(...config.candidates.map((candidate) => {
+    landEntryChoiceSelect.replaceChildren(...config.candidates.map((candidate, idx) => {
       const option = doc.createElement('option')
       option.value = candidate.id
       option.textContent = `${candidate.name} — ${candidate.type_line}`
+      if (!config.multiple && idx === 0) option.selected = true
       return option
     }))
+
+    galleryContext?.cardPreview?.clearWithin(landEntryGallery)
+    const seats = galleryContext?.getSeats() ?? []
+    const turnState = galleryContext?.getTurnState()
+    const getSeatDisplayName = galleryContext?.getSeatDisplayName
+    const resolved = seats.length > 0
+      ? config.candidates.map((c) => findCardAcrossSeats(seats, c.id))
+      : []
+    const hasVisual = resolved.length === config.candidates.length && resolved.length > 0 && resolved.every(Boolean)
+    if (hasVisual) {
+      const tiles = config.candidates.map((candidate, idx) => {
+        const entry = resolved[idx]!
+        const ownerLabel = getSeatDisplayName ? getSeatDisplayName(entry.seat) : undefined
+        if (config.multiple) {
+          const input = doc.createElement('input')
+          input.type = 'checkbox'
+          input.value = candidate.id
+          return createTargetGalleryCheckboxTile({
+            doc,
+            input,
+            card: entry.card,
+            ownerLabel,
+            ariaLabel: candidate.name,
+            onToggle: () => {
+              const opt = landEntryChoiceSelect.options[idx]
+              if (opt) opt.selected = input.checked
+            },
+            cardPreview: galleryContext?.cardPreview,
+            seats,
+            turnState,
+            getSeatDisplayName,
+            zoneLabel: entry.zone,
+          })
+        }
+        return createTargetGalleryTile({
+          doc,
+          card: entry.card,
+          ownerLabel,
+          ariaLabel: candidate.name,
+          selected: idx === 0,
+          onSelect: () => {
+            landEntryChoiceSelect.value = candidate.id
+            landEntryGallery.querySelectorAll<HTMLElement>('.target-gallery-card').forEach((el, tileIdx) => {
+              el.classList.toggle('is-selected', tileIdx === idx)
+              if (tileIdx === idx) el.setAttribute('aria-selected', 'true')
+              else el.removeAttribute('aria-selected')
+            })
+          },
+          onDoubleSelect: () => {
+            landEntryChoiceSelect.value = candidate.id
+            landEntryChoiceForm.requestSubmit()
+          },
+          cardPreview: galleryContext?.cardPreview,
+          seats,
+          turnState,
+          getSeatDisplayName,
+          zoneLabel: entry.zone,
+        })
+      })
+      landEntryGallery.replaceChildren(...tiles)
+      landEntryGallery.hidden = false
+      landEntryChoiceSelect.hidden = true
+      landEntryChoiceDialog.classList.add('is-blocker-gallery')
+    } else {
+      landEntryGallery.replaceChildren()
+      landEntryGallery.hidden = true
+      landEntryChoiceSelect.hidden = false
+      landEntryChoiceDialog.classList.remove('is-blocker-gallery')
+    }
+
     landEntryChoiceStatus.textContent = config.status ?? ''
+    landEntryHideCtrl.clearHidden()
+    landEntryHideCtrl.supersedeOthers()
     if (!landEntryChoiceDialog.open) landEntryChoiceDialog.showModal()
   }
 
@@ -156,7 +248,7 @@ export function createLandEntryDialog(deps: LandEntryDialogDeps): LandEntryDialo
         const playAsLand = await promptDialog.confirm(
           card.name,
           `Play ${landFaceName} as a land?`,
-          { confirmLabel: `Play ${landFaceName} (land)`, cancelLabel, eyebrow: 'MDFC LAND' },
+          { confirmLabel: `Play ${landFaceName} (land)`, cancelLabel, eyebrow: 'DECISION' },
         )
         if (!playAsLand) {
           if (sourceZone === 'hand') onCastSpellFace(card)
@@ -176,7 +268,7 @@ export function createLandEntryDialog(deps: LandEntryDialogDeps): LandEntryDialo
         card.name,
         `Pay ${payLife} life to have ${card.name} enter untapped?`,
         options,
-        { eyebrow: 'LAND ENTRY' },
+        { eyebrow: 'DECISION' },
       )
       if (picked === null) return null
       choices = { ...choices, payLifeForUntapped: canPay && picked === 0 }
@@ -187,7 +279,7 @@ export function createLandEntryDialog(deps: LandEntryDialogDeps): LandEntryDialo
         card.name,
         `Have ${card.name} enter tapped to get ${card.landEntryChoice.amount} rad counters?`,
         ['Enter tapped (+rad)', 'Enter untapped'],
-        { eyebrow: 'LAND ENTRY' },
+        { eyebrow: 'DECISION' },
       )
       if (picked === null) return null
       choices = { ...choices, enterTappedForRadCounters: picked === 0 }
@@ -204,7 +296,7 @@ export function createLandEntryDialog(deps: LandEntryDialogDeps): LandEntryDialo
         const behold = await promptDialog.confirm(
           card.name,
           `Behold a ${controlSubtype} you control to have ${card.name} enter untapped?`,
-          { confirmLabel: `Behold ${controlSubtype}`, cancelLabel: 'Enter tapped', eyebrow: 'BEHOLD' },
+          { confirmLabel: `Behold ${controlSubtype}`, cancelLabel: 'Enter tapped', eyebrow: 'DECISION' },
         )
         choices = {
           ...choices,
@@ -245,7 +337,7 @@ export function createLandEntryDialog(deps: LandEntryDialogDeps): LandEntryDialo
         card.name,
         'Choose a color:',
         availableColors.map((color) => color.label),
-        { eyebrow: 'CHOOSE COLOR' },
+        { eyebrow: 'DECISION' },
       )
       if (picked === null) return null
       const color = availableColors[picked]
@@ -260,7 +352,7 @@ export function createLandEntryDialog(deps: LandEntryDialogDeps): LandEntryDialo
         card.name,
         'Choose a basic land type:',
         landTypes,
-        { eyebrow: 'BASIC LAND TYPE' },
+        { eyebrow: 'DECISION' },
       )
       if (picked === null) return null
       const landType = landTypes[picked]
@@ -273,7 +365,7 @@ export function createLandEntryDialog(deps: LandEntryDialogDeps): LandEntryDialo
       const pay = seat.lifeTotal >= payLife && await promptDialog.confirm(
         card.name,
         `Pay ${payLife} life to have ${card.name} enter untapped?`,
-        { confirmLabel: `Pay ${payLife} life`, cancelLabel: 'Enter tapped', eyebrow: 'LAND ENTRY' },
+        { confirmLabel: `Pay ${payLife} life`, cancelLabel: 'Enter tapped', eyebrow: 'DECISION' },
       )
       choices = { ...choices, payLifeForUntapped: pay }
     }
@@ -307,7 +399,7 @@ export function createLandEntryDialog(deps: LandEntryDialogDeps): LandEntryDialo
             card.name,
             'Choose a creature type:',
             catalogTypes,
-            { eyebrow: 'CREATURE TYPE' },
+            { eyebrow: 'DECISION' },
           )
           if (picked === null) return null
           creatureType = catalogTypes[picked]
@@ -315,7 +407,7 @@ export function createLandEntryDialog(deps: LandEntryDialogDeps): LandEntryDialo
           const entered = await promptDialog.promptText(
             card.name,
             'Choose a creature type:',
-            { label: 'Creature type', placeholder: 'e.g. Elf', eyebrow: 'CREATURE TYPE' },
+            { label: 'Creature type', placeholder: 'e.g. Elf', eyebrow: 'DECISION' },
           )
           if (entered === null) return null
           creatureType = entered.trim().replace(/\s+/g, ' ')
@@ -485,9 +577,22 @@ export function createLandEntryDialog(deps: LandEntryDialogDeps): LandEntryDialo
     return choices
   }
 
-  landEntryChoiceCloseButton.addEventListener('click', () => landEntryChoiceDialog.close())
-  landEntryChoiceCancelButton.addEventListener('click', () => landEntryChoiceDialog.close())
+  landEntryChoiceCloseButton.addEventListener('click', () => {
+    landEntryHideCtrl.clearHidden()
+    landEntryChoiceDialog.close()
+  })
+  landEntryChoiceCancelButton.addEventListener('click', () => {
+    landEntryHideCtrl.clearHidden()
+    landEntryChoiceDialog.close()
+  })
   landEntryChoiceDialog.addEventListener('close', () => {
+    if (landEntryHideCtrl.isTemporarilyHidden()) return
+    landEntryHideCtrl.clearHidden()
+    galleryContext?.cardPreview?.clearWithin(landEntryGallery)
+    landEntryGallery.replaceChildren()
+    landEntryGallery.hidden = true
+    landEntryChoiceSelect.hidden = false
+    landEntryChoiceDialog.classList.remove('is-blocker-gallery')
     pendingLandEntryChoice = null
     landEntryChoiceSelect.multiple = false
     landEntryChoiceSelect.replaceChildren()

@@ -210,13 +210,21 @@ export function renderTableArenaTemplate(players: Player[]): string {
         <div class="sideboard-drawer-list" id="owned-sideboard-list"></div>
       </section>
 
-      <div class="inspection-choice" id="inspection-choice" role="dialog" aria-modal="true" aria-label="Top-card choice" hidden>
-        <div class="inspection-cards" id="inspection-cards"></div>
-        <div class="inspection-choice-footer">
-          <span id="inspection-prompt"></span>
-          <button type="button" class="inspection-more-button" id="inspection-more-button">Scry one more</button>
-        </div>
-      </div>
+      <dialog class="deck-dialog combat-choice-dialog unified-decision-dialog inspection-dialog" id="inspection-choice" aria-labelledby="inspection-title">
+        <section class="deck-dialog-panel">
+          <header class="deck-dialog-heading">
+            <div><span class="eyebrow" id="inspection-eyebrow">LIBRARY</span><h2 id="inspection-title">Top-card inspection</h2></div>
+            <div class="dialog-header-actions">
+              <button class="dialog-hide-button" id="inspection-hide" data-testid="dialog-hide-button" type="button" aria-label="Hide prompt to inspect battlefield">Hide</button>
+            </div>
+          </header>
+          <output class="discover-status" id="inspection-prompt" aria-live="polite"></output>
+          <div class="inspection-cards" id="inspection-cards"></div>
+          <div class="deck-dialog-actions">
+            <button type="button" class="inspection-more-button" id="inspection-more-button">Scry one more</button>
+          </div>
+        </section>
+      </dialog>
 
       <section class="player-hand-tray" id="player-hand-tray" data-testid="player-hand" aria-label="Your hand" hidden>
         <header class="player-hand-heading">

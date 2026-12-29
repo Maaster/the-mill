@@ -85,6 +85,7 @@ export function createCardContextMenuActions(
     activationDialog,
     promptDialog,
     getSeats,
+    getTurnState,
     ownedSeat,
     getSeatDisplayName,
     showTableNotice,

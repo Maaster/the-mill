@@ -3,7 +3,9 @@ export function renderGameplayDialogsTemplate(): string {
     <section class="deck-dialog-panel">
       <header class="deck-dialog-heading">
         <div><span class="eyebrow">COMBAT</span><h2 id="combat-choice-title">Choose a player</h2></div>
-        <button type="button" id="combat-choice-close" aria-label="Close combat choice">×</button>
+        <div class="dialog-header-actions">
+          <button type="button" id="combat-choice-close" aria-label="Close combat choice">×</button>
+        </div>
       </header>
       <form id="combat-choice-form">
         <label class="deck-action-title" id="combat-choice-label" for="combat-choice-select">Choose a player</label>
@@ -31,7 +33,9 @@ export function renderGameplayDialogsTemplate(): string {
     <section class="deck-dialog-panel">
       <header class="deck-dialog-heading">
         <div><span class="eyebrow">MANA ABILITY</span><h2 id="land-mana-choice-title">Choose mana output</h2></div>
-        <button type="button" id="land-mana-choice-close" aria-label="Cancel mana choice">×</button>
+        <div class="dialog-header-actions">
+          <button type="button" id="land-mana-choice-close" aria-label="Cancel mana choice">×</button>
+        </div>
       </header>
       <form id="land-mana-choice-form">
         <label class="deck-action-title" id="land-mana-choice-label" for="land-mana-choice-select">Choose one mana ability this land can produce</label>
@@ -49,8 +53,10 @@ export function renderGameplayDialogsTemplate(): string {
   <dialog class="deck-dialog combat-choice-dialog" id="land-entry-choice-dialog" aria-labelledby="land-entry-choice-title">
     <section class="deck-dialog-panel">
       <header class="deck-dialog-heading">
-        <div><span class="eyebrow">LAND ENTRY</span><h2 id="land-entry-choice-title">Choose a land entry option</h2></div>
-        <button type="button" id="land-entry-choice-close" aria-label="Cancel land entry choice">×</button>
+        <div><span class="eyebrow">DECISION</span><h2 id="land-entry-choice-title">Choose a land entry option</h2></div>
+        <div class="dialog-header-actions">
+          <button type="button" id="land-entry-choice-close" aria-label="Cancel land entry choice">×</button>
+        </div>
       </header>
       <form id="land-entry-choice-form">
         <label class="deck-action-title" id="land-entry-choice-label" for="land-entry-choice-select">Choose an option</label>
@@ -83,7 +89,9 @@ export function renderGameplayDialogsTemplate(): string {
     <section class="deck-dialog-panel">
       <header class="deck-dialog-heading">
         <div><span class="eyebrow">COMBAT</span><h2 id="combat-order-title">Order blockers</h2></div>
-        <button type="button" id="combat-order-close" aria-label="Close blocker order">×</button>
+        <div class="dialog-header-actions">
+          <button type="button" id="combat-order-close" aria-label="Close blocker order">×</button>
+        </div>
       </header>
       <label class="deck-action-title" for="combat-order-attacker">Attacking creature</label>
       <select id="combat-order-attacker"></select>
@@ -99,7 +107,9 @@ export function renderGameplayDialogsTemplate(): string {
     <section class="deck-dialog-panel">
       <header class="deck-dialog-heading">
         <div><span class="eyebrow">CAMOUFLAGE</span><h2 id="camouflage-piles-title">Assign Blocker Piles</h2></div>
-        <button type="button" id="camouflage-piles-close" aria-label="Close Camouflage pile assignment">×</button>
+        <div class="dialog-header-actions">
+          <button type="button" id="camouflage-piles-close" aria-label="Close Camouflage pile assignment">×</button>
+        </div>
       </header>
       <form id="camouflage-piles-form">
         <p class="deck-action-title" id="camouflage-piles-summary"></p>
@@ -115,8 +125,10 @@ export function renderGameplayDialogsTemplate(): string {
   <dialog class="deck-dialog library-search-dialog" id="library-search-dialog" aria-labelledby="library-search-title">
     <section class="deck-dialog-panel">
       <header class="deck-dialog-heading">
-        <div><span class="eyebrow" id="library-search-eyebrow">LIBRARY SEARCH</span><h2 id="library-search-title">Search library</h2></div>
-        <button class="dialog-close" id="library-search-close" type="button" aria-label="Close library search">Close</button>
+        <div><span class="eyebrow" id="library-search-eyebrow">SEARCH</span><h2 id="library-search-title">Search library</h2></div>
+        <div class="dialog-header-actions">
+          <button class="dialog-close" id="library-search-close" type="button" aria-label="Close library search">Close</button>
+        </div>
       </header>
       <label class="single-card-label" for="library-search-filter">FILTER CARDS</label>
       <input class="card-name-input library-search-input" id="library-search-filter" type="search" autocomplete="off" placeholder="Name, type, or subtype" />
@@ -128,7 +140,9 @@ export function renderGameplayDialogsTemplate(): string {
     <section class="deck-dialog-panel">
       <header class="deck-dialog-heading">
         <div><span class="eyebrow">CARD CATALOG</span><h2 id="supplemental-title">Supplemental cards</h2></div>
-        <button class="dialog-close" id="supplemental-close" type="button" aria-label="Close supplemental cards">Close</button>
+        <div class="dialog-header-actions">
+          <button class="dialog-close" id="supplemental-close" type="button" aria-label="Close supplemental cards">Close</button>
+        </div>
       </header>
       <div class="supplemental-filters">
         <label class="supplemental-filter-control" for="supplemental-type-filter">
@@ -157,7 +171,9 @@ export function renderGameplayDialogsTemplate(): string {
     <section class="deck-dialog-panel dungeon-room-panel">
       <header class="deck-dialog-heading">
         <div><span class="eyebrow" id="dungeon-room-owner">DUNGEON</span><h2 id="dungeon-room-title">Dungeon rooms</h2></div>
-        <button class="dialog-close" id="dungeon-room-close" type="button" aria-label="Close Dungeon view">Close</button>
+        <div class="dialog-header-actions">
+          <button class="dialog-close" id="dungeon-room-close" type="button" aria-label="Close Dungeon view">Close</button>
+        </div>
       </header>
       <div class="dungeon-room-content">
         <img class="dungeon-room-card-image" id="dungeon-room-image" alt="" />
@@ -169,8 +185,10 @@ export function renderGameplayDialogsTemplate(): string {
   <dialog class="deck-dialog discover-dialog" id="discover-dialog" aria-labelledby="discover-title">
     <section class="deck-dialog-panel">
       <header class="deck-dialog-heading">
-        <div><span class="eyebrow">YOUR LIBRARY</span><h2 id="discover-title">Discover</h2></div>
-        <button class="dialog-close" id="discover-close" type="button">Close</button>
+        <div><span class="eyebrow">DECISION</span><h2 id="discover-title">Discover</h2></div>
+        <div class="dialog-header-actions">
+          <button class="dialog-close" id="discover-close" type="button">Close</button>
+        </div>
       </header>
       <form class="discover-form" id="discover-form">
         <label class="single-card-label" for="discover-mana-value">MANA VALUE X</label>
@@ -194,16 +212,20 @@ export function renderGameplayDialogsTemplate(): string {
       </div>
     </section>
   </dialog>
-  <dialog class="deck-dialog landcycling-dialog" id="landcycling-dialog" aria-labelledby="landcycling-title">
+  <dialog class="deck-dialog combat-choice-dialog unified-decision-dialog unified-search-dialog landcycling-dialog" id="landcycling-dialog" aria-labelledby="landcycling-title">
     <section class="deck-dialog-panel">
       <header class="deck-dialog-heading">
-        <div><span class="eyebrow">YOUR LIBRARY</span><h2 id="landcycling-title">Choose a land card</h2></div>
+        <div><span class="eyebrow" id="landcycling-eyebrow">SEARCH</span><h2 id="landcycling-title">Choose a card</h2></div>
+        <div class="dialog-header-actions">
+          <button class="dialog-hide-button" id="landcycling-hide" data-testid="dialog-hide-button" type="button" aria-label="Hide prompt to inspect battlefield">Hide</button>
+        </div>
       </header>
       <output class="discover-status" id="landcycling-status" aria-live="polite"></output>
-      <div class="landcycling-card-choices" id="landcycling-card-choices" aria-label="Matching cards"></div>
-      <div class="discover-choices">
-        <button class="dialog-close" id="landcycling-fail-to-find" type="button">Fail to find</button>
-        <button class="dialog-close" id="landcycling-decline-search" type="button" hidden>Don't search</button>
+      <input class="unified-search-filter" id="landcycling-filter" data-testid="unified-search-filter" type="search" autocomplete="off" placeholder="Filter legal cards by name..." aria-label="Filter legal search targets" hidden />
+      <div class="combat-attacker-gallery landcycling-card-choices" id="landcycling-card-choices" role="group" aria-label="Matching legal cards"></div>
+      <div class="discover-choices target-gallery-actions">
+        <button class="rules-cast-target dialog-close" id="landcycling-fail-to-find" type="button">Fail to find</button>
+        <button class="rules-cast-target dialog-close" id="landcycling-decline-search" type="button" hidden>Don't search</button>
       </div>
     </section>
   </dialog>
@@ -224,7 +246,9 @@ export function renderGameplayDialogsTemplate(): string {
     <section class="deck-dialog-panel">
       <header class="deck-dialog-heading">
         <div><span class="eyebrow">PAY MANA COST</span><h2 id="auto-tap-title">Choose lands to tap</h2></div>
-        <button class="dialog-close" id="auto-tap-close" type="button" aria-label="Cancel mana selection">Cancel</button>
+        <div class="dialog-header-actions">
+          <button class="dialog-close" id="auto-tap-close" type="button" aria-label="Cancel mana selection">Cancel</button>
+        </div>
       </header>
       <output class="auto-tap-summary" id="auto-tap-summary" data-testid="auto-tap-summary" aria-live="polite"></output>
       <div class="auto-tap-sources" id="auto-tap-sources" data-testid="auto-tap-sources"></div>
