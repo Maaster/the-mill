@@ -313,20 +313,24 @@ export function initializeLibraryActions(
 
     if (pendingLandcycling) {
       effectDecisionDialog.closeDiscoverDialog()
-      landcyclingTitle.textContent = `${pendingLandcycling.sourceCardName}'s ${pendingLandcycling.keyword}`
+      landcyclingTitle.textContent = pendingLandcycling.keyword
+        && pendingLandcycling.keyword !== pendingLandcycling.sourceCardName
+        ? `${pendingLandcycling.sourceCardName}'s ${pendingLandcycling.keyword}`
+        : pendingLandcycling.sourceCardName
       if (pendingLandcycling.choiceKind === 'behold') {
         landcyclingStatus.textContent = 'You may choose an Elf you control or reveal an Elf card from your hand to untap the searched land.'
       } else {
+        const rawFilterLabel = (pendingLandcycling.landType ?? 'card').trim()
+        const filterNoun = /\bcards?\b$/i.test(rawFilterLabel) ? rawFilterLabel : `${rawFilterLabel} card`
+        const defaultArticleLabel = `${/^[aeiou]/i.test(filterNoun) ? 'an' : 'a'} ${filterNoun}`
         const searchDescription = pendingLandcycling.searchKind === 'mana-value'
           ? `a card with mana value ${pendingLandcycling.landType}`
           : pendingLandcycling.searchKind === 'creature-mana-value'
             ? `a creature with mana value ${pendingLandcycling.landType}`
             : pendingLandcycling.searchKind === 'artifact-mana-value'
               ? `an artifact with mana value ${pendingLandcycling.searchValue?.replace('|', ' or ')}`
-              // LS1: the label names the card ("basic Plains", "Dragon creature").
-              : pendingLandcycling.searchKind === 'filter'
-                ? `${/^[aeiou]/i.test(pendingLandcycling.landType ?? '') ? 'an' : 'a'} ${pendingLandcycling.landType} card`
-                : `a ${pendingLandcycling.landType} card`
+              // LS1: the label names the card ("basic Plains", "Dragon creature", "enchantment card", or "card").
+              : defaultArticleLabel
         const destinationDescription = pendingLandcycling.destination === 'battlefieldTapped'
           ? 'put onto the battlefield tapped'
           : pendingLandcycling.destination === 'battlefield'
