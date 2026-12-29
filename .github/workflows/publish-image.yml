@@ -26,6 +26,16 @@ jobs:
           node-version: 24
           cache: npm
 
+      - name: Cache bootstrapped card catalog and Comprehensive Rules
+        uses: actions/cache@v5
+        with:
+          path: |
+            data/cards.sqlite
+            docs/reference/MagicCompRules.txt
+          key: external-data-v1-${{ runner.os }}-${{ hashFiles('docs/reference/cr-metadata.json', 'server/catalog/card-hydration.mjs') }}
+          restore-keys: |
+            external-data-v1-${{ runner.os }}-
+
       - name: Install dependencies
         run: npm ci
 

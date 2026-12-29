@@ -307,6 +307,7 @@ function loadFullLedgerNames(ledgerPath = LEDGER_PATH) {
 async function main() {
   const argv = process.argv.slice(2)
   const packOnly = argv.includes('--pack-only')
+  const packGz = packOnly || argv.includes('--pack')
   const asJson = argv.includes('--json')
   const reportIdx = argv.indexOf('--report')
   const reportPath = reportIdx >= 0 ? argv[reportIdx + 1] : null
@@ -358,8 +359,10 @@ async function main() {
   }
   console.log(`Imported ${importedCount.toLocaleString('en-US')} English paper cards into ${DEFAULT_DB_PATH}.`)
 
-  const gzBytes = compressCatalogGz(DEFAULT_DB_PATH, DEFAULT_GZ_PATH)
-  console.log(`Updated ${DEFAULT_GZ_PATH} (${(gzBytes / 1e6).toFixed(2)} MB).`)
+  if (packGz) {
+    const gzBytes = compressCatalogGz(DEFAULT_DB_PATH, DEFAULT_GZ_PATH)
+    console.log(`Updated ${DEFAULT_GZ_PATH} (${(gzBytes / 1e6).toFixed(2)} MB).`)
+  }
 
   const after = await snapshotCatalogUniverse(DEFAULT_DB_PATH)
   const diff = diffCatalogSnapshots(before, after, fullNames)

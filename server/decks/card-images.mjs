@@ -72,9 +72,11 @@ export function toUpstreamCardImageUrl(descriptor) {
   return `https://cards.scryfall.io/grid/${descriptor.face}/${descriptor.h1}/${descriptor.h2}/${descriptor.id}.webp${versionSuffix}`
 }
 
+export const SCRYFALL_CARD_BACK_URL = 'https://backs.scryfall.io/normal/0/a/0aeebaf5-8c7d-4636-9e82-8c27447861f7.jpg'
+
 export function isValidCardImageUrl(url) {
   if (typeof url !== 'string' || url.length === 0 || url.length > 512) return false
-  if (url.startsWith('https://cards.scryfall.io/')) return true
+  if (url.startsWith('https://cards.scryfall.io/') || url.startsWith('https://backs.scryfall.io/')) return true
   if (url.startsWith('/api/card-images/')) return parseCardImageUrl(url)?.source === 'local'
   return false
 }

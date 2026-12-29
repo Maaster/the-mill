@@ -30,7 +30,7 @@ jobs:
       - name: Check for Comprehensive Rules changes
         id: check
         run: |
-          if git diff --quiet docs/reference/MagicCompRules.txt docs/reference/cr-metadata.json; then
+          if git diff --quiet docs/reference/cr-metadata.json; then
             echo "No Comprehensive Rules changes."
             echo "changed=false" >> "$GITHUB_OUTPUT"
           else
@@ -47,6 +47,16 @@ jobs:
             fs.appendFileSync(process.env.GITHUB_ENV, `CR_COMMIT_MESSAGE=Update MTG Comprehensive Rules (effective ${effective})\n`);
           '
 
+      - name: Cache bootstrapped card catalog and Comprehensive Rules
+        if: steps.check.outputs.changed == 'true'
+        uses: actions/cache@v5
+        with:
+          path: |
+            data/cards.sqlite
+          key: external-catalog-v1-${{ runner.os }}-${{ hashFiles('server/catalog/card-hydration.mjs') }}
+          restore-keys: |
+            external-catalog-v1-${{ runner.os }}-
+
       - name: Install dependencies
         if: steps.check.outputs.changed == 'true'
         run: npm ci
@@ -61,6 +71,6 @@ jobs:
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add docs/reference/MagicCompRules.txt docs/reference/cr-metadata.json
+          git add docs/reference/cr-metadata.json
           printf '%s\n' "$CR_COMMIT_MESSAGE" | git commit -F -
           git push origin HEAD:main

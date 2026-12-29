@@ -13,7 +13,7 @@ export const BASE_SECURITY_HEADERS = Object.freeze({
     "default-src 'self'",
     "script-src 'self'",
     "style-src 'self' 'unsafe-inline'",
-    "img-src 'self' https://cards.scryfall.io data: blob:",
+    "img-src 'self' https://cards.scryfall.io https://backs.scryfall.io data: blob:",
     "connect-src 'self' wss: ws:",
     "font-src 'self'",
     "object-src 'none'",
@@ -374,23 +374,34 @@ function renderLoginHtml({ nextPath = '/', errorMessage = '' } = {}) {
       font-size: 0.86rem;
       color: #ff7b72;
     }
+    .legal-notice {
+      max-width: 440px;
+      margin: 18px auto 0;
+      font-size: 0.72rem;
+      line-height: 1.45;
+      color: #7d8896;
+      text-align: center;
+    }
   </style>
 </head>
 <body>
-  <main class="login-card">
-    <img class="login-logo" src="/the-mill-logo.png" alt="The Mill" />
-    <h1>The Mill</h1>
-    <p class="subtitle">Enter the table password to continue</p>
-    <form id="mill-login-form" method="POST" action="/api/auth/login">
-      <input id="mill-next-path" type="hidden" name="next" value="${safeNext}" />
-      <div class="pw-row">
-        <input id="mill-password" name="password" type="password" placeholder="Password" autocomplete="current-password" autofocus required />
-        <button id="mill-toggle-pw" class="toggle-btn" type="button">Show</button>
-      </div>
-      <button id="mill-login-submit" class="submit-btn" type="submit">Enter Table</button>
-      <p id="mill-login-error" class="error-msg" role="alert">${safeError}</p>
-    </form>
-  </main>
+  <div>
+    <main class="login-card">
+      <img class="login-logo" src="/the-mill-logo.png" alt="The Mill" />
+      <h1>The Mill</h1>
+      <p class="subtitle">Enter the table password to continue</p>
+      <form id="mill-login-form" method="POST" action="/api/auth/login">
+        <input id="mill-next-path" type="hidden" name="next" value="${safeNext}" />
+        <div class="pw-row">
+          <input id="mill-password" name="password" type="password" placeholder="Password" autocomplete="current-password" autofocus required />
+          <button id="mill-toggle-pw" class="toggle-btn" type="button">Show</button>
+        </div>
+        <button id="mill-login-submit" class="submit-btn" type="submit">Enter Table</button>
+        <p id="mill-login-error" class="error-msg" role="alert">${safeError}</p>
+      </form>
+    </main>
+    <p class="legal-notice" data-testid="login-fan-content-notice">The Mill is unofficial Fan Content permitted under the Fan Content Policy. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. &copy;Wizards of the Coast LLC.</p>
+  </div>
   <script src="/api/auth/login.js" defer></script>
 </body>
 </html>`

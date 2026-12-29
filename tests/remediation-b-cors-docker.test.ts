@@ -221,7 +221,7 @@ describe('Remediation B — HTTP and Socket.IO CORS enforcement', () => {
 })
 
 describe('Remediation B — .dockerignore, .gitignore, and .env.example', () => {
-  it('.dockerignore excludes sensitive/dev paths while preserving MagicCompRules.txt', () => {
+  it('.dockerignore excludes sensitive/dev paths and bundled WOTC data while preserving cr-metadata.json', () => {
     const content = readFileSync(resolve(REPO_ROOT, '.dockerignore'), 'utf8')
     const lines = content.split(/\r?\n/).map((line) => line.trim()).filter(Boolean)
 
@@ -229,11 +229,14 @@ describe('Remediation B — .dockerignore, .gitignore, and .env.example', () => 
     expect(lines).toContain('.env.*')
     expect(lines).toContain('tests')
     expect(lines).toContain('e2e')
+    expect(lines).toContain('data/*')
+    expect(lines).not.toContain('!data/cards.sqlite.gz')
     expect(lines).toContain('docs/*')
-    expect(lines).toContain('!docs/reference/MagicCompRules.txt')
+    expect(lines).not.toContain('!docs/reference/MagicCompRules.txt')
+    expect(lines).toContain('!docs/reference/cr-metadata.json')
     expect(lines).toContain('.claude')
     expect(lines).toContain('test-results')
-    expect(lines.indexOf('docs/*')).toBeLessThan(lines.indexOf('!docs/reference/MagicCompRules.txt'))
+    expect(lines.indexOf('docs/*')).toBeLessThan(lines.indexOf('!docs/reference/cr-metadata.json'))
   })
 
   it('.gitignore ignores .env.*, un-ignores .env.example, ignores /.claude/, and preserves local notes', () => {

@@ -271,6 +271,24 @@
   color: #fca5a5;
 }
 
+.tools-legal-notice {
+  margin: 2px 0 0;
+  color: var(--muted);
+  font-size: 9.5px;
+  line-height: 1.4;
+  opacity: 0.82;
+}
+
+.tools-legal-notice a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.tools-legal-notice a:hover {
+  color: var(--ink);
+}
+
 /* Life & Status Hub inside Table Drawer */
 .life-total-hub {
   display: grid;

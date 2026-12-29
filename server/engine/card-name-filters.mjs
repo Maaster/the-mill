@@ -13,23 +13,56 @@ const DEFAULT_DB_PATH = resolve(projectRoot, 'data/cards.sqlite')
 
 let nameTypeCache = null
 
+export function buildNameTypeCacheFromRows(rows) {
+  const map = new Map()
+  const usable = []
+  for (const row of rows) {
+    const name = String(row?.name ?? '').trim()
+    const typeLine = String(row?.type_line ?? '').trim()
+    if (!name || !typeLine) continue
+    if (
+      typeLine === 'Card'
+      || /^Card\s*\/\//i.test(typeLine)
+      || /^Token\b/i.test(typeLine)
+      || /^Emblem\b/i.test(typeLine)
+    ) {
+      continue
+    }
+    usable.push({ name, typeLine })
+  }
+  for (const { name, typeLine } of usable) {
+    const key = name.toLocaleLowerCase('en')
+    if (!map.has(key)) map.set(key, { name, typeLine })
+  }
+  for (const { name, typeLine } of usable) {
+    if (!name.includes(' // ')) continue
+    const front = name.split(' // ')[0]?.trim() ?? ''
+    const frontType = typeLine.split(' // ')[0]?.trim() ?? ''
+    if (!front || !frontType || frontType === 'Card' || /^Token\b/i.test(frontType)) continue
+    const frontKey = front.toLocaleLowerCase('en')
+    if (!map.has(frontKey)) map.set(frontKey, { name: front, typeLine: frontType })
+  }
+  return map
+}
+
 function loadNameTypeCache() {
   if (nameTypeCache) return nameTypeCache
-  const map = new Map()
+  let map = new Map()
   try {
     const db = new DatabaseSync(DEFAULT_DB_PATH, { readOnly: true, timeout: 5000 })
     try {
-      const rows = db.prepare('SELECT name, type_line FROM cards').all()
-      for (const row of rows) {
-        const name = String(row.name ?? '')
-        const typeLine = String(row.type_line ?? '')
-        if (!name) continue
-        const key = name.toLocaleLowerCase('en')
-        if (!map.has(key)) map.set(key, { name, typeLine })
-        const front = name.split(' // ')[0]
-        const frontKey = front.toLocaleLowerCase('en')
-        if (front && !map.has(frontKey)) map.set(frontKey, { name: front, typeLine: typeLine.split(' // ')[0] })
-      }
+      const rows = db.prepare(`
+        SELECT name, type_line FROM cards
+        WHERE type_line != 'Card'
+          AND type_line NOT LIKE 'Card //%'
+          AND type_line NOT LIKE 'Token%'
+          AND type_line NOT LIKE 'Emblem%'
+        ORDER BY CASE
+          WHEN legalities LIKE '%"legal"%' OR legalities LIKE '%"restricted"%' OR legalities LIKE '%"banned"%' THEN 0
+          ELSE 1
+        END
+      `).all()
+      map = buildNameTypeCacheFromRows(rows)
     } finally {
       db.close()
     }

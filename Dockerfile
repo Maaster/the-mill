@@ -1,6 +1,7 @@
 FROM node:24-alpine AS build
 
 WORKDIR /app
+ENV SKIP_DATA_BOOTSTRAP=1
 COPY package*.json ./
 RUN npm ci
 COPY . .
@@ -16,14 +17,13 @@ ENV SOCKET_PORT=3001
 ENV TABLE_STATE_PATH=/data/table-state.json
 
 COPY --chown=node:node package*.json ./
-RUN npm ci --omit=dev && npm cache clean --force
+RUN SKIP_DATA_BOOTSTRAP=1 npm ci --omit=dev && npm cache clean --force
 COPY --chown=node:node --from=build /app/server.mjs ./server.mjs
 COPY --chown=node:node --from=build /app/server ./server
 COPY --chown=node:node --from=build /app/shared ./shared
 COPY --chown=node:node --from=build /app/scripts/sync-card-images.mjs ./scripts/sync-card-images.mjs
 COPY --chown=node:node --from=build /app/dist ./dist
-COPY --chown=node:node --from=build /app/data/cards.sqlite.gz ./seed/cards.sqlite.gz
-COPY --chown=node:node --from=build /app/docs/reference/MagicCompRules.txt ./docs/reference/MagicCompRules.txt
+COPY --chown=node:node --from=build /app/docs/reference/cr-metadata.json ./docs/reference/cr-metadata.json
 COPY --chown=node:node docker-entrypoint.sh ./docker-entrypoint.sh
 
 RUN chmod +x /app/docker-entrypoint.sh && mkdir -p /data && chown -R node:node /app /data

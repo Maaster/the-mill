@@ -160,6 +160,9 @@ export function renderShellDrawersTemplate(players: Player[]): string {
           <div class="tools-version-row"><span>Frontend</span><strong id="frontend-version" data-testid="frontend-version">v0.1.0</strong></div>
           <div class="tools-version-row"><span>Backend</span><strong id="backend-version" data-testid="backend-version">Connecting…</strong></div>
         </div>
+        <p class="tools-legal-notice" data-testid="table-fan-content-notice">
+          The Mill is unofficial Fan Content permitted under the <a href="https://company.wizards.com/en/legal/fancontentpolicy" target="_blank" rel="noopener noreferrer">Fan Content Policy</a>. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. &copy;Wizards of the Coast LLC.
+        </p>
       </div>
     </aside>`
 }

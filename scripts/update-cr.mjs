@@ -157,7 +157,18 @@ async function main() {
   const existingMeta = existsSync(OUT_META) ? JSON.parse(readFileSync(OUT_META, 'utf8')) : null
   assertMonotonicCrUpdate(existingMeta, meta, { force: args.force })
   const existing = existsSync(OUT_TXT) ? normalizeText(readFileSync(OUT_TXT, 'utf8')) : null
-  if (existing === text) {
+  const metaUnchanged = Boolean(
+    existingMeta
+    && existingMeta.sourceUrl === meta.sourceUrl
+    && existingMeta.effectiveDate === meta.effectiveDate
+    && existingMeta.ruleCount === meta.ruleCount
+    && existingMeta.byteLength === meta.byteLength,
+  )
+  if (existing === text || (existing === null && metaUnchanged)) {
+    if (existing === null && !args.checkOnly) {
+      mkdirSync(dirname(OUT_TXT), { recursive: true })
+      writeFileSync(OUT_TXT, text, 'utf8')
+    }
     console.log(`Comprehensive Rules already up to date (effective ${meta.effectiveDate}, ${meta.ruleCount} rules).`)
     return
   }

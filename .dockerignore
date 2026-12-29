@@ -2,13 +2,12 @@ node_modules
 dist
 .git
 data/*
-!data/cards.sqlite.gz
 npm-debug.log
 .env
 .env.*
 tests
 e2e
 docs/*
-!docs/reference/MagicCompRules.txt
+!docs/reference/cr-metadata.json
 .claude
 test-results

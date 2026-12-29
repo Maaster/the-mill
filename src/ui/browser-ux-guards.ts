@@ -27,12 +27,28 @@ export function handleGlobalContextMenuGuard(event: MouseEvent): void {
   event.preventDefault()
 }
 
+export const CARD_BACK_FALLBACK_URL = '/card-back-fallback.svg'
+
+export function handleCardBackImageError(event: Event): void {
+  const target = event.target
+  if (!(target instanceof HTMLImageElement)) return
+  const rawSrc = target.getAttribute('src') ?? ''
+  if (
+    (rawSrc === '/card-back.webp' || rawSrc.startsWith('https://backs.scryfall.io/'))
+    && rawSrc !== CARD_BACK_FALLBACK_URL
+  ) {
+    target.setAttribute('src', CARD_BACK_FALLBACK_URL)
+  }
+}
+
 export function installBrowserInteractionGuards(doc: Document = document): () => void {
   if (installedDocs.has(doc)) return () => {}
   installedDocs.add(doc)
   doc.addEventListener('contextmenu', handleGlobalContextMenuGuard)
+  doc.addEventListener('error', handleCardBackImageError, true)
   return () => {
     doc.removeEventListener('contextmenu', handleGlobalContextMenuGuard)
+    doc.removeEventListener('error', handleCardBackImageError, true)
     installedDocs.delete(doc)
   }
 }
