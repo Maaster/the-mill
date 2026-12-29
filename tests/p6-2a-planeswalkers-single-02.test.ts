@@ -104,13 +104,22 @@ async function loadCatalogMap(names: string[]) {
   try {
     const map = new Map<string, any>()
     const stmt = db.prepare(`
-      SELECT id, name, type_line, scryfall_uri, cmc, mana_cost, colors, keywords,
-        keyword_values, keyword_costs, loyalty, defense, oracle_text, power, toughness,
-        produced_mana, legalities, card_faces, all_parts
-      FROM cards WHERE name = ? LIMIT 1
+      SELECT cards.id, cards.name, cards.type_line, cards.scryfall_uri, cards.cmc, cards.mana_cost, cards.colors, cards.keywords,
+        cards.keyword_values, cards.keyword_costs, cards.loyalty, cards.defense, cards.oracle_text, cards.power, cards.toughness,
+        cards.produced_mana, cards.legalities, cards.card_faces, cards.all_parts
+      FROM cards
+      JOIN card_names ON card_names.card_id = cards.id
+      WHERE card_names.name_key = ? AND cards.name = ?
+        AND cards.type_line != 'Card'
+        AND cards.type_line NOT LIKE 'Card //%'
+      ORDER BY CASE
+        WHEN cards.legalities LIKE '%"legal"%' OR cards.legalities LIKE '%"banned"%' OR cards.legalities LIKE '%"restricted"%' THEN 0
+        ELSE 1
+      END, cards.released_at DESC
+      LIMIT 1
     `)
     for (const name of [...new Set(names)]) {
-      const row: any = stmt.get(name)
+      const row: any = stmt.get(name.toLocaleLowerCase('en'), name)
       if (!row) throw new Error(`Missing catalog card: ${name}`)
       const card = withCardFaceFacts({
         id: String(row.id),

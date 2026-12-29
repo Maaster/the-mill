@@ -49,7 +49,7 @@ jobs:
 
       - name: Cache bootstrapped card catalog and Comprehensive Rules
         if: steps.check.outputs.changed == 'true'
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             data/cards.sqlite

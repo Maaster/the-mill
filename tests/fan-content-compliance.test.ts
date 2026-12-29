@@ -7,6 +7,7 @@ import { BASE_SECURITY_HEADERS, createSiteAuth } from '../server/app/site-auth.m
 import { createHttpRequestHandler } from '../server/app/http-routes.mjs'
 import { bootstrapServerExternalData, ensureCompRulesFile } from '../server/bootstrap-external-data.mjs'
 import { isValidCardImageUrl, SCRYFALL_CARD_BACK_URL } from '../server/decks/card-images.mjs'
+import { buildNameTypeCacheFromRows } from '../server/engine/card-name-filters.mjs'
 import { players, sanitizeCardImageUrl } from '../src/domain/card-lookup.ts'
 import { mountHomescreen } from '../src/features/homescreen.ts'
 import { CARD_BACK_FALLBACK_URL, handleCardBackImageError } from '../src/ui/browser-ux-guards.ts'
@@ -206,5 +207,19 @@ describe('WOTC Fan Content Policy pragmatic compliance', () => {
     } finally {
       rmSync(tempDir, { recursive: true, force: true })
     }
+  })
+
+  it('ignores Art Series (Card // Card) and Jumpstart theme (Card) rows when building chooseCardName type cache from fresh Scryfall imports', () => {
+    const cache = buildNameTypeCacheFromRows([
+      { name: 'Island // Island', type_line: 'Card // Card' },
+      { name: 'Sol Ring // Sol Ring', type_line: 'Card // Card' },
+      { name: 'Cunning', type_line: 'Card' },
+      { name: 'Island', type_line: 'Basic Land — Island' },
+      { name: 'Sol Ring', type_line: 'Artifact' },
+      { name: 'Cunning', type_line: 'Enchantment — Aura' },
+    ])
+    expect(cache.get('island')?.typeLine).toBe('Basic Land — Island')
+    expect(cache.get('sol ring')?.typeLine).toBe('Artifact')
+    expect(cache.get('cunning')?.typeLine).toBe('Enchantment — Aura')
   })
 })

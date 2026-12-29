@@ -27,7 +27,7 @@ jobs:
           cache: npm
 
       - name: Cache bootstrapped card catalog and Comprehensive Rules
-        uses: actions/cache@v4
+        uses: actions/cache@v5
         with:
           path: |
             data/cards.sqlite
