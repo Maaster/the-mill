@@ -31,7 +31,7 @@ export function sanitizeCardImageUrl(
   ) {
     return url
   }
-  if (url.startsWith('https://cards.scryfall.io/')) return url
+  if (url.startsWith('https://cards.scryfall.io/') || url.startsWith('https://backs.scryfall.io/')) return url
   if (url.startsWith('https://example.test/') || url.startsWith('https://example.invalid/')) return url
   if (url.startsWith('blob:')) return url
   return fallback

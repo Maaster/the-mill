@@ -1,6 +1,7 @@
 import { createReadStream, existsSync, statSync } from 'node:fs'
 import { extname, join, resolve, sep } from 'node:path'
 import { getScryfallImageUrl } from '../card-catalog.mjs'
+import { SCRYFALL_CARD_BACK_URL } from '../decks/card-images.mjs'
 import { isCompRulesAvailable, lookupRule, lookupRuleById } from '../comp-rules.mjs'
 import { resolveCatalogCollectionEntry } from '../decks/deck-cards.mjs'
 import { listPlayerProfiles } from '../table/player-profiles.mjs'
@@ -695,6 +696,15 @@ export function createHttpRequestHandler(ctx, testRouteHandler = null) {
       }
       const handled = await testRouteHandler(request, response, requestPath, requestUrl)
       if (handled) return
+    }
+
+    if ((request.method === 'GET' || request.method === 'HEAD') && requestPath === '/card-back.webp') {
+      response.writeHead(302, {
+        ...BASE_SECURITY_HEADERS,
+        Location: SCRYFALL_CARD_BACK_URL,
+        'Cache-Control': 'public, max-age=86400',
+      }).end()
+      return
     }
 
     let filePath = resolve(rootStaticDir, `.${requestPath}`)

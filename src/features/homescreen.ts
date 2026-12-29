@@ -75,6 +75,9 @@ function renderHomescreenTemplate(): string {
         <span class="homescreen-build-date" data-testid="home-build-date">(built ${escapeHtml(FRONTEND_BUILD_DATE)})</span>
         · Backend <strong id="home-backend-version">Connecting…</strong>
       </span>
+      <p class="homescreen-legal-notice" data-testid="fan-content-notice">
+        The Mill is unofficial Fan Content permitted under the <a href="https://company.wizards.com/en/legal/fancontentpolicy" target="_blank" rel="noopener noreferrer">Fan Content Policy</a>. Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. &copy;Wizards of the Coast LLC.
+      </p>
     </footer>
   </div>
 

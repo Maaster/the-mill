@@ -357,12 +357,35 @@
 }
 
 .homescreen-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.5rem;
   padding: 0.65rem 2rem;
   border-top: 1px solid var(--line);
   background: var(--bg-surface);
   font-size: 0.78rem;
   color: var(--muted);
   flex-shrink: 0;
+}
+
+.homescreen-legal-notice {
+  margin: 0;
+  font-size: 0.72rem;
+  line-height: 1.4;
+  color: var(--muted);
+  opacity: 0.85;
+}
+
+.homescreen-legal-notice a {
+  color: inherit;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.homescreen-legal-notice a:hover {
+  color: var(--ink);
 }
 
 .home-modal-dialog .deck-dialog-panel {

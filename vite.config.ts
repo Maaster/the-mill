@@ -3,8 +3,34 @@ import { defineConfig } from 'vite'
 
 const serverPort = process.env.VITE_SERVER_PORT ?? process.env.SOCKET_PORT ?? '3001'
 const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 'utf8'))
+const SCRYFALL_CARD_BACK_URL = 'https://backs.scryfall.io/normal/0/a/0aeebaf5-8c7d-4636-9e82-8c27447861f7.jpg'
+
+function cardBackHotlinkPlugin() {
+  const middleware = (req: { method?: string; url?: string }, res: { writeHead: (status: number, headers: Record<string, string>) => void; end: () => void }, next: () => void) => {
+    const pathname = (req.url ?? '').split('?')[0]
+    if ((req.method === 'GET' || req.method === 'HEAD') && pathname === '/card-back.webp') {
+      res.writeHead(302, {
+        Location: SCRYFALL_CARD_BACK_URL,
+        'Cache-Control': 'public, max-age=86400',
+      })
+      res.end()
+      return
+    }
+    next()
+  }
+  return {
+    name: 'card-back-hotlink-redirect',
+    configureServer(server: { middlewares: { use: (fn: typeof middleware) => void } }) {
+      server.middlewares.use(middleware)
+    },
+    configurePreviewServer(server: { middlewares: { use: (fn: typeof middleware) => void } }) {
+      server.middlewares.use(middleware)
+    },
+  }
+}
 
 export default defineConfig({
+  plugins: [cardBackHotlinkPlugin()],
   define: {
     __FRONTEND_VERSION__: JSON.stringify(pkg.version ?? '0.1.0'),
     __FRONTEND_BUILD_DATE__: JSON.stringify(new Date().toISOString().slice(0, 10)),

@@ -28,13 +28,15 @@ function makeMockCardSvg(url: string): string {
 }
 
 export async function interceptExternalAssets(page: Page): Promise<void> {
-  await page.route('https://cards.scryfall.io/**', async (route) => {
+  const fulfillMockCard = async (route: Parameters<Parameters<Page['route']>[1]>[0]) => {
     await route.fulfill({
       status: 200,
       contentType: 'image/svg+xml',
       body: makeMockCardSvg(route.request().url()),
     })
-  })
+  }
+  await page.route('https://cards.scryfall.io/**', fulfillMockCard)
+  await page.route('https://backs.scryfall.io/**', fulfillMockCard)
   await page.route('https://fonts.googleapis.com/**', (route) => route.abort())
   await page.route('https://fonts.gstatic.com/**', (route) => route.abort())
 }

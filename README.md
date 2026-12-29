@@ -273,3 +273,11 @@ Because all **32,681** digitally feasible cards compile down to the same ~120 sh
 - [`docs/unimplemented-cards.md`](docs/unimplemented-cards.md) & [`docs/silver-bordered-acorn-exclusions.md`](docs/silver-bordered-acorn-exclusions.md) — Documented exclusions
 - [`docs/security-audit.md`](docs/security-audit.md) — Security audit, `SITE_PASSWORD` protection, and internet-hosting threat model
 - [`UNRAID.md`](UNRAID.md) — Unraid and Nginx Proxy Manager deployment guide
+
+---
+
+## Legal & Fan Content Policy
+
+> **The Mill** is unofficial Fan Content permitted under the [Fan Content Policy](https://company.wizards.com/en/legal/fancontentpolicy). Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.
+
+Card data and card-face/card-back imagery are sourced from [Scryfall](https://scryfall.com/), and optional decklist imports connect to [Moxfield](https://moxfield.com/) and [Archidekt](https://archidekt.com/). **The Mill** is an independent, non-commercial project and is not affiliated with, endorsed by, or sponsored by Wizards of the Coast LLC, Scryfall LLC, Moxfield, or Archidekt.
