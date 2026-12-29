@@ -110,5 +110,13 @@ describe('WOTC Fan Content Policy pragmatic compliance', () => {
     for (const phrase of REQUIRED_NOTICE_PHRASES) {
       expect(readme).toContain(phrase)
     }
+
+    const licensePath = join(process.cwd(), 'LICENSE')
+    expect(existsSync(licensePath)).toBe(true)
+    const licenseText = readFileSync(licensePath, 'utf8').replace(/\s+/g, ' ')
+    for (const phrase of REQUIRED_NOTICE_PHRASES) {
+      expect(licenseText).toContain(phrase)
+    }
+    expect(licenseText).toContain('MIT License')
   })
 })

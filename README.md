@@ -281,3 +281,5 @@ Because all **32,681** digitally feasible cards compile down to the same ~120 sh
 > **The Mill** is unofficial Fan Content permitted under the [Fan Content Policy](https://company.wizards.com/en/legal/fancontentpolicy). Not approved/endorsed by Wizards. Portions of the materials used are property of Wizards of the Coast. ©Wizards of the Coast LLC.
 
 Card data and card-face/card-back imagery are sourced from [Scryfall](https://scryfall.com/), and optional decklist imports connect to [Moxfield](https://moxfield.com/) and [Archidekt](https://archidekt.com/). **The Mill** is an independent, non-commercial project and is not affiliated with, endorsed by, or sponsored by Wizards of the Coast LLC, Scryfall LLC, Moxfield, or Archidekt.
+
+Original engine/UI source code and original assets are licensed under the MIT License with an explicit Wizards of the Coast IP carve-out — see [`LICENSE`](LICENSE) for full terms.

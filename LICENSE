@@ -1,0 +1,61 @@
+The Mill — Software License & Fan Content IP Notice
+===================================================
+
+1. Wizards of the Coast Fan Content Policy Notice & IP Carve-Out
+----------------------------------------------------------------
+The Mill is unofficial Fan Content permitted under the Wizards of the Coast
+Fan Content Policy (https://company.wizards.com/en/legal/fancontentpolicy).
+Not approved/endorsed by Wizards. Portions of the materials used are property
+of Wizards of the Coast. ©Wizards of the Coast LLC.
+
+All Magic: The Gathering card names, Oracle text, rules terminology, planes,
+characters, artwork, card backs, symbols, and trademarks referenced or
+accessed by this project remain the exclusive property of Wizards of the Coast
+LLC (and/or their respective third-party licensors). Nothing in this repository
+claims ownership over, or grants any commercial license to, Wizards of the
+Coast intellectual property.
+
+In accordance with the Wizards of the Coast Fan Content Policy:
+  - Any deployment, fork, or distribution of The Mill that incorporates or
+    displays Wizards of the Coast intellectual property MUST remain completely
+    FREE to access, share, and use (no paywalls, paid subscriptions, sales, or
+    commercial licensing for compensation).
+  - Wizards of the Coast and the community may freely view, access, share, and
+    use the Fan Content portions of this project without payment, approval, or
+    mandatory attribution, as required by the Fan Content Policy.
+
+Card catalog metadata and imagery accessed from Scryfall (https://scryfall.com)
+and optional deck imports from Moxfield (https://moxfield.com) and Archidekt
+(https://archidekt.com) remain subject to those services' respective terms of
+use. The Mill is not affiliated with, endorsed by, or sponsored by Wizards of
+the Coast LLC, Scryfall LLC, Moxfield, or Archidekt.
+
+
+2. License for Original Software Code & Original Assets (MIT License)
+---------------------------------------------------------------------
+Subject strictly to Section 1 above (which excludes all Wizards of the Coast
+and third-party intellectual property), the original software source code,
+architecture, UI stylesheets, and original non-WOTC brand/fallback graphics
+created for The Mill are licensed under the MIT License:
+
+Copyright (c) 2026 Christopher Nielsen (Maaster) and The Mill contributors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this original software and associated documentation files (the "Software"),
+to deal in the Software without restriction, including without limitation the
+rights to use, copy, modify, merge, publish, distribute, sublicense, and/or
+sell copies of the original Software (excluding any Wizards of the Coast or
+third-party intellectual property), and to permit persons to whom the Software
+is furnished to do so, subject to the following conditions:
+
+The above copyright notice, Section 1's Fan Content Policy IP Carve-Out, and
+this permission notice shall be included in all copies or substantial portions
+of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
