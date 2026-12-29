@@ -240,6 +240,33 @@ export function redactPendingInteractionsForViewer(turnState, _viewerSeatId = nu
   return publicTurnState
 }
 
+function toInspectableCardSnapshot(card) {
+  if (!card || typeof card !== 'object') return undefined
+  const imageUrl = card.isTransformed && card.backImageUrl
+    ? card.backImageUrl
+    : (card.imageUrl ?? '/card-back.webp')
+  return {
+    id: typeof card.id === 'string' && card.id ? card.id : String(card.name ?? 'card'),
+    name: typeof card.name === 'string' ? card.name : 'Card',
+    type_line: typeof card.type_line === 'string' ? card.type_line : '',
+    scryfall_uri: typeof card.scryfall_uri === 'string' ? card.scryfall_uri : '',
+    imageUrl: typeof imageUrl === 'string' && imageUrl.length > 0 ? imageUrl : '/card-back.webp',
+    ...(typeof card.backImageUrl === 'string' && card.backImageUrl ? { backImageUrl: card.backImageUrl } : {}),
+    ...(card.isTransformed === true ? { isTransformed: true } : {}),
+    ...(typeof card.mana_cost === 'string' ? { mana_cost: card.mana_cost } : {}),
+    ...(Number.isFinite(card.cmc) ? { cmc: card.cmc } : {}),
+    ...(typeof card.oracle_text === 'string' ? { oracle_text: card.oracle_text } : {}),
+    ...(card.power !== undefined ? { power: String(card.power) } : {}),
+    ...(card.toughness !== undefined ? { toughness: String(card.toughness) } : {}),
+    ...(card.loyalty !== undefined ? { loyalty: String(card.loyalty) } : {}),
+    ...(card.defense !== undefined ? { defense: String(card.defense) } : {}),
+    ...(Array.isArray(card.keywords) ? { keywords: card.keywords } : {}),
+    ...(Array.isArray(card.colors) ? { colors: card.colors } : {}),
+    ...(Array.isArray(card.card_faces) ? { card_faces: card.card_faces } : {}),
+    ...(Number.isSafeInteger(card.ownerSeatId) ? { ownerSeatId: card.ownerSeatId } : {}),
+  }
+}
+
 export function redactSeatPendingInteractionsForViewer(seat, {
   canViewSeat,
   canActForSeat,
@@ -290,12 +317,14 @@ export function redactSeatPendingInteractionsForViewer(seat, {
         cards: seat.mainDeck.slice(-Math.max(1, seat.pendingInspectionCount ?? 1))
           .reverse()
           .map((card) => ({
+            id: card.id,
             cardName: card.name,
             imageUrl: card.imageUrl ?? '/card-back.webp',
             isLand: /\bLand\b/i.test(card.type_line ?? ''),
             isCreature: /\bCreature\b/i.test(card.type_line ?? ''),
             isBasicLand: /\bBasic\b/i.test(card.type_line ?? '')
               && /\bLand\b/i.test(card.type_line ?? ''),
+            cardSnapshot: toInspectableCardSnapshot(card),
           })),
         placements: Array(Math.max(1, seat.pendingInspectionCount ?? 1)).fill(null),
         choiceOrder: [],
@@ -322,6 +351,7 @@ export function redactSeatPendingInteractionsForViewer(seat, {
               name: card.name,
               type_line: card.type_line,
               imageUrl: card.imageUrl ?? '/card-back.webp',
+              cardSnapshot: toInspectableCardSnapshot(card),
             }] : []
           })
           : [],

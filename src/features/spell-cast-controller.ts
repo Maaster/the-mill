@@ -40,6 +40,8 @@ import {
   collectSpellTargetChoices,
 } from './spell-cast-targets.ts'
 import {
+  projectBestowedSpellCard,
+  projectCardFaceCharacteristics,
   renderSpellCastTargetButtons,
   resolveSpellFaceSelection,
   spellCastDialogTitle,
@@ -87,6 +89,10 @@ export function createSpellCastController(deps: SpellCastControllerDeps) {
     status: doc.querySelector<HTMLOutputElement>('#rules-cast-status')!,
     closeButton: doc.querySelector<HTMLButtonElement>('#rules-cast-close')!,
   }
+  const castEyebrow = shell.dialog.querySelector<HTMLElement>('.eyebrow')
+  const setCastEyebrow = (group: 'DECISION' | 'TARGETING') => {
+    if (castEyebrow) castEyebrow.textContent = group
+  }
   const castHideCtrl = attachDialogHideControl(
     doc,
     shell.dialog,
@@ -119,6 +125,7 @@ export function createSpellCastController(deps: SpellCastControllerDeps) {
     getActiveCastSourceZone: () => activeCastSourceZone,
     setCostPartList: (parts) => { rulesCastCostPartList = parts },
     getCostPartList: () => rulesCastCostPartList,
+    cardPreview,
   }
 
   function resetCastContext(): void {
@@ -177,13 +184,13 @@ export function createSpellCastController(deps: SpellCastControllerDeps) {
           forgerFoundryExile: await promptDialog.confirm(
             card.name,
             'If this spell uses mana from Forger’s Foundry, exile it instead of putting it into its owner’s graveyard as it resolves?',
-            { confirmLabel: 'Exile on resolve', cancelLabel: 'Put in graveyard', eyebrow: "FORGER'S FOUNDRY" },
+            { confirmLabel: 'Exile on resolve', cancelLabel: 'Put in graveyard', eyebrow: 'DECISION', card },
           ),
         }
       }
     }
 
-    const modalCard = [
+    const rawModalCard = [
       ...getSeats().flatMap((owner) => [
         ...owner.handCards,
         ...(owner.commanderCard ? [owner.commanderCard] : []),
@@ -197,6 +204,29 @@ export function createSpellCastController(deps: SpellCastControllerDeps) {
         ...(owner.pendingCascade?.card ? [owner.pendingCascade.card] : []),
       ]),
     ].find((candidate) => candidate.id === cardId)
+    const modalCard = !rawModalCard
+      ? undefined
+      : options.splitFaceIndex !== undefined && options.fuse !== true
+        ? projectCardFaceCharacteristics(
+          rawModalCard,
+          options.splitFaceIndex,
+          rawModalCard.rulesSpell?.splitFaces?.[options.splitFaceIndex],
+        )
+        : options.adventureFaceIndex !== undefined
+          ? projectCardFaceCharacteristics(
+            rawModalCard,
+            options.adventureFaceIndex,
+            rawModalCard.rulesSpell?.spellFaces?.[options.adventureFaceIndex] ?? rawModalCard.rulesSpell,
+          )
+          : options.modalBackFace === true
+            ? projectCardFaceCharacteristics(
+              rawModalCard,
+              1,
+              rawModalCard.rulesSpell?.modalBackFace ?? rawModalCard.rulesSpell,
+            )
+            : options.roomDoorIndex !== undefined
+              ? projectCardFaceCharacteristics(rawModalCard, options.roomDoorIndex)
+              : rawModalCard
 
     if (modalCard?.rulesSpell?.modeCount && options.modeIndexes) {
       const modeTargets = await collectModeTargets(
@@ -322,60 +352,248 @@ export function createSpellCastController(deps: SpellCastControllerDeps) {
     }
 
     activeControls = populateSpellCastCostControls(costContext, card, sourceZone, normalTargetKind, flags)
-
-    const targetResult = await collectSpellTargetChoices(
-      { shell, controls: activeControls, promptDialog, getSeats, getTurnState, ownedSeat, getSeatDisplayName, showTableNotice },
-      card,
-      targetKind,
-    )
-    if (!targetResult) {
-      onCancel?.()
-      resetCastContext()
-      return
-    }
-    const { choices, promptText } = targetResult
-    shell.prompt.textContent = promptText
-
-    if (targetKind && choices.length === 0 && !card.rulesSpell?.overloadCost && !card.rulesSpell?.bestowCost) {
-      showTableNotice(`There are no legal targets for ${card.name}.`)
-      onCancel?.()
-      resetCastContext()
-      return
-    }
-    if (!targetKind) shell.prompt.textContent = `Choose optional costs for ${card.name}, then cast it.`
-    else if (card.rulesSpell?.overloadCost) {
-      shell.prompt.textContent = `Choose a target, or pay Overload to affect each opponent's creatures.`
-    }
-    if (sourceZone === 'aftermath') {
-      const graveyardFaceCost = card.rulesSpell?.vengeanceCost ?? card.rulesSpell?.aftermathCost
-      const graveyardFaceLabel = card.rulesSpell?.vengeance === true || card.rulesSpell?.vengeanceCost ? 'Vengeance' : 'Aftermath'
-      shell.prompt.textContent = targetKind
-        ? `${shell.prompt.textContent} ${graveyardFaceLabel} cost: ${formatManaCost(graveyardFaceCost)}.`
-        : `Cast the ${graveyardFaceLabel} face of ${card.name} for ${formatManaCost(graveyardFaceCost)}.`
-    }
+    const hasDecisionControls = !shell.optionsContainer.hidden && shell.optionsContainer.childElementCount > 0
 
     shell.title.textContent = spellCastDialogTitle(card.name, sourceZone)
     shell.closeButton.textContent = sourceZone === 'madness' ? 'Put into graveyard' : 'Cancel'
     shell.status.textContent = ''
-    renderSpellCastTargetButtons({
-      shell,
-      controls: activeControls,
-      card,
-      sourceZone,
-      normalTargetKind,
-      choices,
-      getDialogCastOptions,
-      castRuleSpell,
-      onComplete,
-      onCancel,
-      seats: getSeats(),
-      turnState: getTurnState(),
-      getSeatDisplayName,
-      cardPreview,
-    })
-    castHideCtrl.clearHidden()
-    castHideCtrl.supersedeOthers()
-    if (!shell.dialog.open) shell.dialog.showModal()
+
+    const currentDecisionNeedsTargetStep = (): boolean => {
+      if (controlsNeedsNoTarget()) return false
+      return Boolean(targetKind || activeControls.bestow?.checked || activeControls.mutate?.checked)
+    }
+
+    const controlsNeedsNoTarget = (): boolean => {
+      if (activeControls.overload?.checked) return true
+      if (!normalTargetKind && !activeControls.bestow?.checked && !activeControls.mutate?.checked) {
+        return true
+      }
+      const modes = card.rulesSpell?.modes
+      if (activeControls.modes && modes) {
+        const checked = [...activeControls.modes.querySelectorAll<HTMLInputElement>('input:checked')]
+          .map((input) => Number(input.value))
+          .filter((idx) => Number.isInteger(idx) && idx >= 0)
+        const numbered = [...activeControls.modes.querySelectorAll<HTMLInputElement>('input[type="number"][data-mode-index]')]
+          .filter((input) => Number(input.value) > 0)
+          .map((input) => Number(input.dataset.modeIndex))
+          .filter((idx) => Number.isInteger(idx) && idx >= 0)
+        const selected = [...new Set([...checked, ...numbered])]
+        if (
+          selected.length > 0
+          && !activeControls.bestow?.checked
+          && !activeControls.mutate?.checked
+          && selected.every((idx) => !modes[idx]?.targetKind)
+        ) {
+          return true
+        }
+      }
+      return false
+    }
+
+    const openTargetingStep = async (allowBackToDecisions: boolean): Promise<void> => {
+      const effectiveTargetKind = !normalTargetKind && activeControls.bestow?.checked
+        ? 'creature'
+        : targetKind
+      const sourceSpellCard = activeControls.bestow?.checked
+        ? projectBestowedSpellCard(card)
+        : card
+      const targetResult = await collectSpellTargetChoices(
+        { shell, controls: activeControls, promptDialog, getSeats, getTurnState, ownedSeat, getSeatDisplayName, showTableNotice },
+        sourceSpellCard,
+        effectiveTargetKind,
+      )
+      if (!targetResult) {
+        if (allowBackToDecisions) {
+          openDecisionStep()
+          return
+        }
+        onCancel?.()
+        resetCastContext()
+        return
+      }
+      const { choices, promptText } = targetResult
+      if (effectiveTargetKind && choices.length === 0 && !card.rulesSpell?.overloadCost && !card.rulesSpell?.bestowCost) {
+        if (allowBackToDecisions) {
+          openDecisionStep()
+          shell.status.textContent = `There are no legal targets for ${card.name}.`
+          return
+        }
+        showTableNotice(`There are no legal targets for ${card.name}.`)
+        onCancel?.()
+        resetCastContext()
+        return
+      }
+      setCastEyebrow('TARGETING')
+      shell.optionsContainer.hidden = true
+      shell.prompt.textContent = promptText
+      if (sourceZone === 'aftermath') {
+        const graveyardFaceCost = card.rulesSpell?.vengeanceCost ?? card.rulesSpell?.aftermathCost
+        const graveyardFaceLabel = card.rulesSpell?.vengeance === true || card.rulesSpell?.vengeanceCost ? 'Vengeance' : 'Aftermath'
+        shell.prompt.textContent = `${shell.prompt.textContent} ${graveyardFaceLabel} cost: ${formatManaCost(graveyardFaceCost)}.`
+      }
+      shell.status.textContent = ''
+      renderSpellCastTargetButtons({
+        shell,
+        controls: activeControls,
+        card,
+        sourceZone,
+        normalTargetKind: effectiveTargetKind,
+        choices,
+        getDialogCastOptions,
+        castRuleSpell,
+        onComplete,
+        onCancel,
+        seats: getSeats(),
+        turnState: getTurnState(),
+        getSeatDisplayName,
+        cardPreview,
+        onBackToDecisions: allowBackToDecisions ? () => openDecisionStep() : undefined,
+      })
+      castHideCtrl.clearHidden()
+      castHideCtrl.supersedeOthers()
+      if (!shell.dialog.open) shell.dialog.showModal()
+    }
+
+    const openDecisionStep = (): void => {
+      setCastEyebrow('DECISION')
+      shell.optionsContainer.hidden = false
+      shell.dialog.classList.remove('is-blocker-gallery')
+      shell.status.textContent = ''
+      let basePrompt = `Choose casting options for ${card.name}.`
+      if (sourceZone === 'aftermath') {
+        const graveyardFaceCost = card.rulesSpell?.vengeanceCost ?? card.rulesSpell?.aftermathCost
+        const graveyardFaceLabel = card.rulesSpell?.vengeance === true || card.rulesSpell?.vengeanceCost ? 'Vengeance' : 'Aftermath'
+        basePrompt = `Cast the ${graveyardFaceLabel} face of ${card.name} for ${formatManaCost(graveyardFaceCost)}.`
+      }
+      shell.prompt.textContent = basePrompt
+      cardPreview?.clearWithin(shell.targets)
+
+      const primaryBtn = doc.createElement('button')
+      primaryBtn.type = 'button'
+      primaryBtn.className = 'rules-activate-continue rules-cast-target'
+      primaryBtn.dataset.testid = 'cast-decision-continue'
+      const syncPrimaryLabel = () => {
+        primaryBtn.textContent = currentDecisionNeedsTargetStep()
+          ? 'Continue to targets'
+          : `Cast ${card.name}`
+      }
+      syncPrimaryLabel()
+      shell.optionsContainer.onchange = syncPrimaryLabel
+      shell.optionsContainer.oninput = syncPrimaryLabel
+
+      primaryBtn.addEventListener('click', () => {
+        if (activeControls.bestow?.checked && activeControls.awaken?.checked) {
+          shell.status.textContent = 'Choose only one alternate casting cost.'
+          return
+        }
+        if (sourceZone === 'beamMeUp' && !activeControls.beamMeUpCreature?.value) {
+          shell.status.textContent = 'Choose a creature you control to return for Beam me up.'
+          return
+        }
+        if (activeControls.awaken?.checked && !activeControls.awakenLand?.value) {
+          shell.status.textContent = 'Choose a land to target with Awaken.'
+          return
+        }
+        if (currentDecisionNeedsTargetStep()) {
+          if (activeControls.modes && !activeControls.entwine?.checked) {
+            const checkedCount = activeControls.modes.querySelectorAll('input:checked').length
+            const numberedCount = [...activeControls.modes.querySelectorAll<HTMLInputElement>('input[type="number"][data-mode-index]')]
+              .reduce((sum, input) => sum + (Number(input.value) > 0 ? Number(input.value) : 0), 0)
+            const minModes = card.rulesSpell?.modeCount?.min ?? 1
+            if (checkedCount + numberedCount < minModes) {
+              shell.status.textContent = minModes <= 1
+                ? 'Choose a mode before selecting targets.'
+                : `Choose at least ${minModes} modes before selecting targets.`
+              return
+            }
+          }
+          void openTargetingStep(true)
+          return
+        }
+        const awakenOnlyTarget = activeControls.awaken?.checked
+          && activeControls.awakenLand?.value
+          && activeControls.awakenLand.dataset.separate !== 'true'
+          ? { targetCardId: activeControls.awakenLand.value }
+          : {}
+        castRuleSpell(card.id, awakenOnlyTarget, getDialogCastOptions(), onComplete, onCancel)
+      })
+      shell.targets.replaceChildren(primaryBtn)
+      castHideCtrl.clearHidden()
+      castHideCtrl.supersedeOthers()
+      if (!shell.dialog.open) shell.dialog.showModal()
+    }
+
+    const usesPrePromptTargetPicker = Boolean(
+      card.rulesSpell?.targetCount || card.rulesSpell?.pairedTargetRequirements,
+    )
+    if (usesPrePromptTargetPicker && targetKind) {
+      const targetResult = await collectSpellTargetChoices(
+        { shell, controls: activeControls, promptDialog, getSeats, getTurnState, ownedSeat, getSeatDisplayName, showTableNotice },
+        card,
+        targetKind,
+      )
+      if (!targetResult) {
+        onCancel?.()
+        resetCastContext()
+        return
+      }
+      setCastEyebrow(hasDecisionControls ? 'DECISION' : 'TARGETING')
+      shell.optionsContainer.hidden = !hasDecisionControls
+      shell.prompt.textContent = targetResult.promptText
+      shell.status.textContent = ''
+      renderSpellCastTargetButtons({
+        shell,
+        controls: activeControls,
+        card,
+        sourceZone,
+        normalTargetKind: targetKind,
+        choices: targetResult.choices,
+        getDialogCastOptions,
+        castRuleSpell,
+        onComplete,
+        onCancel,
+        seats: getSeats(),
+        turnState: getTurnState(),
+        getSeatDisplayName,
+        cardPreview,
+      })
+      castHideCtrl.clearHidden()
+      castHideCtrl.supersedeOthers()
+      if (!shell.dialog.open) shell.dialog.showModal()
+      return
+    }
+
+    if (hasDecisionControls) {
+      openDecisionStep()
+      return
+    }
+
+    if (!targetKind) {
+      setCastEyebrow('DECISION')
+      shell.prompt.textContent = `Cast ${card.name}.`
+      renderSpellCastTargetButtons({
+        shell,
+        controls: activeControls,
+        card,
+        sourceZone,
+        normalTargetKind,
+        choices: [],
+        getDialogCastOptions,
+        castRuleSpell,
+        onComplete,
+        onCancel,
+        seats: getSeats(),
+        turnState: getTurnState(),
+        getSeatDisplayName,
+        cardPreview,
+      })
+      castHideCtrl.clearHidden()
+      castHideCtrl.supersedeOthers()
+      if (!shell.dialog.open) shell.dialog.showModal()
+      return
+    }
+
+    await openTargetingStep(false)
   }
 
   function openRulesCastDialog(

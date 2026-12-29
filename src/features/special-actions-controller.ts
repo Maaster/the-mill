@@ -14,6 +14,13 @@ import type {
 } from '../models.ts'
 import type { TableSocket } from '../services/socket.ts'
 import type { createAutoTapDialogController } from '../ui/auto-tap-dialog.ts'
+import {
+  attachCardViewPreview,
+  createCardImageElement,
+  formatCardStatsMeta,
+  resolveCardImageUrl,
+} from '../ui/card-view.ts'
+import { attachDialogHideControl, type DialogGalleryContext } from '../ui/decision-dialog-chrome.ts'
 import { tryAutoTapForManaCost } from './action-declaration-pipeline.ts'
 
 export type SpecialActionsControllerDeps = {
@@ -27,6 +34,7 @@ export type SpecialActionsControllerDeps = {
   showTableNotice: (message: string, state?: 'error' | 'success') => void
   getLandManaAbilityChoices: (card: BattlefieldCard | undefined) => LandManaAbilityOption[]
   isLandManaOptionAvailable: (cardId: string, option: LandManaAbilityOption) => boolean
+  galleryContext?: DialogGalleryContext
 }
 
 function openDialog(dialog: HTMLDialogElement): void {
@@ -47,15 +55,19 @@ export function createSpecialActionsController(deps: SpecialActionsControllerDep
     doc,
     socket,
     autoTapDialog,
+    getSeats,
     getTurnState,
     ownedSeat,
+    getSeatDisplayName,
     showTableNotice,
     getLandManaAbilityChoices,
     isLandManaOptionAvailable,
+    galleryContext,
   } = deps
 
   const specialActionsBar = doc.querySelector<HTMLElement>('#special-actions-bar')!
   const camouflageDialog = doc.querySelector<HTMLDialogElement>('#camouflage-piles-dialog')!
+  const camouflageTitle = doc.querySelector<HTMLElement>('#camouflage-piles-title')
   const camouflageForm = doc.querySelector<HTMLFormElement>('#camouflage-piles-form')!
   const camouflageSummary = doc.querySelector<HTMLParagraphElement>('#camouflage-piles-summary')!
   const camouflageList = doc.querySelector<HTMLDivElement>('#camouflage-piles-list')!
@@ -63,6 +75,14 @@ export function createSpecialActionsController(deps: SpecialActionsControllerDep
   const camouflageCloseButton = doc.querySelector<HTMLButtonElement>('#camouflage-piles-close')!
   const camouflageCancelButton = doc.querySelector<HTMLButtonElement>('#camouflage-piles-cancel')!
   const camouflageSubmitButton = doc.querySelector<HTMLButtonElement>('#camouflage-piles-submit')!
+
+  const camouflageHideCtrl = attachDialogHideControl(
+    doc,
+    camouflageDialog,
+    () => camouflageTitle?.textContent ?? 'Assign Blocker Piles',
+    { cardPreview: galleryContext?.cardPreview },
+  )
+  camouflageCloseButton.parentElement?.insertBefore(camouflageHideCtrl.hideButton, camouflageCloseButton)
 
   let autoOpenedCamouflageKey: string | null = null
   let isSubmittingCamouflage = false
@@ -162,6 +182,7 @@ export function createSpecialActionsController(deps: SpecialActionsControllerDep
   }
 
   function renderCamouflageDialog(turnState: TurnState, mineSeat: SeatSnapshot): number {
+    galleryContext?.cardPreview?.clearWithin(camouflageList)
     const pileCount = getCamouflageAttackerCount(turnState, mineSeat.id)
     camouflageSummary.textContent = pileCount > 0
       ? `Divide your blocking creatures into ${pileCount} pile${pileCount === 1 ? '' : 's'} (one per attacking creature). Each pile will be assigned at random to a different attacker.`
@@ -178,15 +199,49 @@ export function createSpecialActionsController(deps: SpecialActionsControllerDep
       empty.textContent = 'You have no untapped creatures available to block. Confirm to submit empty piles.'
       camouflageList.replaceChildren(empty)
     } else {
+      const seats = getSeats()
       const rows = eligibleCreatures.map((creature, index) => {
         const row = doc.createElement('div')
-        row.className = 'camouflage-blocker-row'
+        row.className = 'camouflage-blocker-row unified-divide-row'
         row.dataset.blockerCardId = creature.id
 
+        const info = doc.createElement('span')
+        info.className = 'unified-divide-target-info'
+        const imgUrl = resolveCardImageUrl(creature)
+        info.append(createCardImageElement(doc, {
+          imageUrl: imgUrl,
+          alt: creature.name,
+          className: 'unified-divide-thumb',
+        }))
+
         const selectId = `camouflage-pile-select-${index}`
+        const textWrap = doc.createElement('span')
+        textWrap.className = 'unified-divide-text'
         const label = doc.createElement('label')
         label.htmlFor = selectId
+        label.className = 'unified-divide-name'
         label.textContent = creature.name
+        textWrap.append(label)
+        const statsMeta = formatCardStatsMeta(creature, { maxKeywords: 2 })
+        if (statsMeta) {
+          const meta = doc.createElement('span')
+          meta.className = 'unified-divide-owner'
+          meta.textContent = statsMeta
+          textWrap.append(meta)
+        }
+        info.append(textWrap)
+
+        attachCardViewPreview({
+          element: row,
+          cardPreview: galleryContext?.cardPreview,
+          imageUrl: imgUrl,
+          name: creature.name,
+          inspectCard: creature,
+          seats,
+          turnState,
+          getSeatDisplayName,
+          zoneLabel: `Battlefield · ${getSeatDisplayName(mineSeat)}`,
+        })
 
         const select = doc.createElement('select')
         select.id = selectId
@@ -196,10 +251,11 @@ export function createSpecialActionsController(deps: SpecialActionsControllerDep
           select.append(new Option(`Pile ${pileIndex + 1}`, String(pileIndex)))
         }
 
-        row.append(label, select)
+        row.append(info, select)
         return row
       })
       camouflageList.replaceChildren(...rows)
+      galleryContext?.cardPreview?.refresh?.()
     }
 
     camouflageSubmitButton.disabled = !socket.connected || pileCount === 0 || isSubmittingCamouflage
@@ -212,10 +268,14 @@ export function createSpecialActionsController(deps: SpecialActionsControllerDep
     if (!mineSeat) return
     const pileCount = renderCamouflageDialog(turnState, mineSeat)
     if (pileCount === 0) return
+    camouflageHideCtrl.clearHidden()
+    camouflageHideCtrl.supersedeOthers()
     openDialog(camouflageDialog)
   }
 
   function closeCamouflageDialog(): void {
+    camouflageHideCtrl.clearHidden()
+    galleryContext?.cardPreview?.clearWithin(camouflageList)
     closeDialog(camouflageDialog)
   }
 
@@ -354,7 +414,7 @@ export function createSpecialActionsController(deps: SpecialActionsControllerDep
       buttons.push(button)
 
       const key = `${turnState.turnNumber}:${turnState.combatPhaseNumber ?? 0}:${mineSeat.id}`
-      if (autoOpenedCamouflageKey !== key && !camouflageDialog.open) {
+      if (autoOpenedCamouflageKey !== key && !camouflageDialog.open && !camouflageHideCtrl.isTemporarilyHidden()) {
         autoOpenedCamouflageKey = key
         openCamouflageDialog()
       }

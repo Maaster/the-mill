@@ -61,11 +61,13 @@ export type InspectionResolution = {
 }
 
 export type InspectedCard = {
+  id?: string
   cardName: string
   imageUrl: string
   isLand?: boolean
   isCreature?: boolean
   isBasicLand?: boolean
+  cardSnapshot?: ZoneCardSnapshot
 }
 
 export type PendingInspection = {
@@ -107,8 +109,10 @@ export type PendingLandcycling = {
   destination?: 'hand' | 'libraryTop' | 'battlefield' | 'battlefieldTapped' | 'exileLinked' | 'graveyard'
   searchKind?: LandSearchKind
   searchValue?: string
-  cards: { id: string; name: string; type_line: string; imageUrl: string }[]
+  cards: { id: string; name: string; type_line: string; imageUrl: string; cardSnapshot?: ZoneCardSnapshot }[]
 }
+
+export type DecisionUiGroup = 'targeting' | 'decision' | 'search'
 
 // A generic player decision from the effect engine (server/engine/decisions.mjs).
 export type EffectDecision =
@@ -119,7 +123,7 @@ export type EffectDecision =
     prompt: string
     min: number
     max: number
-    options: { id: string; name: string; seatId: number; imageUrl?: string }[]
+    options: { id: string; name: string; seatId: number; imageUrl?: string; cardSnapshot?: ZoneCardSnapshot; zone?: string }[]
   }
   | {
     type: 'chooseMode'
@@ -136,9 +140,28 @@ export type EffectDecision =
     optional: boolean
     options: { seatId: number; name: string }[]
   }
-  | { type: 'chooseOption'; chooserSeatId: number; prompt: string; cardPreviewByName?: true; options: { value: string; label: string; imageUrl?: string; cardName?: string }[] }
+  | {
+    type: 'chooseOption'
+    chooserSeatId: number
+    prompt: string
+    cardPreviewByName?: true
+    options: {
+      value: string
+      label: string
+      imageUrl?: string
+      cardName?: string
+      cardSnapshot?: ZoneCardSnapshot
+      seatId?: number
+      zone?: string
+    }[]
+  }
   | { type: 'chooseNumber'; chooserSeatId: number; prompt: string; min: number; max: number }
-  | { type: 'orderObjects'; chooserSeatId: number; prompt: string; options: { id: string; name: string; imageUrl?: string }[] }
+  | {
+    type: 'orderObjects'
+    chooserSeatId: number
+    prompt: string
+    options: { id: string; name: string; imageUrl?: string; cardSnapshot?: ZoneCardSnapshot; seatId?: number; zone?: string }[]
+  }
   | {
     type: 'distribute'
     chooserSeatId: number
@@ -146,13 +169,21 @@ export type EffectDecision =
     total: number
     minEach: number
     upTo?: boolean
-    options: { value: string; label: string }[]
+    options: {
+      value: string
+      label: string
+      imageUrl?: string
+      cardName?: string
+      cardSnapshot?: ZoneCardSnapshot
+      seatId?: number
+      zone?: string
+    }[]
   }
   | {
     type: 'look'
     chooserSeatId: number
     prompt: string
-    cards: { id: string; name: string; seatId: number; imageUrl?: string }[]
+    cards: { id: string; name: string; seatId: number; imageUrl?: string; cardSnapshot?: ZoneCardSnapshot; zone?: string }[]
   }
   | {
     type: 'chooseName'
@@ -162,6 +193,7 @@ export type EffectDecision =
     excludeLandNames: boolean
     suggestions: string[]
     suggestionCards?: { name: string; imageUrl: string }[]
+    suggestionCardSnapshots?: Record<string, ZoneCardSnapshot>
     cardNameFilter?: string
     excludeCreatureTypes?: string[]
   }
@@ -194,6 +226,7 @@ export type PendingKeywordChoice = {
   sourceCardName: string
   instructionIndex: number
   procedureId?: string
+  uiGroup?: DecisionUiGroup
   decision?: EffectDecision
   candidateCards?: {
     id: string
@@ -272,6 +305,15 @@ export type SeatSnapshot = {
   // Opponent hexproof bypass flags (Arcane Lighthouse, Detection Tower, Shadowspear, etc.).
   canIgnoreOpponentHexproof?: boolean
   canIgnoreOpponentNoncreatureHexproof?: boolean
+  canIgnoreOpponentPlayerHexproof?: boolean
+  playerHasShroud?: boolean
+  playerHasHexproof?: boolean
+  playerProtectionFromOpponents?: boolean
+  playerProtections?: Array<string | Record<string, unknown>>
+  playerHexproofFrom?: string[]
+  playerHexproofFromColors?: string[]
+  creaturesCantBeTargetedByColorSpells?: string[]
+  controlsTomikLandShield?: boolean
   // Opening-hand Serum Powder mulligan availability (visible only to the hand's viewer).
   canSerumPowderMulligan?: boolean
   // Threefold Signal static: 3-color spells have Replicate {3}.
@@ -608,6 +650,7 @@ export type TurnState = CombatState & {
   camouflageActiveThisTurn?: boolean
   camouflageSubmittedDefenderSeatIds?: number[]
   camouflagePendingDefenderSeatIds?: number[]
+  peaceTalksActive?: boolean
   gameOver?: boolean
   winnerSeatId?: number | null
   subgameDepth?: number

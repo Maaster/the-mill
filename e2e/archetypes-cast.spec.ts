@@ -40,6 +40,7 @@ test.describe('Cast Dialog Archetypes (#346 — #1, #3, #4, #6, #7, #8, #10 & TR
     await expect(castDialog).toBeVisible()
     await expect(castDialog.locator('#rules-cast-x-value')).toBeVisible()
     await castDialog.locator('#rules-cast-x-value').fill('3')
+    await castDialog.locator('[data-testid="cast-decision-continue"]').click()
     await castDialog.getByRole('button', { name: /Grizzly Bears/i }).click()
 
     await expect(castDialog).toBeHidden()
@@ -135,10 +136,10 @@ test.describe('Cast Dialog Archetypes (#346 — #1, #3, #4, #6, #7, #8, #10 & TR
 
     await page.locator('[data-testid="player-hand-cards"] img[alt="Lightning Bolt"]').click()
     await expect(castDialog).toBeVisible()
-    // Hexproof player refused.
-    await castDialog.getByRole('button', { name: /Bob \(20 life\)/i }).click()
-    await expect(castDialog).toBeVisible()
-    await expect(castDialog.locator('#rules-cast-status')).not.toBeEmpty()
+    // Hexproof player (Aegis of the Gods) is filtered out from TARGETING choices at cast time.
+    await expect(castDialog.locator('.player-target-card[data-target-seat-id="2"]')).toHaveCount(0)
+    await expect(castDialog.locator('.player-target-card[data-target-seat-id="1"]')).toHaveCount(1)
+    await expect(castDialog.getByRole('button', { name: /Bob \(20 life\)/i })).toHaveCount(0)
 
     // Non-Flagbearer creature refused while Coalition Honor Guard is on the battlefield.
     await castDialog.getByRole('button', { name: /Grizzly Bears/i }).click()
@@ -211,13 +212,13 @@ test.describe('Cast Dialog Archetypes (#346 — #1, #3, #4, #6, #7, #8, #10 & TR
     await expect(castDialog).toBeHidden()
     await expect(page.locator('[data-testid="stack-item"]').first()).toContainText('Fiery Confluence')
 
-    // Selesnya Charm: radio modes including untargeted Knight token mode.
+    // Selesnya Charm: radio modes including untargeted Knight token mode casts directly from DECISION.
     await page.locator('[data-testid="player-hand-cards"] img[alt="Selesnya Charm"]').click()
     await expect(castDialog).toBeVisible()
     const radios = castDialog.locator('#rules-cast-mode-options input[type="radio"]')
     await expect(radios).toHaveCount(3)
     await radios.nth(2).check()
-    await castDialog.getByRole('button', { name: /No target/i }).click()
+    await castDialog.getByRole('button', { name: /Cast Selesnya Charm/i }).click()
     await expect(castDialog).toBeHidden()
     await expect(page.locator('[data-testid="stack-item"]').first()).toContainText('Selesnya Charm')
   })
@@ -285,6 +286,7 @@ test.describe('Cast Dialog Archetypes (#346 — #1, #3, #4, #6, #7, #8, #10 & TR
     await castDialog.getByRole('radio', { name: /Discard a card/i }).check()
     await expect(castDialog.locator('#rules-cast-cost-parts')).toContainText('Forest')
     await castDialog.locator('#rules-cast-cost-parts label', { hasText: 'Forest' }).locator('input[type="checkbox"]').check()
+    await castDialog.locator('[data-testid="cast-decision-continue"]').click()
     await castDialog.getByRole('button', { name: /Giant Spider/i }).click()
     await expect(castDialog).toBeHidden()
     await expect(page.locator('[data-testid="stack-item"]').first()).toContainText('Bone Shards')
@@ -319,6 +321,7 @@ test.describe('Cast Dialog Archetypes (#346 — #1, #3, #4, #6, #7, #8, #10 & TR
     await page.locator('[data-testid="player-hand-cards"] img[alt="Snuff Out"]').click()
     await expect(castDialog).toBeVisible()
     await castDialog.locator('#rules-cast-cost-alternative input[value="0"]').check()
+    await castDialog.locator('[data-testid="cast-decision-continue"]').click()
     await castDialog.getByRole('button', { name: /Grizzly Bears/i }).click()
     await expect(castDialog).toBeVisible()
     await expect(castDialog.locator('#rules-cast-status')).toContainText(/not available/i)
@@ -344,6 +347,7 @@ test.describe('Cast Dialog Archetypes (#346 — #1, #3, #4, #6, #7, #8, #10 & TR
     await page.locator('[data-testid="player-hand-cards"] img[alt="Snuff Out"]').click()
     await expect(castDialog).toBeVisible()
     await castDialog.locator('#rules-cast-cost-alternative input[value="0"]').check()
+    await castDialog.locator('[data-testid="cast-decision-continue"]').click()
     await castDialog.getByRole('button', { name: /Grizzly Bears/i }).click()
     await expect(castDialog).toBeHidden()
     await expect(page.locator('[data-testid="stack-item"]').first()).toContainText('Snuff Out')
@@ -616,12 +620,15 @@ test.describe('Cast Dialog Archetypes (#346 — #1, #3, #4, #6, #7, #8, #10 & TR
     await expect(castDialog).toBeVisible()
 
     // Without kicker: Divination (MV 3) is rejected.
+    await castDialog.locator('[data-testid="cast-decision-continue"]').click()
     await castDialog.getByRole('button', { name: /Divination \(Bob\)/i }).click()
     await expect(castDialog).toBeVisible()
     await expect(castDialog.locator('#rules-cast-status')).toContainText(/not a legal target/i)
 
-    // With kicker {1}{U}: succeeds and targets Divination on the stack.
+    // Return to DECISION step, check kicker {1}{U}, then target Divination on the stack.
+    await castDialog.locator('[data-testid="cast-back-to-decisions"]').click()
     await castDialog.getByRole('checkbox', { name: /Pay Kicker: \{1\}\{U\}/i }).check()
+    await castDialog.locator('[data-testid="cast-decision-continue"]').click()
     await castDialog.getByRole('button', { name: /Divination \(Bob\)/i }).click()
     await expect(castDialog).toBeHidden()
     const topStack = page.locator('[data-testid="stack-item"]').first()

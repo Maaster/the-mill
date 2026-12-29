@@ -41,6 +41,7 @@ test.describe('Automated UI Interaction Archetypes (#346)', () => {
     const kickerCheckbox = castDialog.getByRole('checkbox', { name: /Pay Kicker: \{1\}\{U\}/i })
     await expect(kickerCheckbox).toBeVisible()
     await kickerCheckbox.check()
+    await castDialog.locator('[data-testid="cast-decision-continue"]').click()
     await castDialog.getByRole('button', { name: /Sol Ring/i }).click()
 
     await expect(page.locator('[data-testid="stack-panel"]')).toBeVisible()

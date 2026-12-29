@@ -18,6 +18,7 @@ export type CardViewPreview = {
     getInspectData?: () => CardInspectData | null,
   ): void
   clearWithin(container: HTMLElement): void
+  refresh?(): void
 }
 
 export type CardImageLike = {
@@ -190,14 +191,16 @@ export function attachCardViewPreview(opts: {
   } = opts
   if (!cardPreview || !imageUrl || disabled) return
 
+  const defaultSeatName = (seat: Pick<SeatSnapshot, 'id' | 'playerName'>) =>
+    seat.playerName?.trim() || `Player ${seat.id}`
   const resolver = getInspectData !== undefined
     ? getInspectData ?? undefined
-    : inspectCard && seats && turnState && getSeatDisplayName
+    : inspectCard
       ? () => buildCardInspectData(
         inspectCard,
-        typeof seats === 'function' ? seats() : seats,
-        typeof turnState === 'function' ? turnState() : turnState,
-        getSeatDisplayName,
+        seats ? (typeof seats === 'function' ? seats() : seats) : [],
+        turnState ? (typeof turnState === 'function' ? turnState() : turnState) : ({ stack: [] } as unknown as TurnState),
+        getSeatDisplayName ?? defaultSeatName,
         zoneLabel,
       )
       : undefined

@@ -119,8 +119,10 @@ export function createAbilityActivationController(deps: AbilityActivationControl
     if (preselectedAbilityIndex !== undefined && abilities.some((entry) => entry.index === preselectedAbilityIndex)) {
       abilityIndex = preselectedAbilityIndex
     } else if (abilities.length > 1) {
+      if (card) activationDialog.open(card.name, 'DECISION')
       const selectedIndex = await activationDialog.ask({
         kind: 'one',
+        eyebrow: 'DECISION',
         question: 'Choose an ability:',
         options: abilities.map((entry) => getActivatedAbilityContextMenuLabel(entry.ability, card?.name)),
       })

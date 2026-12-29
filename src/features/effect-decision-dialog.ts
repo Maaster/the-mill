@@ -8,8 +8,11 @@ import type {
   SeatSnapshot,
   ServerResponse,
 } from '../models.ts'
+import type { CardInspectData, InspectableCard } from '../domain/card-inspect-model.ts'
 import { sanitizeCardImageUrl } from '../domain/card-lookup.ts'
+import { attachCardViewPreview } from '../ui/card-view.ts'
 import { attachDialogHideControl, type DialogGalleryContext } from '../ui/decision-dialog-chrome.ts'
+import { createTargetGalleryTile } from '../ui/target-gallery.ts'
 import {
   createChoiceButton,
   PENDING_KEYWORD_CHOICE_RENDERERS,
@@ -17,8 +20,18 @@ import {
 import { socket } from '../services/socket.ts'
 
 export type LibraryCardPreview = {
-  attach(element: HTMLElement, imageUrl: string, name: string): void
-  setHoveredCard(element: HTMLElement, imageUrl: string, name: string): void
+  attach(
+    element: HTMLElement,
+    imageUrl: string,
+    name: string,
+    getInspectData?: () => CardInspectData | null,
+  ): void
+  setHoveredCard(
+    element: HTMLElement,
+    imageUrl: string,
+    name: string,
+    getInspectData?: () => CardInspectData | null,
+  ): void
   clearWithin(container: HTMLElement): void
   refresh(): void
 }
@@ -61,8 +74,16 @@ export function createEffectDecisionDialog(deps: EffectDecisionDialogDeps) {
   let isResolvingDiscover = false
 
   const discoverDialog = document.querySelector<HTMLDialogElement>('#discover-dialog')!
+  const discoverEyebrow = discoverDialog.querySelector<HTMLElement>('.eyebrow')
   const discoverTitle = document.querySelector<HTMLHeadingElement>('#discover-title')!
   const discoverCloseButton = document.querySelector<HTMLButtonElement>('#discover-close')!
+  const discoverHideCtrl = attachDialogHideControl(
+    document,
+    discoverDialog,
+    () => discoverTitle.textContent ?? 'Decision',
+    { cardPreview },
+  )
+  discoverCloseButton.parentElement?.insertBefore(discoverHideCtrl.hideButton, discoverCloseButton)
   const discoverForm = document.querySelector<HTMLFormElement>('#discover-form')!
   const discoverManaValue = document.querySelector<HTMLInputElement>('#discover-mana-value')!
   const discoverStatus = document.querySelector<HTMLOutputElement>('#discover-status')!
@@ -76,6 +97,7 @@ export function createEffectDecisionDialog(deps: EffectDecisionDialogDeps) {
   const discoverSubmitButton = discoverForm.querySelector<HTMLButtonElement>('button[type="submit"]')!
 
   const keywordChoiceDialog = document.querySelector<HTMLDialogElement>('#keyword-choice-dialog')!
+  const keywordChoiceEyebrow = keywordChoiceDialog.querySelector<HTMLElement>('.eyebrow')
   const keywordChoiceTitle = document.querySelector<HTMLHeadingElement>('#keyword-choice-title')!
   const keywordChoicePrompt = document.querySelector<HTMLOutputElement>('#keyword-choice-prompt')!
   const keywordChoiceOptions = document.querySelector<HTMLDivElement>('#keyword-choice-options')!
@@ -138,6 +160,15 @@ export function createEffectDecisionDialog(deps: EffectDecisionDialogDeps) {
       keywordChoiceOptions.replaceChildren()
       return
     }
+    const uiGroup = pending.uiGroup ?? 'decision'
+    if (keywordChoiceEyebrow) {
+      keywordChoiceEyebrow.textContent = uiGroup === 'targeting'
+        ? 'TARGETING'
+        : uiGroup === 'search'
+          ? 'SEARCH'
+          : 'DECISION'
+    }
+    keywordChoiceDialog.classList.toggle('unified-search-dialog', uiGroup === 'search')
     keywordChoiceTitle.textContent = formatKeywordChoiceTitle(pending)
     keywordChoicePrompt.textContent = pending.kind === 'effect-decision'
       ? pending.decision?.prompt ?? 'Make a choice.'
@@ -155,31 +186,15 @@ export function createEffectDecisionDialog(deps: EffectDecisionDialogDeps) {
       ? pending.decision : null
     const choiceRenderer = castOffer ? undefined : PENDING_KEYWORD_CHOICE_RENDERERS[pending.kind]
     if (castOffer) {
-      // An effect lets you cast one of these spells now; the cast goes through
-      // the normal cast dialog.
+      const seats = galleryContext?.getSeats() ?? []
+      const turnState = galleryContext?.getTurnState()
+      const getSeatDisplayName = galleryContext?.getSeatDisplayName
       const hasImages = castOffer.options.some((option) => Boolean(option.spellCard?.imageUrl))
-      const castButtons: HTMLElement[] = []
+      const castTiles: HTMLElement[] = []
       for (const option of castOffer.options) {
-        const button = document.createElement('button')
-        button.type = 'button'
         const label = option.free ? `Cast ${option.name} without paying its mana cost` : `Cast ${option.name}`
         const imageUrl = option.spellCard?.imageUrl
-        if (hasImages && imageUrl) {
-          button.className = 'decision-card-choice landcycling-card-choice'
-          const image = document.createElement('img')
-          image.src = sanitizeCardImageUrl(imageUrl)
-          image.alt = ''
-          image.loading = 'lazy'
-          const caption = document.createElement('span')
-          caption.textContent = label
-          button.append(image, caption)
-          cardPreview?.attach(button, imageUrl, option.name)
-        } else {
-          button.className = 'rules-cast-target'
-          button.textContent = label
-        }
-        button.disabled = isResolvingKeywordChoice
-        button.addEventListener('click', () => {
+        const onCastClick = () => {
           if (isResolvingKeywordChoice) return
           isResolvingKeywordChoice = true
           renderKeywordChoice()
@@ -194,21 +209,44 @@ export function createEffectDecisionDialog(deps: EffectDecisionDialogDeps) {
             renderKeywordChoice()
             onStateChange()
           })
-        })
-        castButtons.push(button)
+        }
+        if (hasImages && imageUrl && option.spellCard) {
+          const ownerSeat = seats.find((s) => s.id === option.seatId)
+          const ownerLabel = ownerSeat && getSeatDisplayName ? getSeatDisplayName(ownerSeat) : undefined
+          const tile = createTargetGalleryTile({
+            doc: document,
+            card: option.spellCard,
+            ownerLabel,
+            ariaLabel: label,
+            onSelect: onCastClick,
+            cardPreview,
+            seats,
+            turnState,
+            getSeatDisplayName,
+            zoneLabel: option.zone,
+          })
+          tile.disabled = isResolvingKeywordChoice
+          castTiles.push(tile)
+        } else {
+          const btn = document.createElement('button')
+          btn.type = 'button'
+          btn.className = 'rules-cast-target'
+          btn.textContent = label
+          btn.disabled = isResolvingKeywordChoice
+          btn.addEventListener('click', onCastClick)
+          castTiles.push(btn)
+        }
       }
       if (hasImages) {
         const grid = document.createElement('div')
-        grid.className = 'decision-card-grid landcycling-card-choices'
-        grid.append(...castButtons)
+        grid.className = 'combat-attacker-gallery'
+        grid.setAttribute('role', 'group')
+        grid.setAttribute('aria-label', 'Offered spells (hold Ctrl to inspect)')
+        grid.append(...castTiles)
         buttons.push(grid)
       } else {
-        buttons.push(...castButtons)
+        buttons.push(...castTiles)
       }
-      // A spell that must be cast if able can only be declined when the server
-      // determines no offered option is legally castable on the live board
-      // (`canDeclineMustCast === true`). Fall back to the static summary check
-      // only when `canDeclineMustCast` is undefined in synthetic unit tests.
       const canDeclineMustCast = typeof castOffer.canDeclineMustCast === 'boolean'
         ? castOffer.canDeclineMustCast
         : castOffer.options.every((option) => !option.free || spellSummaryMayBeUnplayable(option.spellCard.rulesSpell))
@@ -216,9 +254,25 @@ export function createEffectDecisionDialog(deps: EffectDecisionDialogDeps) {
         addButton(castOffer.mustCast ? 'It can’t be cast' : 'Decline', 'decline')
       }
     } else if (choiceRenderer) {
-      buttons.push(...choiceRenderer(pending, submitKeywordChoice, isResolvingKeywordChoice, (element, imageUrl, name) => {
-        cardPreview?.attach(element, imageUrl, name)
-      }, galleryContext))
+      buttons.push(...choiceRenderer(
+        pending,
+        submitKeywordChoice,
+        isResolvingKeywordChoice,
+        (element, imageUrl, name, inspectCard, zoneLabel) => {
+          attachCardViewPreview({
+            element,
+            cardPreview,
+            imageUrl,
+            name,
+            inspectCard,
+            seats: galleryContext?.getSeats,
+            turnState: galleryContext?.getTurnState,
+            getSeatDisplayName: galleryContext?.getSeatDisplayName,
+            zoneLabel,
+          })
+        },
+        galleryContext,
+      ))
     } else {
       for (const card of pending.candidateCards ?? []) addButton(card.name, card.id)
     }
@@ -228,16 +282,35 @@ export function createEffectDecisionDialog(deps: EffectDecisionDialogDeps) {
     cardPreview?.refresh()
   }
 
-  function showDiscoverCard(card: { imageUrl: string; name: string; type_line: string }): void {
+  function showDiscoverCard(card: InspectableCard): void {
+    if (discoverEyebrow) discoverEyebrow.textContent = 'DECISION'
     discoverForm.hidden = true
     discoverResult.hidden = false
-    discoverCardImage.src = sanitizeCardImageUrl(card.imageUrl)
+    const safeUrl = sanitizeCardImageUrl(card.imageUrl)
+    discoverCardImage.src = safeUrl
     discoverCardImage.alt = card.name
     discoverCardName.textContent = card.name
-    discoverCardType.textContent = card.type_line
+    const owner = ownedSeat()
+    const ownerName = owner && galleryContext?.getSeatDisplayName
+      ? galleryContext.getSeatDisplayName(owner)
+      : owner?.playerName
+    discoverCardType.textContent = [ownerName, card.type_line, 'Exile'].filter(Boolean).join(' · ')
     discoverChoices.hidden = false
     discoverChoiceButtons.forEach((button) => { button.disabled = isResolvingDiscover })
     discoverCloseButton.disabled = true
+    discoverCloseButton.hidden = true
+    cardPreview?.clearWithin(discoverResult)
+    attachCardViewPreview({
+      element: discoverResult,
+      cardPreview,
+      imageUrl: safeUrl,
+      name: card.name,
+      inspectCard: card,
+      seats: galleryContext?.getSeats,
+      turnState: galleryContext?.getTurnState,
+      getSeatDisplayName: galleryContext?.getSeatDisplayName,
+      zoneLabel: 'Exile',
+    })
   }
 
   function castFromDiscoverModal(
@@ -262,12 +335,15 @@ export function createEffectDecisionDialog(deps: EffectDecisionDialogDeps) {
   function syncFromSeat(seat: SeatSnapshot | undefined): boolean {
     if (seat?.pendingDiscover?.card.id !== pendingDiscover?.card.id) {
       pendingDiscover = seat?.pendingDiscover ?? null
+      discoverHideCtrl.clearHidden()
     }
     if (seat?.pendingCascade?.card.id !== pendingCascade?.card.id) {
       pendingCascade = seat?.pendingCascade ?? null
+      discoverHideCtrl.clearHidden()
     }
     if (seat?.pendingMadness?.card.id !== pendingMadness?.card.id) {
       pendingMadness = seat?.pendingMadness ?? null
+      discoverHideCtrl.clearHidden()
     }
     const nextKeywordChoice = seat?.pendingRulesChoice ?? null
     const nextProcedureId = (nextKeywordChoice as (typeof nextKeywordChoice & { procedureId?: string }) | null)?.procedureId
@@ -290,13 +366,15 @@ export function createEffectDecisionDialog(deps: EffectDecisionDialogDeps) {
     pendingKeywordChoice = null
     isResolvingKeywordChoice = false
     keywordChoiceHideCtrl.clearHidden()
-    keywordChoiceDialog.classList.remove('is-blocker-gallery')
+    keywordChoiceDialog.classList.remove('is-blocker-gallery', 'unified-search-dialog')
     if (keywordChoiceDialog.open) keywordChoiceDialog.close()
     isResolvingDiscover = false
+    discoverHideCtrl.clearHidden()
     if (discoverDialog.open) discoverDialog.close()
   }
 
   function closeDiscoverDialog(): void {
+    discoverHideCtrl.clearHidden()
     if (discoverDialog.open) discoverDialog.close()
   }
 
@@ -324,7 +402,10 @@ export function createEffectDecisionDialog(deps: EffectDecisionDialogDeps) {
       discoverChoiceButtons[1].textContent = 'Put into graveyard'
       discoverCastNote.textContent = 'Madness lets you cast this card from exile for its alternate cost. If you decline, it goes to your graveyard.'
       discoverStatus.textContent = 'Choose whether to cast the discarded card.'
-      if (!discoverDialog.open) discoverDialog.showModal()
+      if (!discoverDialog.open && !discoverHideCtrl.isTemporarilyHidden()) {
+        discoverHideCtrl.supersedeOthers()
+        discoverDialog.showModal()
+      }
     } else if (pendingDiscover || pendingCascade) {
       const isCascade = Boolean(pendingCascade)
       const isRipple = pendingCascade?.keywordRipple === true
@@ -347,13 +428,18 @@ export function createEffectDecisionDialog(deps: EffectDecisionDialogDeps) {
         : isCascade
           ? `Found below X=${pending.manaValue}. ${pending.exiledCount} ${pending.exiledCount === 1 ? 'card was' : 'cards were'} exiled.`
           : `Found at X=${pending.manaValue}. ${pending.exiledCount} ${pending.exiledCount === 1 ? 'card was' : 'cards were'} exiled; the other cards are on the bottom of your library.`
-      if (!discoverDialog.open) discoverDialog.showModal()
+      if (!discoverDialog.open && !discoverHideCtrl.isTemporarilyHidden()) {
+        discoverHideCtrl.supersedeOthers()
+        discoverDialog.showModal()
+      }
     } else {
+      if (discoverEyebrow) discoverEyebrow.textContent = 'DECISION'
       discoverTitle.textContent = requestedAction === 'cascade' ? 'Cascade' : 'Discover'
       discoverForm.hidden = false
       discoverResult.hidden = true
       discoverChoices.hidden = true
       discoverCloseButton.disabled = false
+      discoverCloseButton.hidden = false
     }
   }
 
@@ -371,20 +457,21 @@ export function createEffectDecisionDialog(deps: EffectDecisionDialogDeps) {
     discoverResult.hidden = true
     discoverChoices.hidden = true
     discoverForm.hidden = false
+    discoverHideCtrl.clearHidden()
+    discoverHideCtrl.supersedeOthers()
     if (!discoverDialog.open) discoverDialog.showModal()
     discoverManaValue.focus()
   }
 
   discoverCloseButton.addEventListener('click', () => {
+    discoverHideCtrl.clearHidden()
     cardPreview?.clearWithin(discoverResult)
     discoverDialog.close()
   })
-  discoverDialog.addEventListener('close', () => cardPreview?.clearWithin(discoverResult))
-  discoverResult.addEventListener('pointerenter', () => {
-    const imageUrl = discoverCardImage.getAttribute('src')
-    if (imageUrl) cardPreview?.setHoveredCard(discoverResult, imageUrl, discoverCardName.textContent || discoverCardImage.alt || '')
+  discoverDialog.addEventListener('close', () => {
+    if (discoverHideCtrl.isTemporarilyHidden()) return
+    cardPreview?.clearWithin(discoverResult)
   })
-  discoverResult.addEventListener('pointerleave', () => cardPreview?.clearWithin(discoverResult))
   keywordChoiceDialog.addEventListener('cancel', (event) => {
     if (pendingKeywordChoice) event.preventDefault()
   })

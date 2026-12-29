@@ -268,7 +268,18 @@ export function matchesCostFilter(card: FilterCard, filter?: Record<string, unkn
   }
   if (typeof filter.lacksSubtype === 'string'
     && cardMatchesSubtype(card, types, subtypes, filter.lacksSubtype)) return false
-  if (typeof filter.hasColor === 'string' && !(card.colors ?? []).includes(filter.hasColor)) return false
+  if (typeof filter.hasColor === 'string') {
+    const colorMap: Record<string, string> = {
+      white: 'w', blue: 'u', black: 'b', red: 'r', green: 'g',
+      w: 'w', u: 'u', b: 'b', r: 'r', g: 'g',
+    }
+    const targetColor = colorMap[filter.hasColor.trim().toLocaleLowerCase('en')] ?? filter.hasColor.toLocaleLowerCase('en')
+    const hasMatch = (card.colors ?? []).some((entry) => {
+      const normalized = colorMap[String(entry ?? '').trim().toLocaleLowerCase('en')] ?? String(entry ?? '').toLocaleLowerCase('en')
+      return normalized === targetColor
+    })
+    if (!hasMatch) return false
+  }
   if (filter.colorless === true && (card.colors ?? []).length > 0) return false
   if (filter.multicolored === true && (card.colors ?? []).length < 2) return false
   if (typeof filter.token === 'boolean' && (card.isToken === true) !== filter.token) return false
@@ -292,9 +303,14 @@ export function costRotationFits(part: CastCostPart, card: { rotation?: number }
 }
 
 // The cards of the part's zone the cast dialog offers to pay it (never the spell itself).
-export function castCostCandidates<T extends FilterCard & { id: string }>(part: CastCostPart, zoneCards: T[], spellCardId: string): T[] {
+export function castCostCandidates<T extends FilterCard & { id: string }>(
+  part: CastCostPart,
+  zoneCards: T[],
+  spellCardId: string,
+  casterSeatId?: number,
+): T[] {
   return zoneCards.filter((card) => card.id !== spellCardId && costRotationFits(part, card as { rotation?: number })
-    && matchesCostFilter(card, part.filter))
+    && matchesCostFilter(card, part.filter, { sourceId: spellCardId, casterSeatId }))
 }
 
 // The payments for the cost parts, in part order: the checked card ids of each
@@ -404,23 +420,36 @@ export function activationCostCandidates(
   zoneCards: CostCandidate[],
   source: ActivationSource,
   taken: ReadonlySet<string> = new Set(),
+  casterSeatId?: number,
 ): CostCandidate[] {
   return zoneCards.filter((card) => !taken.has(card.id)
     && (card.id !== source.id || sourceMayPay(part, source) && !anotherRequired(part.filter))
     && costRotationFits(part, card)
     && (!tokenRequired(part.filter) || card.isToken === true)
-    && matchesCostFilter(card, part.filter, source.attachedToCardId !== undefined ? { attachedToCardId: source.attachedToCardId } : {}))
+    && matchesCostFilter(card, part.filter, {
+      sourceId: source.id,
+      ...(casterSeatId !== undefined ? { casterSeatId } : {}),
+      ...(source.attachedToCardId !== undefined ? { attachedToCardId: source.attachedToCardId } : {}),
+    }))
 }
 
 // The activation dialog step that chooses what pays the part.
 export function costPartStep(part: CastCostPart, candidates: CostCandidate[]): ChooseManyStep {
   // RV45: "any number of ..." (the server checks a total or a least number).
   if (part.anyNumber) {
-    return { kind: 'many', question: `${part.label}: choose any number.`, options: candidates.map((card) => card.name), min: 0, max: candidates.length }
+    return {
+      kind: 'many',
+      eyebrow: 'DECISION',
+      question: `${part.label}: choose any number.`,
+      options: candidates.map((card) => card.name),
+      min: 0,
+      max: candidates.length,
+    }
   }
   const count = part.count ?? 1
   return {
     kind: 'many',
+    eyebrow: 'DECISION',
     question: `${part.label}: choose ${count}.`,
     options: candidates.map((card) => card.name),
     min: count,

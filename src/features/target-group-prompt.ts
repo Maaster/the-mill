@@ -21,6 +21,8 @@ export async function chooseTargetGroupAsync(
   const labels = candidates.map(({ value, name, seatId }) =>
     value.seatId !== undefined ? seatName(seatId) : `${name} — ${seatName(seatId)}`)
   const optionCardIds = candidates.map(({ value }) => value.cardId)
+  const optionSeatIds = candidates.map(({ value }) => value.seatId)
+  const optionStackObjectIds = candidates.map(({ value }) => value.stackObjectId)
   const title = `${spellName}${choice.modeLabel ? `: ${choice.modeLabel}` : ''}${choice.total > 1 ? ` (choice ${choice.index + 1} of ${choice.total})` : ''}`
 
   let selection: number[]
@@ -32,8 +34,8 @@ export async function chooseTargetGroupAsync(
       min === 0 ? `Choose up to 1 target for ${title}.` : `Choose a target for ${title}.`,
       labels,
       min === 0
-        ? { noneLabel: 'No target', eyebrow: 'CHOOSE TARGET', optionCardIds }
-        : { eyebrow: 'CHOOSE TARGET', optionCardIds },
+        ? { noneLabel: 'No target', eyebrow: 'TARGETING', optionCardIds, optionSeatIds, optionStackObjectIds }
+        : { eyebrow: 'TARGETING', optionCardIds, optionSeatIds, optionStackObjectIds },
     )
     if (picked === null) return 'cancelled'
     selection = picked === -1 ? [] : [picked]
@@ -46,7 +48,7 @@ export async function chooseTargetGroupAsync(
           ? `Choose up to ${max} target${max === 1 ? '' : 's'} for ${title}.`
           : `Choose ${min} to ${max} targets for ${title}.`,
       labels,
-      { min, max, eyebrow: 'CHOOSE TARGETS', optionCardIds },
+      { min, max, eyebrow: 'TARGETING', optionCardIds, optionSeatIds, optionStackObjectIds },
     )
     if (picked === null) return 'cancelled'
     selection = picked
@@ -68,6 +70,12 @@ export async function chooseTargetGroupAsync(
     `Divide ${choice.divideAmount} among the chosen targets (at least 1 each).`,
     chosen.map((index) => labels[index]),
     choice.divideAmount,
+    {
+      eyebrow: 'DECISION',
+      optionCardIds: chosen.map((index) => candidates[index].value.cardId),
+      optionSeatIds: chosen.map((index) => candidates[index].value.seatId),
+      optionStackObjectIds: chosen.map((index) => candidates[index].value.stackObjectId),
+    },
   )
   if (shares === null) return 'cancelled'
   return { ...value, divisions: shares } as TargetGroupValue

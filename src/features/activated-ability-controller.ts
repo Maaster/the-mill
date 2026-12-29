@@ -7,7 +7,10 @@ import type { ActivationDialog, PromptDialog } from '../ui/prompt-dialog.ts'
 import type { createAutoTapDialogController } from '../ui/auto-tap-dialog.ts'
 import type { TargetGroupValue } from './target-group-prompt.ts'
 import {
+  canTargetBattlefieldPermanent,
+  canTargetGraveyardCard,
   emitWithTargetGroupLoop,
+  isPermanentCurrentlyCreature,
   tryAutoTapForManaCost,
   type SeatDisplayNameFn,
 } from './action-declaration-pipeline.ts'
@@ -70,6 +73,7 @@ export async function collectActivationModeChoice(
   }
   const modeIndex = await ctx.activationDialog.ask({
     kind: 'one',
+    eyebrow: 'DECISION',
     question: 'Choose a mode:',
     options: modes.map((choice) => choice.label),
   })
@@ -106,23 +110,33 @@ export async function collectSecondTargetChoice(
   ctx: LandAbilityPromptContext,
   ability: LandActivatedAbility | undefined,
   targetCardId: string | undefined,
+  sourceCardId?: string,
 ): Promise<{ ok: true; secondTargetCardId?: string } | { ok: false }> {
   if (!ability?.secondTargetFilter) return { ok: true }
-  const candidates = ctx.getSeats().flatMap((seat) => {
+  const seats = ctx.getSeats()
+  const turnState = ctx.getTurnState()
+  const actorSeat = seats.find((s) => s.isMine)
+  const sourceCard = sourceCardId
+    ? seats.flatMap((s) => [...s.battlefieldCards, ...s.handCards, ...s.graveyardCards]).find((c) => c.id === sourceCardId)
+    : undefined
+  const candidates = seats.flatMap((seat) => {
     const cards = ability.secondTargetFilter === 'exileCreatureWithMemory' ? seat.exileCards : seat.battlefieldCards
     return cards
       .filter((permanent) => (ability.secondTargetCanMatchTarget === true || permanent.id !== targetCardId)
         && (ability.secondTargetFilter === 'exileCreatureWithMemory'
           ? /\bCreature\b/i.test(permanent.type_line ?? '') && 'counters' in permanent && (permanent.counters?.memory ?? 0) > 0
-          : ability.secondTargetFilter === 'creature' ? /\bCreature\b/i.test(permanent.type_line ?? '')
+          : ability.secondTargetFilter === 'creature' ? isPermanentCurrentlyCreature(permanent as BattlefieldCard)
             : ability.secondTargetFilter === 'artifactOrCreature'
-              ? /\bArtifact\b/i.test(permanent.type_line ?? '') || /\bCreature\b/i.test(permanent.type_line ?? '')
+              ? /\bArtifact\b/i.test(permanent.type_line ?? '') || isPermanentCurrentlyCreature(permanent as BattlefieldCard)
               : /\b(?:Artifact|Battle|Creature|Enchantment|Land|Planeswalker)\b/i.test(permanent.type_line ?? ''))
-        && (!ability.secondTargetMustBeBlocking || (ctx.getTurnState().blockers ?? []).some((b) => b.cardId === permanent.id))
+        && (!ability.secondTargetMustBeBlocking || (turnState.blockers ?? []).some((b) => b.cardId === permanent.id))
         && (!ability.targetMustBeBlocking
-          || ctx.getSeats().find((targetSeat) => targetSeat.battlefieldCards.some((t) => t.id === targetCardId))?.id === seat.id)
+          || seats.find((targetSeat) => targetSeat.battlefieldCards.some((t) => t.id === targetCardId))?.id === seat.id)
         && (ability.secondTargetController !== 'opponent' || !seat.isMine)
-        && (ability.secondTargetController !== 'controller' || seat.isMine))
+        && (ability.secondTargetController !== 'controller' || seat.isMine)
+        && (ability.secondTargetIsCost === true
+          || ability.secondTargetFilter === 'exileCreatureWithMemory'
+          || canTargetBattlefieldPermanent(permanent as BattlefieldCard, seat, actorSeat, turnState, false, sourceCard, 'activatedAbility', seats)))
       .map((permanent) => ({ seat, permanent }))
   })
   if (candidates.length === 0 && ability.secondTargetOptional !== true) {
@@ -134,6 +148,7 @@ export async function collectSecondTargetChoice(
   if (candidates.length === 0) return { ok: true }
   const index = await ctx.activationDialog.ask({
     kind: 'one',
+    eyebrow: ability.secondTargetIsCost ? 'DECISION' : 'TARGETING',
     question: `Choose ${ability.secondTargetIsCost
       ? 'a permanent to pay the counter-removal cost from'
       : ability.secondTargetOptional ? 'a second target'
@@ -156,15 +171,17 @@ export async function collectOpponentTargetChoice(
     return { ok: true, targetSeatId }
   }
   const opponents = ctx.getSeats().filter((seat) => !seat.isMine && !seat.isEliminated
-    && seat.battlefieldCards.some((permanent) => /\bCreature\b/i.test(permanent.type_line ?? '')))
+    && seat.battlefieldCards.some((permanent) => isPermanentCurrentlyCreature(permanent)))
   if (opponents.length === 0) {
     ctx.showTableNotice('No opponent controls a creature to choose for the fight.')
     return { ok: false }
   }
   const index = await ctx.activationDialog.ask({
     kind: 'one',
+    eyebrow: 'DECISION',
     question: 'Choose an opponent to select a creature:',
     options: opponents.map((seat) => ctx.getSeatDisplayName(seat)),
+    optionSeatIds: opponents.map((seat) => seat.id),
   })
   if (index === null) return { ok: false }
   return { ok: true, targetSeatId: opponents[index].id }
@@ -176,13 +193,16 @@ export async function collectGraveyardChoices(
 ): Promise<{ ok: true; graveyardCardId?: string; graveyardCostCardIds?: string[] } | { ok: false }> {
   let graveyardCardId: string | undefined
   let graveyardCostCardIds: string[] | undefined
+  const seats = ctx.getSeats()
+  const actorSeat = seats.find((s) => s.isMine)
 
   if (ability?.graveyardTargetFilter) {
     const graveyardOwners = ability.graveyardTargetController === 'any'
-      ? ctx.getSeats()
-      : ctx.getSeats().filter((seat) => seat.isMine)
+      ? seats
+      : seats.filter((seat) => seat.isMine)
     const candidates = graveyardOwners.flatMap((seat) => (seat.graveyardCards ?? [])
-      .filter((graveyardCard) => matchesGraveyardFilter(graveyardCard, ability.graveyardTargetFilter, ability.additionalPermanentCost?.subtype))
+      .filter((graveyardCard) => matchesGraveyardFilter(graveyardCard, ability.graveyardTargetFilter, ability.additionalPermanentCost?.subtype)
+        && canTargetGraveyardCard(graveyardCard, actorSeat, seats))
       .map((graveyardCard) => ({ graveyardCard, seat })))
     if (candidates.length === 0) {
       ctx.showTableNotice(ability.graveyardTargetController === 'any'
@@ -192,6 +212,7 @@ export async function collectGraveyardChoices(
     }
     const index = await ctx.activationDialog.ask({
       kind: 'one',
+      eyebrow: 'TARGETING',
       question: `Choose a card ${ability.graveyardTargetController === 'any' ? 'in a graveyard' : 'in your graveyard'}:`,
       options: candidates.map(({ graveyardCard, seat }) => `${graveyardCard.name}${ability.graveyardTargetController === 'any' ? ` — ${ctx.getSeatDisplayName(seat)}` : ''}`),
       optionCardIds: candidates.map(({ graveyardCard }) => graveyardCard.id),
@@ -202,7 +223,7 @@ export async function collectGraveyardChoices(
   }
 
   if (ability?.graveyardCostCount !== undefined) {
-    const graveyardCards = (ctx.getSeats().find((seat) => seat.isMine)?.graveyardCards ?? [])
+    const graveyardCards = (seats.find((seat) => seat.isMine)?.graveyardCards ?? [])
       .filter((candidate) => candidate.id !== graveyardCardId
         && matchesGraveyardFilter(candidate, ability.graveyardCostFilter, ability.additionalPermanentCost?.subtype))
     if (graveyardCards.length < ability.graveyardCostCount) {
@@ -211,6 +232,7 @@ export async function collectGraveyardChoices(
     }
     const indexes = await ctx.activationDialog.ask({
       kind: 'many',
+      eyebrow: 'DECISION',
       question: `Choose ${ability.graveyardCostCount} cards in your graveyard to exile:`,
       options: graveyardCards.map((candidate) => candidate.name),
       optionCardIds: graveyardCards.map((candidate) => candidate.id),
@@ -220,7 +242,7 @@ export async function collectGraveyardChoices(
     if (indexes === null) return { ok: false }
     graveyardCostCardIds = indexes.map((index) => graveyardCards[index].id)
   } else if (ability?.graveyardCostTotalManaValue !== undefined) {
-    const graveyardCards = (ctx.getSeats().find((seat) => seat.isMine)?.graveyardCards ?? []).filter((c) => !c.isToken)
+    const graveyardCards = (seats.find((seat) => seat.isMine)?.graveyardCards ?? []).filter((c) => !c.isToken)
     if (!graveyardCards.some((candidate) => Number.isFinite(candidate.cmc))) {
       ctx.showTableNotice('You do not have cards in your graveyard to collect evidence.')
       return { ok: false }
@@ -228,6 +250,7 @@ export async function collectGraveyardChoices(
     const required = ability.graveyardCostTotalManaValue
     const indexes = await ctx.activationDialog.ask({
       kind: 'many',
+      eyebrow: 'DECISION',
       question: `Collect Evidence ${required}: choose cards in your graveyard with total mana value ${required} or more:`,
       options: graveyardCards.map((candidate) => `${candidate.name} (${candidate.cmc ?? 0})`),
       optionCardIds: graveyardCards.map((candidate) => candidate.id),
@@ -300,7 +323,7 @@ export function createActivatedAbilityController(deps: ActivatedAbilityControlle
     if (!modeRes.ok) return
     const ability = modeRes.ability
 
-    const secondTargetRes = await collectSecondTargetChoice(promptCtx, ability, targetCardId)
+    const secondTargetRes = await collectSecondTargetChoice(promptCtx, ability, targetCardId, cardId)
     if (!secondTargetRes.ok) return
 
     const opponentRes = await collectOpponentTargetChoice(promptCtx, ability, initialTargetSeatId)

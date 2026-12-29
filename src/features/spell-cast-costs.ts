@@ -18,6 +18,8 @@ import {
   buildCheckboxOption,
   buildSelectOption,
 } from './action-declaration-pipeline.ts'
+import { findCardAcrossSeats } from '../domain/card-lookup.ts'
+import { createTargetGalleryCheckboxTile } from '../ui/target-gallery.ts'
 import {
   ALT_COST_CLIENT_ZONES,
   type DynamicCastControls,
@@ -35,7 +37,7 @@ export function renderAdditionalCastCosts(
   card: { id: string; rulesSpell?: RulesSpellSummary; landImpulsePermission?: { free?: boolean } },
   onEntwineToggle: (checked: boolean) => void,
 ): void {
-  const { shell, getSeats, ownedSeat, getSeatDisplayName, getActiveCastSourceZone, setCostPartList, getCostPartList } = ctx
+  const { shell, getSeats, getTurnState, ownedSeat, getSeatDisplayName, getActiveCastSourceZone, setCostPartList, getCostPartList, cardPreview } = ctx
   const activeCastSourceZone = getActiveCastSourceZone()
   const fromGraveyard = (ownedSeat()?.graveyardCards ?? []).some((candidate) => candidate.id === card.id)
   const always = card.rulesSpell?.additionalCosts ?? []
@@ -115,13 +117,57 @@ export function renderAdditionalCastCosts(
       }
       if (!costPartNeedsChoice(part)) return group
       const zoneCards = costPartZoneCards(part, seat, getSeats(), card.id)
-      const candidates = castCostCandidates(part, zoneCards, card.id)
+      const candidates = castCostCandidates(part, zoneCards, card.id, seat?.id)
       if (!part.anyNumber && candidates.length < (part.count ?? 1)) {
         const empty = document.createElement('p')
         empty.textContent = 'You do not have enough eligible cards to pay this.'
         group.append(empty)
       }
-      group.append(...candidates.map((candidate) => buildCheckboxOption(candidate.id, candidate.name)))
+      const seats = getSeats()
+      const turnState = getTurnState()
+      const gallery = document.createElement('div')
+      gallery.className = 'combat-attacker-gallery'
+      let hasTile = false
+      for (const candidate of candidates) {
+        const found = findCardAcrossSeats(seats, candidate.id)
+        const cardObj = found?.card as {
+          isFlipped?: boolean
+          faceDownIdentityVisible?: boolean
+        } | undefined
+        if (found) {
+          hasTile = true
+          const displayCard = cardObj?.isFlipped === true && cardObj.faceDownIdentityVisible !== true
+            ? {
+              id: found.card.id,
+              name: found.zone === 'exile' ? 'Face-down card' : 'Face-down creature',
+              type_line: found.zone === 'exile' ? '' : (found.card.type_line || 'Creature'),
+              scryfall_uri: '',
+              imageUrl: '/card-back.webp',
+              isFlipped: true,
+              ...(found.zone === 'exile' ? {} : { power: '2', toughness: '2' }),
+            }
+            : found.card
+          const input = document.createElement('input')
+          input.type = 'checkbox'
+          input.value = candidate.id
+          gallery.append(createTargetGalleryCheckboxTile({
+            doc: document,
+            input,
+            card: displayCard,
+            ownerLabel: getSeatDisplayName(found.seat),
+            ariaLabel: displayCard.name,
+            onToggle: () => {},
+            cardPreview,
+            seats,
+            turnState,
+            getSeatDisplayName,
+            zoneLabel: found.zone,
+          }))
+        } else {
+          group.append(buildCheckboxOption(candidate.id, candidate.name))
+        }
+      }
+      if (hasTile) group.append(gallery)
       return group
     }))
   }

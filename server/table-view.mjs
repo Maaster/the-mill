@@ -1,5 +1,6 @@
 import {
   cardHasRule,
+  getCardHexproofFromQualities,
   getCardKeywordAbilitySummary,
   getCardRuleDefinition,
   getCardSpellSummary,
@@ -25,6 +26,7 @@ import { serializeConspiracyAgenda } from './rules-state/conspiracy-agenda.mjs'
 import { getTriggeredManaColorChoices } from './rules-mana/triggered-mana.mjs'
 import { getAllOwnedCards, getStickerSheet } from './engine/stickers.mjs'
 import { getAttractionLights, isAttractionCard, wasAttractionVisitedThisTurn } from './engine/attractions.mjs'
+import { hasPerSeatShroudBypass } from './engine/domains/combat-statics.mjs'
 import {
   deriveCardCharacteristics,
   getBasicLandManaColor,
@@ -352,6 +354,8 @@ export function serializeSeatsUncached(seats, turnState, socketId, options = {})
             ? summarizeAppliedContinuousEffects(appliedEffects, seats)
             : []
           const hiddenCard = hideFaceDownCardIdentity(card)
+          const shroudBypassedForFaceDown = Number.isSafeInteger(viewerSeatId)
+            && hasPerSeatShroudBypass(turnState, card, viewerSeatId)
           const derivedFaceDownFields = characteristics
             ? {
               type_line: characteristics.typeLine,
@@ -364,9 +368,23 @@ export function serializeSeatsUncached(seats, turnState, socketId, options = {})
                 ? { derivedToughness: characteristics.toughness }
                 : {}),
               ...(characteristics.abilitiesRemoved === true ? { abilitiesRemoved: true } : {}),
+              ...(characteristics.cantBeTargeted === true ? { cantBeTargeted: true } : {}),
+              ...(shroudBypassedForFaceDown ? { shroudBypassedForViewer: true } : {}),
+              ...(Array.isArray(characteristics.protections) && characteristics.protections.length > 0
+                ? { protections: characteristics.protections }
+                : {}),
+              ...(Number.isSafeInteger(characteristics.protectionFromManaValueAtMost)
+                ? { protectionFromManaValueAtMost: characteristics.protectionFromManaValueAtMost }
+                : {}),
+              ...(characteristics.hexproofFromRemoved !== true && Array.isArray(characteristics.hexproofFrom) && characteristics.hexproofFrom.length > 0
+                ? { hexproofFrom: [...new Set(characteristics.hexproofFrom)] }
+                : {}),
+              ...(Array.isArray(characteristics.cantBeTargetedBy) && characteristics.cantBeTargetedBy.length > 0
+                ? { cantBeTargetedBy: characteristics.cantBeTargetedBy }
+                : {}),
               ...(activeEffects.length > 0 ? { activeEffects } : {}),
             }
-            : {}
+            : (shroudBypassedForFaceDown ? { shroudBypassedForViewer: true } : {})
           const canPeekFaceDown = revealAll || canViewerSeeBattlefieldCardIdentity(seats, turnState, viewerSeatId, seat, card)
           if (canPeekFaceDown) {
             return {
@@ -445,6 +463,28 @@ export function serializeSeatsUncached(seats, turnState, socketId, options = {})
                 : {}),
               ...(characteristics.abilitiesRemoved === true ? { abilitiesRemoved: true } : {}),
               ...(characteristics.cantBeTargeted === true ? { cantBeTargeted: true } : {}),
+              ...(Number.isSafeInteger(viewerSeatId) && hasPerSeatShroudBypass(turnState, card, viewerSeatId)
+                ? { shroudBypassedForViewer: true }
+                : {}),
+              ...(Array.isArray(characteristics.protections) && characteristics.protections.length > 0
+                ? { protections: characteristics.protections }
+                : {}),
+              ...(Number.isSafeInteger(characteristics.protectionFromManaValueAtMost)
+                ? { protectionFromManaValueAtMost: characteristics.protectionFromManaValueAtMost }
+                : {}),
+              ...((() => {
+                if (characteristics.hexproofFromRemoved === true) return {}
+                const qualities = [
+                  ...new Set([
+                    ...getCardHexproofFromQualities(card),
+                    ...(Array.isArray(characteristics.hexproofFrom) ? characteristics.hexproofFrom : []),
+                  ]),
+                ]
+                return qualities.length > 0 ? { hexproofFrom: qualities } : {}
+              })()),
+              ...(Array.isArray(characteristics.cantBeTargetedBy) && characteristics.cantBeTargetedBy.length > 0
+                ? { cantBeTargetedBy: characteristics.cantBeTargetedBy }
+                : {}),
               ...(isPermanentCantBeEquipped(characteristics) ? { cantBeEquipped: true } : {}),
               ...(isPermanentCantCrew(characteristics) ? { cantCrew: true } : {}),
               ...(activeEffects.length > 0 ? { activeEffects } : {}),

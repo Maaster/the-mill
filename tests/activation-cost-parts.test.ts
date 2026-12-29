@@ -219,7 +219,13 @@ describe('activation cost choices (client)', () => {
   })
 
   it('asks for exactly the count of the part from the candidates', () => {
-    expect(costPartStep(goblin, zone.slice(0, 2))).toEqual({ kind: 'many',
-      question: 'Sacrifice a Goblin you control: choose 1.', options: ['Siege-Gang Commander', 'Grizzly Bears'], min: 1, max: 1 })
+    expect(costPartStep(goblin, zone.slice(0, 2))).toEqual({
+      kind: 'many',
+      eyebrow: 'DECISION',
+      question: 'Sacrifice a Goblin you control: choose 1.',
+      options: ['Siege-Gang Commander', 'Grizzly Bears'],
+      min: 1,
+      max: 1,
+    })
   })
 })

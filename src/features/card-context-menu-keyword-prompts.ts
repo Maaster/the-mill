@@ -15,6 +15,11 @@ import type {
 import type { TableSocket } from '../services/socket.ts'
 import type { ActivationDialog, PromptDialog } from '../ui/prompt-dialog.ts'
 import { isValidManaCost } from '../../shared/mana-cost.ts'
+import {
+  canTargetBattlefieldPermanent,
+  canTargetPlayer,
+  isPermanentCurrentlyCreature,
+} from './action-declaration-pipeline.ts'
 import type { createAbilityActivationController } from './ability-activation-controller.ts'
 import type { LandSourceZone, PlayLandChoices } from './land-controller.ts'
 import type { initializeLibraryActions } from './library-actions.ts'
@@ -90,6 +95,7 @@ export type KeywordPromptContext = {
   activationDialog: ActivationDialog
   promptDialog: PromptDialog
   getSeats: () => SeatSnapshot[]
+  getTurnState?: () => TurnState
   ownedSeat: () => SeatSnapshot | undefined
   getSeatDisplayName: CardContextMenuDeps['getSeatDisplayName']
   showTableNotice: (message: string, state?: 'error' | 'success') => void
@@ -107,13 +113,17 @@ export async function promptAndRunExhaustAbility(
   cardId: string,
   ability: ExhaustAbilityDefinition,
 ): Promise<void> {
-  const { promptDialog, getSeats, getSeatDisplayName, activateKeywordAbility } = ctx
+  const { promptDialog, getSeats, getTurnState, ownedSeat, getSeatDisplayName, showTableNotice, activateKeywordAbility } = ctx
+  const seats = getSeats()
+  const turnState = getTurnState?.() ?? ({ stack: [], attackers: [], blockers: [] } as unknown as TurnState)
+  const actorSeat = ownedSeat() ?? seats.find((s) => s.isMine)
+  const sourceCard = seats.flatMap((s) => s.battlefieldCards).find((c) => c.id === cardId)
   let xValue: number | undefined
   if (ability.manaCostX === true) {
     const entered = await promptDialog.promptNumber(
-      'Exhaust',
+      sourceCard?.name ?? 'Exhaust',
       'Choose a whole-number value for X (0–999).',
-      { min: 0, max: 999, initial: 1, label: 'X', eyebrow: 'EXHAUST X' },
+      { min: 0, max: 999, initial: 1, label: 'X', eyebrow: 'DECISION' },
     )
     if (entered === null) return
     xValue = entered
@@ -123,36 +133,57 @@ export async function promptAndRunExhaustAbility(
   let targetSeatIds: number[] | undefined
   if (ability.targetPlayerChoice === 'anyNumber' || ability.targetPlayerChoice === 'exactlyTwo') {
     const exactlyTwo = ability.targetPlayerChoice === 'exactlyTwo'
-    const candidates = getSeats().filter((candidateSeat) => candidateSeat.occupied && !candidateSeat.isEliminated)
+    const candidates = seats.filter((candidateSeat) =>
+      canTargetPlayer(candidateSeat, actorSeat, turnState, sourceCard, 'activatedAbility'))
+    if (exactlyTwo && candidates.length < 2) {
+      showTableNotice('There are not enough legal player targets for that Exhaust ability.')
+      return
+    }
     const indexes = await promptDialog.chooseMany(
-      'Exhaust',
+      sourceCard?.name ?? 'Exhaust',
       exactlyTwo ? 'Choose exactly two players to target:' : 'Choose any number of players to target:',
       candidates.map((candidateSeat) => getSeatDisplayName(candidateSeat)),
-      { min: exactlyTwo ? 2 : 0, max: exactlyTwo ? 2 : candidates.length, eyebrow: 'TARGET PLAYERS' },
+      {
+        min: exactlyTwo ? 2 : 0,
+        max: exactlyTwo ? 2 : candidates.length,
+        eyebrow: 'TARGETING',
+        optionSeatIds: candidates.map((candidateSeat) => candidateSeat.id),
+      },
     )
     if (indexes === null) return
     targetSeatIds = indexes.map((index) => candidates[index].id)
   }
   if (ability.targetFilter === 'anyDamageTarget') {
-    const choices: { label: string; cardId?: string; seatId?: number }[] = getSeats().flatMap((candidateSeat) => [
-      ...(candidateSeat.isEliminated ? [] : [{
-        label: `${getSeatDisplayName(candidateSeat)} (player)`,
-        seatId: candidateSeat.id,
-        cardId: undefined,
-      }]),
+    const choices: { label: string; cardId?: string; seatId?: number }[] = seats.flatMap((candidateSeat) => [
+      ...(canTargetPlayer(candidateSeat, actorSeat, turnState, sourceCard, 'activatedAbility')
+        ? [{
+          label: `${getSeatDisplayName(candidateSeat)} (player)`,
+          seatId: candidateSeat.id,
+          cardId: undefined,
+        }]
+        : []),
       ...candidateSeat.battlefieldCards
-        .filter((permanent) => /\b(?:Creature|Planeswalker|Battle)\b/i.test((permanent.type_line ?? '').split('—', 1)[0]))
+        .filter((permanent) => (isPermanentCurrentlyCreature(permanent) || /\b(?:Planeswalker|Battle)\b/i.test((permanent.type_line ?? '').split('—', 1)[0]))
+          && canTargetBattlefieldPermanent(permanent, candidateSeat, actorSeat, turnState, false, sourceCard, 'activatedAbility', seats))
         .map((permanent) => ({
           label: `${permanent.name} — ${getSeatDisplayName(candidateSeat)}`,
           cardId: permanent.id,
           seatId: undefined,
         })),
     ])
+    if (choices.length === 0) {
+      showTableNotice('There are no legal targets for that Exhaust ability.')
+      return
+    }
     const index = await promptDialog.chooseOne(
-      'Exhaust',
-      'Choose an any-target player or permanent:',
+      sourceCard?.name ?? 'Exhaust',
+      'Choose a target player or permanent:',
       choices.map((choice) => choice.label),
-      { eyebrow: 'CHOOSE TARGET', optionCardIds: choices.map((choice) => choice.cardId) },
+      {
+        eyebrow: 'TARGETING',
+        optionCardIds: choices.map((choice) => choice.cardId),
+        optionSeatIds: choices.map((choice) => choice.seatId),
+      },
     )
     if (index === null) return
     targetCardId = choices[index].cardId
@@ -160,22 +191,22 @@ export async function promptAndRunExhaustAbility(
   }
   let costCardIds: string[] | undefined
   if (ability.additionalPermanentCost?.count === 'waterbend') {
-    const candidates = (getSeats().find((candidateSeat) => candidateSeat.isMine)?.battlefieldCards ?? [])
+    const candidates = (seats.find((candidateSeat) => candidateSeat.isMine)?.battlefieldCards ?? [])
       .filter((permanent) => {
         if ((permanent.rotation ?? 0) !== 0
           || permanent.id === cardId && ability.allowSourceAdditionalCost !== true) return false
         const types = (permanent.type_line ?? '').split('—', 1)[0]
-        return /\bArtifact\b/i.test(types) || /\bCreature\b/i.test(types)
+        return /\bArtifact\b/i.test(types) || isPermanentCurrentlyCreature(permanent)
       })
     const maximum = ability.waterbendManaDiscount ?? 3
     const indexes = await promptDialog.chooseMany(
-      'Waterbend',
+      sourceCard?.name ?? 'Waterbend',
       `Choose up to ${maximum} artifacts and/or creatures to tap (or 0 to pay fully with mana):`,
       candidates.map((permanent) => permanent.name),
       {
         min: 0,
         max: Math.min(maximum, candidates.length),
-        eyebrow: 'WATERBEND',
+        eyebrow: 'DECISION',
         optionCardIds: candidates.map((permanent) => permanent.id),
       },
     )
@@ -209,7 +240,7 @@ export async function promptAndRunMorph(
       {
         min: 0,
         max: candidates.length,
-        eyebrow: 'MORPH COST',
+        eyebrow: 'DECISION',
         optionCardIds: candidates.map((candidate) => candidate.id),
       },
     )
@@ -239,7 +270,8 @@ export async function promptAndRunCycling(
     return
   }
   if (cyclingOffer?.granted) {
-    const pick = await activationDialog.ask({ kind: 'one', question: 'Which cycling ability?',
+    if (card) activationDialog.open(card.name, 'DECISION')
+    const pick = await activationDialog.ask({ kind: 'one', eyebrow: 'DECISION', question: 'Which cycling ability?',
       options: [ownCyclingLabel, cyclingOffer.granted.label] })
     if (pick === null) return
     if (pick === 1) abilityName = cyclingOffer.granted.ability
@@ -253,8 +285,16 @@ export async function promptAndRunCycling(
       showTableNotice(`You control no ${type.toLocaleLowerCase('en')} to sacrifice.`)
       return
     }
-    const picks = await activationDialog.ask({ kind: 'many', question: `Choose a ${type.toLocaleLowerCase('en')} to sacrifice:`,
-      options: candidates.map((permanent) => permanent.name), min: 1, max: 1 })
+    if (card) activationDialog.open(card.name, 'DECISION')
+    const picks = await activationDialog.ask({
+      kind: 'many',
+      eyebrow: 'DECISION',
+      question: `Choose a ${type.toLocaleLowerCase('en')} to sacrifice:`,
+      options: candidates.map((permanent) => permanent.name),
+      optionCardIds: candidates.map((permanent) => permanent.id),
+      min: 1,
+      max: 1,
+    })
     if (picks === null) return
     sacrificeCardId = candidates[(picks as number[])[0] ?? 0]?.id
   }
@@ -263,7 +303,7 @@ export async function promptAndRunCycling(
     const entered = await promptDialog.promptNumber(
       cyclingOffer.label ?? 'Cycling',
       `Choose X for ${cyclingOffer.label ?? 'Cycling'} (0–99):`,
-      { min: 0, max: 99, initial: 0, label: 'X', eyebrow: 'CYCLING X' },
+      { min: 0, max: 99, initial: 0, label: 'X', eyebrow: 'DECISION' },
     )
     if (entered === null) return
     xValue = entered

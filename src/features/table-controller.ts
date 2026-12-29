@@ -74,13 +74,13 @@ export function initializeTable(
     const store = createTableStore(tableId)
     const cardPreview = createCardPreview()
     const zoneAnimator = createZoneAnimator(document)
-    const autoTapDialog = createAutoTapDialogController(document, cardPreview)
     const dialogGalleryContext = {
       getSeats: store.getSeats,
       getTurnState: store.getTurnState,
       getSeatDisplayName,
       cardPreview,
     }
+    const autoTapDialog = createAutoTapDialogController(document, cardPreview, dialogGalleryContext)
     const activationDialog = createActivationDialog(document, dialogGalleryContext)
     const promptDialog = createPromptDialog(document, dialogGalleryContext)
 
@@ -164,6 +164,7 @@ export function initializeTable(
       ownedSeat: store.ownedSeat,
       showTableNotice,
       onCastSpellFace: (card) => spellCastController.openRulesCastDialog(card),
+      galleryContext: dialogGalleryContext,
     })
 
     const spellCastController = createSpellCastController({
@@ -219,6 +220,7 @@ export function initializeTable(
       showTableNotice,
       getLandManaAbilityChoices: landController.getLandManaAbilityChoices,
       isLandManaOptionAvailable: landController.isLandManaOptionAvailable,
+      galleryContext: dialogGalleryContext,
     })
 
     const seatAndAiDialogs = createSeatAndAiDialogs({
@@ -484,6 +486,7 @@ export function initializeTable(
       applyTwoPlayerFocusView: focusViewController.applyTwoPlayerFocusView,
       showTableNotice,
       onSyncSpecialActions: specialActionsController.sync,
+      galleryContext: dialogGalleryContext,
     })
 
     const zoneChangeSidebar = createZoneChangeSidebar(cardPreview)

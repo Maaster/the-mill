@@ -45,7 +45,7 @@ const ZONES = ['battlefieldCards', 'handCards', 'graveyardCards', 'exileCards', 
 function counterTypeOptions(ctx, objects) {
   const [entry] = resolveObjects(ctx, objects)
   return entry ? getPermanentCounterTypes(entry.card).filter((type) => typeof type === 'string' && type.length > 0)
-    .slice(0, 26).map((type) => ({ value: type.slice(0, 80), label: type.slice(0, 120) })) : []
+    .slice(0, 26).map((type) => ({ value: type.slice(0, 80), label: type.slice(0, 600) })) : []
 }
 
 // A Decline option after the options, when there are options.
@@ -63,7 +63,7 @@ function roomDoorOptions(ctx, objects) {
   if (!entry || !isRoomCard(entry.card)) return []
   const unlocked = new Set(getUnlockedRoomDoors(entry.card))
   return getRoomDoorFaces(entry.card).map((face, doorIndex) => ({ value: String(doorIndex),
-    label: `${unlocked.has(doorIndex) ? 'Lock' : 'Unlock'} ${String(face.name ?? 'door').slice(0, 100)}` }))
+    label: `${unlocked.has(doorIndex) ? 'Lock' : 'Unlock'} ${String(face.name ?? 'door').slice(0, 200)}` }))
 }
 
 // Options for redirecting an attacking creature: another player, or a
@@ -87,7 +87,7 @@ function attackRedirectOptions(ctx, objects, playersOnly = false) {
   return [
     ...players.map((seat) => ({ value: `seat:${seat.id}`, label: `Attack ${seat.playerName?.trim() || seat.name?.trim() || `Player ${seat.id}`}` })),
     ...permanents.slice(0, 280).map((card) => ({ value: card.id,
-      label: `Attack ${typeof card.name === 'string' ? card.name.slice(0, 200) : 'a permanent'}` })),
+      label: `Attack ${typeof card.name === 'string' ? card.name.slice(0, 2000) : 'a permanent'}` })),
     { value: 'decline', label: 'Decline' }]
 }
 
@@ -100,7 +100,7 @@ function damageSourceOptions(ctx, where) {
     if (typeof card?.id !== 'string' || card.id.length > 64 || sources.has(card.id)) return
     const seat = ctx.seats.find((entry) => entry.id === seatId)
     if (where && (!seat || !matchesObject(ctx, card, seat, where))) return
-    sources.set(card.id, { value: card.id, label: `${typeof card.name === 'string' ? card.name.slice(0, 200) : 'Card'} (seat ${seatId})` })
+    sources.set(card.id, { value: card.id, label: `${typeof card.name === 'string' ? card.name.slice(0, 2000) : 'Card'} (seat ${seatId})` })
   }
   for (const seat of ctx.seats) for (const card of seat.battlefieldCards ?? []) add(card, seat.id)
   for (const item of ctx.turnState.stack ?? []) {
@@ -127,7 +127,7 @@ function numberOptions(ctx, from) {
 function cardPairOptions(ctx, from) {
   const max = evaluateQuantity(ctx, from.totalManaValueAtMost)
   const manaValue = (card) => (Number.isSafeInteger(card.cmc) ? card.cmc : 0)
-  const name = (card) => String(card.name ?? 'Card').slice(0, 120)
+  const name = (card) => String(card.name ?? 'Card').slice(0, 600)
   const cards = zoneCardEntries(ctx, from).map(({ card }) => card)
     .filter((card) => typeof card.id === 'string' && manaValue(card) <= max)
   const options = cards.map((card) => ({ value: card.id, label: `${from.label} ${name(card)}` }))
@@ -143,7 +143,7 @@ function cardPairOptions(ctx, from) {
 // Options for a chooseOption over the player's cards in some zones.
 function cardOptions(ctx, from) {
   const options = zoneCardEntries(ctx, from).map(({ card, label, labelSuffix }) => ({ value: String(card.id).slice(0, 80),
-    label: `${label ? `${label} ` : ''}${typeof card.name === 'string' ? card.name.slice(0, 200) : 'Card'}${labelSuffix ? ` ${labelSuffix}` : ''}` }))
+    label: `${label ? `${label} ` : ''}${typeof card.name === 'string' ? card.name.slice(0, 2000) : 'Card'}${labelSuffix ? ` ${labelSuffix}` : ''}` }))
   if (options.length === 0 && !from.first) return options
   return [...(from.first ?? []), ...options, ...(from.decline ? [{ value: DECLINE, label: from.decline }] : [])]
 }
@@ -156,7 +156,7 @@ function cardName(ctx, cardId) {
   for (const seat of ctx.seats) {
     for (const zone of ZONES) {
       const card = (seat[zone] ?? []).find((entry) => entry.id === cardId)
-      if (card) return typeof card.name === 'string' ? card.name.slice(0, 200) : 'Card'
+      if (card) return typeof card.name === 'string' ? card.name.slice(0, 2000) : 'Card'
     }
   }
   return 'Card'
@@ -180,11 +180,11 @@ function entryKey(entry) {
 function withCardNames(ctx, { cardsFrom, countFrom, ...option }) {
   if (countFrom !== undefined) {
     const count = entries(ctx, countFrom).length
-    return { ...option, label: `${option.label}: ${count === 0 ? 'no cards' : count === 1 ? '1 card' : `${count} cards`}`.slice(0, 300) }
+    return { ...option, label: `${option.label}: ${count === 0 ? 'no cards' : count === 1 ? '1 card' : `${count} cards`}`.slice(0, 2000) }
   }
   if (cardsFrom === undefined) return option
   const names = entries(ctx, cardsFrom).map((entry) => entryLabel(ctx, entry))
-  return { ...option, label: `${option.label}: ${names.length > 0 ? names.join(', ') : 'no cards'}`.slice(0, 300) }
+  return { ...option, label: `${option.label}: ${names.length > 0 ? names.join(', ') : 'no cards'}`.slice(0, 2000) }
 }
 
 function entryLabel(ctx, entry) {
@@ -202,12 +202,12 @@ function targetOptions(ctx, template) {
       && !(template?.excludeSourceCard === true && card.id === ctx.stackObject.sourceCardId)
       && isLegalTarget(ctx.seats, ctx.turnState, { ...template, cardId: card.id }, ctx.stackObject.controllerSeatId,
         ctx.stackObject.cardSnapshot))
-    .map((card) => ({ value: card.id, label: typeof card.name === 'string' ? card.name.slice(0, 200) : 'Card', seatId: seat.id })))
+    .map((card) => ({ value: card.id, label: typeof card.name === 'string' ? card.name.slice(0, 2000) : 'Card', seatId: seat.id })))
   const playerOpts = template?.requireAnyDamageTarget === true
     ? ctx.seats.filter((seat) => !seat.isEliminated
       && isLegalTarget(ctx.seats, ctx.turnState, { seatId: seat.id, requirePlayer: true }, ctx.stackObject.controllerSeatId,
         ctx.stackObject.cardSnapshot))
-      .map((seat) => ({ value: String(seat.id), label: `Player ${seat.id}`, seatId: seat.id, isPlayer: true }))
+      .map((seat) => ({ value: String(seat.id), label: seatName(seat), seatId: seat.id, isPlayer: true }))
     : []
   return [...playerOpts, ...cardOpts].slice(0, 300)
 }
@@ -385,7 +385,7 @@ export const DECISION_STEP_HANDLERS = {
     const chooser = resolvePlayer(ctx, step.chooser)
     const cards = zoneCardEntries(ctx, step.cards).slice(0, 500).map(({ card, seat }) => ({
       id: typeof card.id === 'string' ? card.id.slice(0, 64) : '',
-      name: typeof card.name === 'string' ? card.name.slice(0, 200) : 'Card', seatId: seat.id }))
+      name: typeof card.name === 'string' ? card.name.slice(0, 2000) : 'Card', seatId: seat.id }))
     if (!chooser || cards.length === 0) return { advance: true }
     return { decision: { type: 'look', chooserSeatId: chooser.id, prompt: step.prompt, cards } }
   },

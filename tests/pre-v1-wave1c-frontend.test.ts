@@ -881,6 +881,7 @@ describe('Wave 1C: DivideAmount, Judge focus lookup, shared helpers, and cleanup
       expect.stringContaining('Divide 5'),
       expect.any(Array),
       5,
+      expect.objectContaining({ eyebrow: 'DECISION', optionCardIds: ['c1', 'c2', 'c3'] }),
     )
     expect(xInput.value).toBe('4')
     expect(resXPlus?.choices[0]?.targets).toEqual({
@@ -922,7 +923,13 @@ describe('Wave 1C: DivideAmount, Judge focus lookup, shared helpers, and cleanup
       'creature',
     )
     expect(chooseOneSingle).not.toHaveBeenCalled()
-    expect(divideSingle).toHaveBeenCalledWith('Modal Barrage', expect.stringContaining('Divide 5'), expect.any(Array), 5)
+    expect(divideSingle).toHaveBeenCalledWith(
+      'Modal Barrage',
+      expect.stringContaining('Divide 5'),
+      expect.any(Array),
+      5,
+      expect.objectContaining({ eyebrow: 'DECISION', optionCardIds: ['c1', 'c2', 'c3'] }),
+    )
     expect(resOneOfSingle?.choices[0]?.targets.divisions).toEqual([2, 2, 1])
 
     // 3) { oneOf: [2, 5] } with 2 targets -> both [2, 5] valid, prompts chooseOne and uses selected index 1 -> 5
@@ -951,9 +958,15 @@ describe('Wave 1C: DivideAmount, Judge focus lookup, shared helpers, and cleanup
       'Modal Barrage',
       expect.stringContaining('Choose the total amount'),
       ['2', '5'],
-      expect.objectContaining({ eyebrow: 'DIVIDE TOTAL' }),
+      expect.objectContaining({ eyebrow: 'DECISION' }),
     )
-    expect(divideMulti).toHaveBeenCalledWith('Modal Barrage', expect.stringContaining('Divide 5'), expect.any(Array), 5)
+    expect(divideMulti).toHaveBeenCalledWith(
+      'Modal Barrage',
+      expect.stringContaining('Divide 5'),
+      expect.any(Array),
+      5,
+      expect.objectContaining({ eyebrow: 'DECISION', optionCardIds: ['c1', 'c2'] }),
+    )
     expect(resOneOfMulti?.choices[0]?.targets.divisions).toEqual([3, 2])
   })
 
