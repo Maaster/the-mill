@@ -173,6 +173,7 @@ export function createUnifiedSearchDialogView(opts: {
           zoneLabel: isBehold ? undefined : 'library',
           searchMode: !isBehold,
         })
+        tile.classList.add('landcycling-card-choice')
         tile.disabled = disabled
         return tile
       })

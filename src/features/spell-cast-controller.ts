@@ -470,7 +470,7 @@ export function createSpellCastController(deps: SpellCastControllerDeps) {
 
       const primaryBtn = doc.createElement('button')
       primaryBtn.type = 'button'
-      primaryBtn.className = 'rules-activate-continue'
+      primaryBtn.className = 'rules-activate-continue rules-cast-target'
       primaryBtn.dataset.testid = 'cast-decision-continue'
       const syncPrimaryLabel = () => {
         primaryBtn.textContent = currentDecisionNeedsTargetStep()
@@ -521,6 +521,46 @@ export function createSpellCastController(deps: SpellCastControllerDeps) {
       castHideCtrl.clearHidden()
       castHideCtrl.supersedeOthers()
       if (!shell.dialog.open) shell.dialog.showModal()
+    }
+
+    const usesPrePromptTargetPicker = Boolean(
+      card.rulesSpell?.targetCount || card.rulesSpell?.pairedTargetRequirements,
+    )
+    if (usesPrePromptTargetPicker && targetKind) {
+      const targetResult = await collectSpellTargetChoices(
+        { shell, controls: activeControls, promptDialog, getSeats, getTurnState, ownedSeat, getSeatDisplayName, showTableNotice },
+        card,
+        targetKind,
+      )
+      if (!targetResult) {
+        onCancel?.()
+        resetCastContext()
+        return
+      }
+      setCastEyebrow(hasDecisionControls ? 'DECISION' : 'TARGETING')
+      shell.optionsContainer.hidden = !hasDecisionControls
+      shell.prompt.textContent = targetResult.promptText
+      shell.status.textContent = ''
+      renderSpellCastTargetButtons({
+        shell,
+        controls: activeControls,
+        card,
+        sourceZone,
+        normalTargetKind: targetKind,
+        choices: targetResult.choices,
+        getDialogCastOptions,
+        castRuleSpell,
+        onComplete,
+        onCancel,
+        seats: getSeats(),
+        turnState: getTurnState(),
+        getSeatDisplayName,
+        cardPreview,
+      })
+      castHideCtrl.clearHidden()
+      castHideCtrl.supersedeOthers()
+      if (!shell.dialog.open) shell.dialog.showModal()
+      return
     }
 
     if (hasDecisionControls) {

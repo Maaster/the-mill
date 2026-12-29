@@ -84,7 +84,7 @@ function cardOptionButton(
   element.disabled = disabled
   const image = document.createElement('img')
   image.src = sanitizeCardImageUrl(imageUrl)
-  image.alt = previewName
+  image.alt = ''
   image.loading = 'lazy'
   const caption = document.createElement('span')
   caption.textContent = label
@@ -285,13 +285,18 @@ function orderControls(
   }
   const seats = galleryContext?.getSeats() ?? []
   const getSeatDisplayName = galleryContext?.getSeatDisplayName
+  const distinctOwnerSeats = new Set(
+    options.map((opt) => opt.seatId).filter((id): id is number => id !== undefined),
+  ).size > 1
   const hasCardImages = options.some((option) => Boolean(option.imageUrl || option.cardSnapshot?.imageUrl))
   const cardButtons: HTMLElement[] = []
   const textButtons: HTMLElement[] = []
   for (const option of options) {
     const imgUrl = option.imageUrl ?? option.cardSnapshot?.imageUrl
     if (imgUrl) {
-      const ownerSeat = option.seatId !== undefined ? seats.find((s) => s.id === option.seatId) : undefined
+      const ownerSeat = distinctOwnerSeats && option.seatId !== undefined
+        ? seats.find((s) => s.id === option.seatId)
+        : undefined
       const ownerSuffix = ownerSeat && getSeatDisplayName ? ` (${getSeatDisplayName(ownerSeat)})` : ''
       const displayLabel = `${option.name}${ownerSuffix}`
       const { element, caption } = cardOptionButton(
