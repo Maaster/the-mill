@@ -130,18 +130,32 @@ export function renderAdditionalCastCosts(
       let hasTile = false
       for (const candidate of candidates) {
         const found = findCardAcrossSeats(seats, candidate.id)
-        const cardObj = found?.card as { isFlipped?: boolean; faceDownIdentityVisible?: boolean } | undefined
-        if (found && !(cardObj?.isFlipped === true && cardObj.faceDownIdentityVisible !== true)) {
+        const cardObj = found?.card as {
+          isFlipped?: boolean
+          faceDownIdentityVisible?: boolean
+        } | undefined
+        if (found) {
           hasTile = true
+          const displayCard = cardObj?.isFlipped === true && cardObj.faceDownIdentityVisible !== true
+            ? {
+              id: found.card.id,
+              name: found.zone === 'exile' ? 'Face-down card' : 'Face-down creature',
+              type_line: found.zone === 'exile' ? '' : (found.card.type_line || 'Creature'),
+              scryfall_uri: '',
+              imageUrl: '/card-back.webp',
+              isFlipped: true,
+              ...(found.zone === 'exile' ? {} : { power: '2', toughness: '2' }),
+            }
+            : found.card
           const input = document.createElement('input')
           input.type = 'checkbox'
           input.value = candidate.id
           gallery.append(createTargetGalleryCheckboxTile({
             doc: document,
             input,
-            card: found.card,
+            card: displayCard,
             ownerLabel: getSeatDisplayName(found.seat),
-            ariaLabel: candidate.name,
+            ariaLabel: displayCard.name,
             onToggle: () => {},
             cardPreview,
             seats,

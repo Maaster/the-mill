@@ -24,6 +24,8 @@ export type TargetingSourceCardLike = {
   ownerSeatId?: number
   isRingBearer?: boolean
   enteredTurnNumber?: number
+  wasCast?: boolean
+  castTurnNumber?: number
 }
 
 const COLOR_NAME_TO_LETTER: Record<string, string> = {
@@ -127,7 +129,13 @@ function matchesProtectionEntry(
     if (quality === 'spells') return sourceKind === 'spell'
     if (quality === 'spells that are one or more colors') return sourceKind === 'spell' && colors.size >= 1
     if (quality === 'spells and from permanents that were cast this turn') {
-      return sourceKind === 'spell' || sourceCard.enteredTurnNumber === turnState.turnNumber
+      return sourceKind === 'spell'
+        || (sourceCard.enteredTurnNumber === turnState.turnNumber && sourceCard.wasCast === true)
+        || sourceCard.castTurnNumber === turnState.turnNumber
+    }
+    if (quality === 'permanents that were cast this turn') {
+      return (sourceCard.enteredTurnNumber === turnState.turnNumber && sourceCard.wasCast === true)
+        || sourceCard.castTurnNumber === turnState.turnNumber
     }
     const colorLetter = COLOR_NAME_TO_LETTER[quality]
     if (colorLetter) return colors.has(colorLetter)
@@ -182,7 +190,9 @@ function matchesProtectionEntry(
     return typeof sourceCard.cmc === 'number' && sourceCard.cmc !== spec.value
   }
   if (spec.kind === 'spellsAndCastThisTurn') {
-    return sourceKind === 'spell' || sourceCard.enteredTurnNumber === turnState.turnNumber
+    return sourceKind === 'spell'
+      || sourceCard.castTurnNumber === turnState.turnNumber
+      || (sourceCard.enteredTurnNumber === turnState.turnNumber && sourceCard.wasCast === true)
   }
   if (spec.kind === 'nameStartingLetters' && Array.isArray(spec.letters)) {
     const first = (sourceCard.name ?? '').trim()[0]?.toLocaleLowerCase('en')
@@ -190,7 +200,11 @@ function matchesProtectionEntry(
   }
   if (spec.kind === 'filter' && spec.filter && typeof spec.filter === 'object' && sourceCard.type_line) {
     return matchesCostFilter(
-      { ...sourceCard, type_line: sourceCard.type_line },
+      {
+        ...sourceCard,
+        type_line: sourceCard.type_line,
+        colors: sourceCard.derivedColors ?? sourceCard.colors,
+      },
       spec.filter as Record<string, unknown>,
       {
         sourceId: typeof spec.sourceCardId === 'string' ? spec.sourceCardId : undefined,
@@ -265,7 +279,9 @@ export function canTargetBattlefieldPermanent(
   }
 
   const keywords = permanent.keywords ?? []
-  if (keywords.some((keyword) => keyword.toLowerCase() === 'shroud')) return false
+  if (keywords.some((keyword) => keyword.toLowerCase() === 'shroud') && permanent.shroudBypassedForViewer !== true) {
+    return false
+  }
 
   if (sourceCard) {
     if (
@@ -298,7 +314,11 @@ export function canTargetBattlefieldPermanent(
         if (!restriction.sourceFilter) return true
         if (!sourceCard.type_line) return false
         return matchesCostFilter(
-          { ...sourceCard, type_line: sourceCard.type_line },
+          {
+            ...sourceCard,
+            type_line: sourceCard.type_line,
+            colors: sourceCard.derivedColors ?? sourceCard.colors,
+          },
           restriction.sourceFilter,
           {
             sourceId: restriction.sourceCardId,

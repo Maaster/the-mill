@@ -268,7 +268,18 @@ export function matchesCostFilter(card: FilterCard, filter?: Record<string, unkn
   }
   if (typeof filter.lacksSubtype === 'string'
     && cardMatchesSubtype(card, types, subtypes, filter.lacksSubtype)) return false
-  if (typeof filter.hasColor === 'string' && !(card.colors ?? []).includes(filter.hasColor)) return false
+  if (typeof filter.hasColor === 'string') {
+    const colorMap: Record<string, string> = {
+      white: 'w', blue: 'u', black: 'b', red: 'r', green: 'g',
+      w: 'w', u: 'u', b: 'b', r: 'r', g: 'g',
+    }
+    const targetColor = colorMap[filter.hasColor.trim().toLocaleLowerCase('en')] ?? filter.hasColor.toLocaleLowerCase('en')
+    const hasMatch = (card.colors ?? []).some((entry) => {
+      const normalized = colorMap[String(entry ?? '').trim().toLocaleLowerCase('en')] ?? String(entry ?? '').toLocaleLowerCase('en')
+      return normalized === targetColor
+    })
+    if (!hasMatch) return false
+  }
   if (filter.colorless === true && (card.colors ?? []).length > 0) return false
   if (filter.multicolored === true && (card.colors ?? []).length < 2) return false
   if (typeof filter.token === 'boolean' && (card.isToken === true) !== filter.token) return false

@@ -145,6 +145,7 @@ export function createDungeonDialog(deps: DungeonDialogDeps) {
     dungeonRoomDialog.close()
   })
   dungeonRoomDialog.addEventListener('close', () => {
+    if (dungeonHideCtrl.isTemporarilyHidden()) return
     dungeonHideCtrl.clearHidden()
     activeDungeon = null
     cardPreview.clearWithin(dungeonRoomDialog)

@@ -7,9 +7,11 @@ import type { CardInspectData } from '../src/domain/card-inspect-model.ts'
 import { createCombatDialogsController } from '../src/features/combat-dialogs.ts'
 import { createEffectDecisionControls } from '../src/features/decision-renderers.ts'
 import { createLandController } from '../src/features/land-controller.ts'
+import { createDungeonDialog } from '../src/features/library-search-controller.ts'
 import { createUnifiedSearchDialogView, isSearchStyleInspection } from '../src/features/library-search-dialog-view.ts'
 import { createSpecialActionsController } from '../src/features/special-actions-controller.ts'
 import { createSpellCastController } from '../src/features/spell-cast-controller.ts'
+import { resolveSpellFaceSelection } from '../src/features/spell-cast-dialog.ts'
 import {
   canTargetBattlefieldPermanent,
   canTargetPlayer,
@@ -29,7 +31,9 @@ function installDialogPolyfill() {
       this.setAttribute('open', '')
     }
     HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+      const wasOpen = this.hasAttribute('open')
       this.removeAttribute('open')
+      if (wasOpen) this.dispatchEvent(new Event('close'))
     }
   }
 }
@@ -959,6 +963,290 @@ describe('Unified Targeting, Decision, and Search dialogs', () => {
       expect(cardPreview.attached.get(feature)?.getInspectData?.()?.name).toBe('Breeding Pool')
       promptEl.querySelector<HTMLButtonElement>('[data-testid="prompt-confirm"]')!.click()
       expect(await confirmPromise).toBe(true)
+    })
+
+    it('projects selected multi-face characteristics (Adventure, Split), per-seat shroud/cast-turn shields, Dungeon Hide/Restore, combat dblclick submit, and sanitized face-down gallery tiles', async () => {
+      const cardPreview = createFakeCardPreview()
+
+      // 1) Multi-face Adventure (Bonecrusher Giant // Stomp) & Split (Fire // Ice) face projection
+      const bonecrusher = makeZoneCard({
+        id: 'adv-1',
+        name: 'Bonecrusher Giant // Stomp',
+        type_line: 'Creature — Giant // Instant — Adventure',
+        mana_cost: '{2}{R} // {1}{R}',
+        cmc: 3,
+        colors: ['R'],
+        card_faces: [
+          { name: 'Bonecrusher Giant', type_line: 'Creature — Giant', mana_cost: '{2}{R}', power: '4', toughness: '3' },
+          { name: 'Stomp', type_line: 'Instant — Adventure', mana_cost: '{1}{R}' },
+        ],
+        rulesSpell: {
+          name: 'Bonecrusher Giant',
+          speed: 'sorcery',
+          spellFaces: [
+            null,
+            { name: 'Stomp', speed: 'instant', targetKind: 'creatureOrPlayer' },
+          ],
+        },
+      })
+      const fireIce = makeZoneCard({
+        id: 'split-1',
+        name: 'Fire // Ice',
+        type_line: 'Instant // Instant',
+        mana_cost: '{1}{R} // {1}{U}',
+        cmc: 4,
+        colors: ['R', 'U'],
+        card_faces: [
+          { name: 'Fire', type_line: 'Instant', mana_cost: '{1}{R}' },
+          { name: 'Ice', type_line: 'Instant', mana_cost: '{1}{U}' },
+        ],
+        rulesSpell: {
+          name: 'Fire // Ice',
+          speed: 'instant',
+          splitFaces: [
+            { name: 'Fire', speed: 'instant', targetKind: 'creatureOrPlayer' },
+            { name: 'Ice', speed: 'instant', targetKind: 'permanent' },
+          ],
+        },
+      })
+
+      const pickSecondFace = {
+        chooseOne: vi.fn().mockResolvedValueOnce(1).mockResolvedValueOnce(0),
+      } as never
+      const stompResolved = await resolveSpellFaceSelection(bonecrusher, 'hand', pickSecondFace, vi.fn())
+      expect(stompResolved?.adventureFaceIndex).toBe(1)
+      expect(stompResolved?.card.type_line).toBe('Instant — Adventure')
+      expect(stompResolved?.card.cmc).toBe(2)
+      expect(stompResolved?.card.colors).toEqual(['R'])
+
+      const fireResolved = await resolveSpellFaceSelection(fireIce, 'hand', pickSecondFace, vi.fn())
+      expect(fireResolved?.splitFaceIndex).toBe(0)
+      expect(fireResolved?.card.name).toBe('Fire')
+      expect(fireResolved?.card.cmc).toBe(2)
+      expect(fireResolved?.card.colors).toEqual(['R'])
+
+      const seat1 = makeSeat(1, true)
+      const proCreatures = makeBattlefieldCard({ id: 'pro-cr', name: 'Beloved Chaplain', protections: ['creatures'] })
+      const proBlue = makeBattlefieldCard({ id: 'pro-u', name: 'Goblin Piledriver', protections: ['blue'] })
+      const proMulti = makeBattlefieldCard({ id: 'pro-mc', name: 'Soldier of the Pantheon', protections: ['multicolored'] })
+      const proMono = makeBattlefieldCard({ id: 'pro-mono', name: 'Guardian of the Guildpact', protections: ['monocolored'] })
+      const proMv3 = makeBattlefieldCard({ id: 'pro-mv3', name: ' Serra Avatar Shielded', protectionFromManaValueAtMost: 3 })
+      const seat2 = makeSeat(2, false, {
+        battlefieldCards: [proCreatures, proBlue, proMulti, proMono, proMv3],
+      })
+      const turnState = makeTurnState()
+
+      // Stomp is an Instant (MV 2), so protection from creatures does NOT block it
+      expect(canTargetBattlefieldPermanent(proCreatures, seat2, seat1, turnState, true, stompResolved!.card, 'spell')).toBe(true)
+      // Fire is Red monocolored (MV 2): legal vs pro-blue and pro-multicolored, blocked by pro-monocolored and pro-MV<=3
+      expect(canTargetBattlefieldPermanent(proBlue, seat2, seat1, turnState, true, fireResolved!.card, 'spell')).toBe(true)
+      expect(canTargetBattlefieldPermanent(proMulti, seat2, seat1, turnState, true, fireResolved!.card, 'spell')).toBe(true)
+      expect(canTargetBattlefieldPermanent(proMono, seat2, seat1, turnState, true, fireResolved!.card, 'spell')).toBe(false)
+      expect(canTargetBattlefieldPermanent(proMv3, seat2, seat1, turnState, true, fireResolved!.card, 'spell')).toBe(false)
+
+      // 2) Autumn Willow per-seat shroud bypass, Emrakul spellsAndCastThisTurn, and color-word cantBeTargetedBy filter
+      const autumnWillow = makeBattlefieldCard({
+        id: 'willow',
+        name: 'Autumn Willow',
+        keywords: ['Shroud'],
+        shroudBypassedForViewer: true,
+      })
+      const normalShroud = makeBattlefieldCard({
+        id: 'shroud-1',
+        name: 'Blastoderm',
+        keywords: ['Shroud'],
+      })
+      const emrakul = makeBattlefieldCard({
+        id: 'emrakul',
+        name: 'Emrakul, the Promised End',
+        protections: ['spells and from permanents that were cast this turn', { kind: 'spellsAndCastThisTurn' }],
+      })
+      const colorWordRestricted = makeBattlefieldCard({
+        id: 'cant-u',
+        name: 'Skylasher',
+        cantBeTargetedBy: [{ sourceFilter: { hasColor: 'U' } }],
+      })
+      const playedLandThisTurn = { id: 'karakas', name: 'Karakas', type_line: 'Legendary Land', enteredTurnNumber: 3, wasCast: false }
+      const castPermThisTurn = { id: 'chup', name: 'Ravenous Chupacabra', type_line: 'Creature — Beast Horror', enteredTurnNumber: 3, wasCast: true }
+      const blueWordSource = { id: 'lace-perm', name: 'Prodigal Sorcerer', type_line: 'Creature — Human Wizard', colors: ['blue'] }
+
+      expect(canTargetBattlefieldPermanent(autumnWillow, seat2, seat1, turnState, false, playedLandThisTurn, 'activatedAbility')).toBe(true)
+      expect(canTargetBattlefieldPermanent(normalShroud, seat2, seat1, turnState, false, playedLandThisTurn, 'activatedAbility')).toBe(false)
+      expect(canTargetBattlefieldPermanent(emrakul, seat2, seat1, turnState, false, playedLandThisTurn, 'activatedAbility')).toBe(true)
+      expect(canTargetBattlefieldPermanent(emrakul, seat2, seat1, turnState, false, castPermThisTurn, 'activatedAbility')).toBe(false)
+      expect(canTargetBattlefieldPermanent(colorWordRestricted, seat2, seat1, turnState, false, blueWordSource, 'activatedAbility')).toBe(false)
+
+      // 3) #dungeon-room-dialog Hide / Show Prompt survives real 'close' event dispatch
+      const dungeonCard = makeBattlefieldCard({
+        id: 'dng-1',
+        name: 'Lost Mine of Phandelver',
+        type_line: 'Dungeon',
+        oracle_text: 'Cave Entrance — Scry 1. (Leads to: Goblin Lair, Mine Tunnels)\nGoblin Lair — Create a 1/1 Goblin.\nMine Tunnels — Create a Treasure.\nDark Pool — Each opponent loses 1 life.',
+        dungeonRoom: 0,
+      })
+      const dngSeat1 = makeSeat(1, true, { battlefieldCards: [dungeonCard] })
+      const emitSetDungeonRoom = vi.fn().mockResolvedValue({ ok: true })
+      const dungeonCtrl = createDungeonDialog({
+        socket: makeFakeSocket(),
+        cardPreview,
+        getSeats: () => [dngSeat1],
+        getSeatDisplayName: (s) => s.playerName ?? `Seat ${s.id}`,
+        showTableNotice: vi.fn(),
+        emitSetDungeonRoom,
+      })
+      dungeonCtrl.openDungeonRoomDialog(dngSeat1, dungeonCard)
+      const dungeonDialog = document.querySelector<HTMLDialogElement>('#dungeon-room-dialog')!
+      expect(dungeonDialog.hasAttribute('open')).toBe(true)
+      dungeonDialog.querySelector<HTMLButtonElement>('[data-testid="dialog-hide-button"]')!.click()
+      expect(dungeonDialog.hasAttribute('open')).toBe(false)
+      const restoreBar = document.querySelector<HTMLElement>('[data-testid="restore-hidden-dialog"]')!
+      expect(restoreBar.hidden).toBe(false)
+      document.querySelector<HTMLButtonElement>('[data-testid="restore-hidden-dialog-button"]')!.click()
+      expect(dungeonDialog.hasAttribute('open')).toBe(true)
+      dungeonDialog.querySelector<HTMLButtonElement>('.dungeon-room-choice')?.click()
+      expect(emitSetDungeonRoom).toHaveBeenCalledWith('dng-1', 0)
+      document.querySelector<HTMLButtonElement>('#dungeon-room-close')!.click()
+
+      // 4) Combat defender player tile double-click submits declare-attacker & Land-Mana selects initial creature tile
+      const combatSocket = {
+        connected: true,
+        emit: vi.fn(),
+        timeout: vi.fn().mockReturnThis(),
+      } as never
+      const atkSeat1 = makeSeat(1, true, {
+        battlefieldCards: [
+          makeBattlefieldCard({ id: 'atk-x', name: 'Savannah Lions' }),
+          makeBattlefieldCard({
+            id: 'encamp',
+            name: "Survivors' Encampment",
+            type_line: 'Land',
+            landManaAbilityOptions: [
+              { colors: ['colorless'] },
+              { colors: ['white'], tapCreatureForMana: true },
+            ] as unknown as BattlefieldCard['landManaAbilityOptions'],
+          }),
+        ],
+      })
+      const defSeat2 = makeSeat(2, false, { playerName: 'Chandra', lifeTotal: 25 })
+      const combatSeats = [atkSeat1, defSeat2]
+      const combatTurnState = makeTurnState({ step: 'declareAttackers' })
+      const combatDialogs = createCombatDialogsController({
+        doc: document,
+        socket: combatSocket,
+        getSeats: () => combatSeats,
+        getTurnState: () => combatTurnState,
+        ownedSeat: () => atkSeat1,
+        getSeatDisplayName: (s) => s.playerName ?? `Seat ${s.id}`,
+        showTableNotice: vi.fn(),
+        cardPreview,
+      })
+      combatDialogs.openCombatChoice('attacker', 'atk-x')
+      const playerDefTile = document.querySelector<HTMLButtonElement>('#combat-choice-dialog .player-target-card')!
+      expect(playerDefTile).toBeTruthy()
+      playerDefTile.dispatchEvent(new MouseEvent('dblclick', { bubbles: true }))
+      expect((combatSocket as unknown as { emit: ReturnType<typeof vi.fn> }).emit).toHaveBeenCalledWith(
+        'declare-attacker',
+        expect.objectContaining({ cardId: 'atk-x', defenderSeatId: 2 }),
+        expect.any(Function),
+      )
+      document.querySelector<HTMLButtonElement>('#combat-choice-close')!.click()
+
+      const galleryContext = {
+        getSeats: () => combatSeats,
+        getTurnState: () => combatTurnState,
+        getSeatDisplayName: (s: Pick<SeatSnapshot, 'id' | 'playerName'>) => s.playerName ?? `Seat ${s.id}`,
+        cardPreview,
+      }
+      const landCtrl = createLandController({
+        doc: document,
+        socket: combatSocket,
+        promptDialog: createPromptDialog(document, galleryContext),
+        getSeats: () => combatSeats,
+        getTurnState: () => combatTurnState,
+        ownedSeat: () => atkSeat1,
+        showTableNotice: vi.fn(),
+        onCastSpellFace: vi.fn(),
+        galleryContext,
+      })
+      landCtrl.requestLandManaChoice('encamp', atkSeat1.battlefieldCards[1]!.landManaAbilityOptions!)
+      const landManaSelect = document.querySelector<HTMLSelectElement>('#land-mana-choice-select')!
+      landManaSelect.value = '1'
+      landManaSelect.dispatchEvent(new Event('change'))
+      const firstCreatureTile = document.querySelector<HTMLButtonElement>('#land-mana-choice-dialog .target-gallery-card')!
+      expect(firstCreatureTile.classList.contains('is-selected')).toBe(true)
+      document.querySelector<HTMLButtonElement>('#land-mana-choice-close')!.click()
+
+      // 5) Opponent face-down creature renders as a sanitized card-back gallery tile & modal Continue requires mode selection
+      const oppMorph = makeBattlefieldCard({
+        id: 'opp-morph',
+        name: 'Willbender',
+        imageUrl: '/cards/willbender.webp',
+        oracle_text: 'Morph {1}{U}',
+        isFlipped: true,
+      })
+      const modalSpell = makeZoneCard({
+        id: 'charm-1',
+        name: 'Test Charm',
+        type_line: 'Instant',
+        colors: ['R'],
+        rulesSpell: {
+          name: 'Test Charm',
+          speed: 'instant',
+          targetKind: 'creature',
+          modes: [
+            { label: 'Deal 2 damage to target creature', targetKind: 'creature' },
+            { label: 'Target creature gains haste', targetKind: 'creature' },
+          ],
+        },
+      })
+      const morphSeats = [
+        makeSeat(1, true, { handCards: [modalSpell] }),
+        makeSeat(2, false, { playerName: 'Teferi', battlefieldCards: [oppMorph] }),
+      ]
+      const castCtrl = createSpellCastController({
+        doc: document,
+        socket: combatSocket,
+        promptDialog: createPromptDialog(document, {
+          getSeats: () => morphSeats,
+          getTurnState: () => turnState,
+          getSeatDisplayName: (s) => s.playerName ?? `Seat ${s.id}`,
+          cardPreview,
+        }),
+        autoTapDialog: createAutoTapDialogController(document, cardPreview),
+        getSeats: () => morphSeats,
+        getTurnState: () => turnState,
+        ownedSeat: () => morphSeats[0],
+        getSeatDisplayName: (s) => s.playerName ?? `Seat ${s.id}`,
+        showTableNotice: vi.fn(),
+        getLandManaAbilityChoices: () => [],
+        isLandManaOptionAvailable: () => false,
+        cardPreview,
+      })
+      castCtrl.openRulesCastDialog(modalSpell)
+      await Promise.resolve()
+
+      const castDialog = document.querySelector<HTMLDialogElement>('#rules-cast-dialog')!
+      const continueBtn = castDialog.querySelector<HTMLButtonElement>('[data-testid="cast-decision-continue"]')!
+      // Clicking Continue with 0 modes selected stays on DECISION and shows validation prompt
+      continueBtn.click()
+      await Promise.resolve()
+      expect(castDialog.querySelector('.eyebrow')?.textContent).toBe('DECISION')
+      expect(document.querySelector('#rules-cast-status')?.textContent).toContain('Choose a mode')
+
+      // Selecting mode 0 and clicking Continue switches to TARGETING and shows sanitized Face-down creature tile
+      const modeRadio = castDialog.querySelector<HTMLInputElement>('input[name="rules-cast-mode"]')!
+      modeRadio.checked = true
+      modeRadio.dispatchEvent(new Event('change', { bubbles: true }))
+      continueBtn.click()
+      await Promise.resolve()
+
+      expect(castDialog.querySelector('.eyebrow')?.textContent).toBe('TARGETING')
+      const morphTile = castDialog.querySelector<HTMLButtonElement>('.combat-attacker-gallery .target-gallery-card')!
+      expect(morphTile).toBeTruthy()
+      expect(morphTile.textContent).toContain('Face-down creature')
+      expect(morphTile.textContent).not.toContain('Willbender')
+      expect(morphTile.querySelector('img')?.getAttribute('src')).toBe('/card-back.webp')
+      expect(cardPreview.attached.get(morphTile)?.getInspectData?.()?.name).toBe('Face-down creature')
     })
   })
 })

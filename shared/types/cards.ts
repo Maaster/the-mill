@@ -219,6 +219,7 @@ export type ZoneCardSnapshot = {
   imageUrl: string
   keywords?: string[]
   colors?: string[]
+  oracle_text?: string
   color_identity?: string[]
   keywordValues?: Record<string, number>
   keywordCosts?: KeywordCosts
@@ -249,6 +250,9 @@ export type ZoneCardSnapshot = {
   abilitiesRemoved?: boolean
   isCommander?: boolean
   cantBeTargeted?: boolean
+  shroudBypassedForViewer?: boolean
+  wasCast?: boolean
+  castTurnNumber?: number
   protections?: Array<string | Record<string, unknown>>
   protectionFromManaValueAtMost?: number
   hexproofFrom?: string[]
@@ -352,6 +356,9 @@ export type BattlefieldCard = {
   abilitiesRemoved?: boolean
   isCommander?: boolean
   cantBeTargeted?: boolean
+  shroudBypassedForViewer?: boolean
+  wasCast?: boolean
+  castTurnNumber?: number
   protections?: Array<string | Record<string, unknown>>
   protectionFromManaValueAtMost?: number
   hexproofFrom?: string[]

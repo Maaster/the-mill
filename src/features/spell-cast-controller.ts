@@ -40,6 +40,8 @@ import {
   collectSpellTargetChoices,
 } from './spell-cast-targets.ts'
 import {
+  projectBestowedSpellCard,
+  projectCardFaceCharacteristics,
   renderSpellCastTargetButtons,
   resolveSpellFaceSelection,
   spellCastDialogTitle,
@@ -188,7 +190,7 @@ export function createSpellCastController(deps: SpellCastControllerDeps) {
       }
     }
 
-    const modalCard = [
+    const rawModalCard = [
       ...getSeats().flatMap((owner) => [
         ...owner.handCards,
         ...(owner.commanderCard ? [owner.commanderCard] : []),
@@ -202,6 +204,29 @@ export function createSpellCastController(deps: SpellCastControllerDeps) {
         ...(owner.pendingCascade?.card ? [owner.pendingCascade.card] : []),
       ]),
     ].find((candidate) => candidate.id === cardId)
+    const modalCard = !rawModalCard
+      ? undefined
+      : options.splitFaceIndex !== undefined && options.fuse !== true
+        ? projectCardFaceCharacteristics(
+          rawModalCard,
+          options.splitFaceIndex,
+          rawModalCard.rulesSpell?.splitFaces?.[options.splitFaceIndex],
+        )
+        : options.adventureFaceIndex !== undefined
+          ? projectCardFaceCharacteristics(
+            rawModalCard,
+            options.adventureFaceIndex,
+            rawModalCard.rulesSpell?.spellFaces?.[options.adventureFaceIndex] ?? rawModalCard.rulesSpell,
+          )
+          : options.modalBackFace === true
+            ? projectCardFaceCharacteristics(
+              rawModalCard,
+              1,
+              rawModalCard.rulesSpell?.modalBackFace ?? rawModalCard.rulesSpell,
+            )
+            : options.roomDoorIndex !== undefined
+              ? projectCardFaceCharacteristics(rawModalCard, options.roomDoorIndex)
+              : rawModalCard
 
     if (modalCard?.rulesSpell?.modeCount && options.modeIndexes) {
       const modeTargets = await collectModeTargets(
@@ -369,9 +394,12 @@ export function createSpellCastController(deps: SpellCastControllerDeps) {
       const effectiveTargetKind = !normalTargetKind && activeControls.bestow?.checked
         ? 'creature'
         : targetKind
+      const sourceSpellCard = activeControls.bestow?.checked
+        ? projectBestowedSpellCard(card)
+        : card
       const targetResult = await collectSpellTargetChoices(
         { shell, controls: activeControls, promptDialog, getSeats, getTurnState, ownedSeat, getSeatDisplayName, showTableNotice },
-        card,
+        sourceSpellCard,
         effectiveTargetKind,
       )
       if (!targetResult) {
@@ -467,6 +495,18 @@ export function createSpellCastController(deps: SpellCastControllerDeps) {
           return
         }
         if (currentDecisionNeedsTargetStep()) {
+          if (activeControls.modes && !activeControls.entwine?.checked) {
+            const checkedCount = activeControls.modes.querySelectorAll('input:checked').length
+            const numberedCount = [...activeControls.modes.querySelectorAll<HTMLInputElement>('input[type="number"][data-mode-index]')]
+              .reduce((sum, input) => sum + (Number(input.value) > 0 ? Number(input.value) : 0), 0)
+            const minModes = card.rulesSpell?.modeCount?.min ?? 1
+            if (checkedCount + numberedCount < minModes) {
+              shell.status.textContent = minModes <= 1
+                ? 'Choose a mode before selecting targets.'
+                : `Choose at least ${minModes} modes before selecting targets.`
+              return
+            }
+          }
           void openTargetingStep(true)
           return
         }

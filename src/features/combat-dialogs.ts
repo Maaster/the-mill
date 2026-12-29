@@ -365,7 +365,7 @@ export function createCombatDialogsController(deps: CombatDialogsDeps) {
               playerTile.setAttribute('aria-selected', String(index === 0))
               playerTile.addEventListener('dblclick', () => {
                 updateSelectedCard(option.value)
-                combatChoiceDialog.close('confirm')
+                combatChoiceForm.requestSubmit()
               })
               return playerTile
             }
@@ -411,7 +411,7 @@ export function createCombatDialogsController(deps: CombatDialogsDeps) {
             tile.addEventListener('click', () => updateSelectedCard(option.value))
             tile.addEventListener('dblclick', () => {
               updateSelectedCard(option.value)
-              combatChoiceDialog.close('confirm')
+              combatChoiceForm.requestSubmit()
             })
             return tile
           })

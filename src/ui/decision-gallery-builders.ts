@@ -72,7 +72,23 @@ export function resolveGalleryTargetEntry(opts: {
     if (stackItem) {
       const controllerSeat = seats.find((s) => s.id === stackItem.controllerSeatId)
       const faceDownHidden = isStackObjectFaceDown(stackItem) && !controllerSeat?.isMine
-      if (!faceDownHidden && stackItem.cardSnapshot) {
+      if (faceDownHidden) {
+        return {
+          kind: 'card',
+          card: {
+            id: stackItem.id,
+            name: 'Face-down spell',
+            type_line: 'Creature',
+            imageUrl: '/card-back.webp',
+            isFlipped: true,
+            power: '2',
+            toughness: '2',
+          },
+          ownerSeat: controllerSeat,
+          zone: 'stack',
+        }
+      }
+      if (stackItem.cardSnapshot) {
         return {
           kind: 'card',
           card: stackItem.cardSnapshot,
@@ -87,16 +103,40 @@ export function resolveGalleryTargetEntry(opts: {
   if (normalizedCardId && seats.length > 0) {
     const found = findCardAcrossSeats(seats, normalizedCardId)
     if (found) {
-      const cardObj = found.card as { isFlipped?: boolean; faceDownIdentityVisible?: boolean }
-      if (!(cardObj.isFlipped === true && cardObj.faceDownIdentityVisible !== true)) {
+      const cardObj = found.card as InspectableCard & { isFlipped?: boolean; faceDownIdentityVisible?: boolean }
+      if (cardObj.isFlipped === true && cardObj.faceDownIdentityVisible !== true) {
+        const isExileZone = found.zone === 'exile'
+        const sanitizedFaceDown: InspectableCard = {
+          id: cardObj.id,
+          name: isExileZone ? 'Face-down card' : 'Face-down creature',
+          type_line: isExileZone ? '' : (cardObj.type_line || 'Creature'),
+          imageUrl: '/card-back.webp',
+          isFlipped: true,
+          ...(isExileZone ? {} : {
+            power: cardObj.power ?? '2',
+            toughness: cardObj.toughness ?? '2',
+            ...(typeof cardObj.derivedPower === 'number' ? { derivedPower: cardObj.derivedPower } : {}),
+            ...(typeof cardObj.derivedToughness === 'number' ? { derivedToughness: cardObj.derivedToughness } : {}),
+            ...(Array.isArray(cardObj.keywords) ? { keywords: cardObj.keywords } : {}),
+            ...(Array.isArray(cardObj.activeEffects) ? { activeEffects: cardObj.activeEffects } : {}),
+            ...(typeof cardObj.plusOneCounters === 'number' ? { plusOneCounters: cardObj.plusOneCounters } : {}),
+            ...(typeof cardObj.minusOneCounters === 'number' ? { minusOneCounters: cardObj.minusOneCounters } : {}),
+            ...(cardObj.counters ? { counters: cardObj.counters } : {}),
+          }),
+        }
         return {
           kind: 'card',
-          card: found.card,
+          card: sanitizedFaceDown,
           ownerSeat: found.seat,
           zone: found.zone,
         }
       }
-      return undefined
+      return {
+        kind: 'card',
+        card: found.card,
+        ownerSeat: found.seat,
+        zone: found.zone,
+      }
     }
   }
 

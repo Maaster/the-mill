@@ -23,6 +23,77 @@ import {
 
 const formatManaCost = manaCostText
 
+function manaValueFromCostText(manaCost: string | undefined): number {
+  let total = 0
+  for (const [, symbol] of String(manaCost ?? '').matchAll(/\{([^}]+)\}/g)) {
+    if (!symbol) continue
+    if (/^\d+$/.test(symbol)) total += Number(symbol)
+    else if (symbol === 'X' || symbol === 'Y' || symbol === 'Z') continue
+    else if (/^2\//.test(symbol)) total += 2
+    else total += 1
+  }
+  return total
+}
+
+function colorsFromManaCostText(manaCost: string | undefined): string[] {
+  const found = new Set<string>()
+  for (const [, symbol] of String(manaCost ?? '').matchAll(/\{([^}]+)\}/g)) {
+    if (!symbol) continue
+    for (const letter of ['W', 'U', 'B', 'R', 'G']) {
+      if (symbol.includes(letter)) found.add(letter)
+    }
+  }
+  return [...found]
+}
+
+export function projectCardFaceCharacteristics(
+  card: SeatSnapshot['handCards'][number],
+  faceIndex: number,
+  rulesSpellOverride?: SeatSnapshot['handCards'][number]['rulesSpell'],
+): SeatSnapshot['handCards'][number] {
+  const face = card.card_faces?.[faceIndex]
+  if (!face) {
+    return rulesSpellOverride !== undefined ? { ...card, rulesSpell: rulesSpellOverride } : card
+  }
+  const hasDevoid = (face.keywords ?? []).some((kw) => kw.toLocaleLowerCase('en') === 'devoid')
+    || /\bdevoid\b/i.test(face.oracle_text ?? '')
+  const faceColors = hasDevoid
+    ? []
+    : Array.isArray(face.colors) && face.colors.length > 0
+      ? [...face.colors]
+      : colorsFromManaCostText(face.mana_cost)
+  const faceManaCost = face.mana_cost ?? card.mana_cost
+  const faceCmc = typeof face.cmc === 'number'
+    ? face.cmc
+    : face.mana_cost !== undefined
+      ? manaValueFromCostText(face.mana_cost)
+      : card.cmc
+  return {
+    ...card,
+    name: face.name ?? card.name,
+    type_line: face.type_line ?? card.type_line,
+    oracle_text: face.oracle_text ?? card.oracle_text,
+    mana_cost: faceManaCost,
+    cmc: faceCmc,
+    colors: faceColors,
+    ...(Array.isArray(face.keywords) ? { keywords: [...face.keywords] } : {}),
+    ...(rulesSpellOverride !== undefined ? { rulesSpell: rulesSpellOverride } : {}),
+  }
+}
+
+export function projectBestowedSpellCard(
+  card: SeatSnapshot['handCards'][number],
+): SeatSnapshot['handCards'][number] {
+  const supertypes = (card.type_line ?? '')
+    .split(/\s+[—-]\s+/, 1)[0]!
+    .split(/\s+/)
+    .filter((word) => word === 'Legendary' || word === 'Snow')
+  return {
+    ...card,
+    type_line: [...supertypes, 'Enchantment — Aura'].join(' '),
+  }
+}
+
 export type ResolvedSpellFace = {
   card: SeatSnapshot['handCards'][number]
   roomDoorIndex?: number
@@ -75,7 +146,7 @@ export async function resolveSpellFaceSelection(
       return null
     }
     card = {
-      ...card,
+      ...projectCardFaceCharacteristics(card, roomDoorIndex),
       rulesSpell: {
         ...card.rulesSpell,
         hybridManaSymbols: manaCost.hybridManaSymbols,
@@ -88,7 +159,7 @@ export async function resolveSpellFaceSelection(
   const aftermathHalf = splitFaces?.findIndex((face) => face.aftermathCost !== undefined) ?? -1
   if (splitFaces?.length === 2 && aftermathHalf >= 0) {
     splitFaceIndex = sourceZone === 'aftermath' ? aftermathHalf : 1 - aftermathHalf
-    card = { ...card, rulesSpell: splitFaces[splitFaceIndex] }
+    card = projectCardFaceCharacteristics(card, splitFaceIndex, splitFaces[splitFaceIndex])
   } else if (splitFaces?.length === 2) {
     const castCard = card
     const picked = await promptDialog.chooseOne(
@@ -99,7 +170,7 @@ export async function resolveSpellFaceSelection(
     )
     if (picked === null) return null
     splitFaceIndex = picked
-    card = { ...card, rulesSpell: splitFaces[picked] }
+    card = projectCardFaceCharacteristics(card, picked, splitFaces[picked])
   }
 
   const adventureFaces = card.card_faces?.map((face, index) => ({ face, index }))
@@ -116,10 +187,13 @@ export async function resolveSpellFaceSelection(
 
   if (card.prepareCopy) {
     adventureFaceIndex = 1
-    card = { ...card, mana_cost: card.card_faces?.[1]?.mana_cost, rulesSpell: card.rulesSpell?.spellFaces?.[1] ?? card.rulesSpell }
+    card = projectCardFaceCharacteristics(card, 1, card.rulesSpell?.spellFaces?.[1] ?? card.rulesSpell)
   } else if (vengeanceBackFace) {
     adventureFaceIndex = 1
-    card = { ...card, mana_cost: vengeanceBackFace.manaCostText ?? card.card_faces?.[1]?.mana_cost, rulesSpell: vengeanceBackFace }
+    card = {
+      ...projectCardFaceCharacteristics(card, 1, vengeanceBackFace),
+      mana_cost: vengeanceBackFace.manaCostText ?? card.card_faces?.[1]?.mana_cost,
+    }
   } else if (adventureFaces.length > 0 && (sourceZone === 'hand' || sourceZone === 'commander' || sourceZone === 'effect')) {
     const faceLabels = [
       `${card.card_faces?.[0]?.name ?? card.name}${card.card_faces?.[0]?.mana_cost ? ` — ${card.card_faces[0].mana_cost}` : ''}`,
@@ -130,15 +204,17 @@ export async function resolveSpellFaceSelection(
     if (picked > 0) {
       const chosen = adventureFaces[picked - 1]
       adventureFaceIndex = chosen.index
-      card = {
-        ...card,
-        mana_cost: chosen.face.mana_cost,
-        rulesSpell: card.rulesSpell?.spellFaces?.[chosen.index] ?? {
+      card = projectCardFaceCharacteristics(
+        card,
+        chosen.index,
+        card.rulesSpell?.spellFaces?.[chosen.index] ?? {
           ...card.rulesSpell,
           speed: /\bInstant\b/i.test(chosen.face.type_line ?? '') ? 'instant' : 'sorcery',
           targetKind: undefined,
         },
-      }
+      )
+    } else {
+      card = projectCardFaceCharacteristics(card, 0)
     }
   } else if (modalSpellBackFace || modalPermanentBackFace) {
     const backSummary = modalSpellBackFace ?? modalPermanentBackFace!
@@ -150,8 +226,15 @@ export async function resolveSpellFaceSelection(
     if (picked === 1) {
       if (modalSpellBackFace) adventureFaceIndex = 1
       else modalBackFace = true
-      card = { ...card, mana_cost: backMana, rulesSpell: backSummary }
+      card = {
+        ...projectCardFaceCharacteristics(card, 1, backSummary),
+        mana_cost: backMana,
+      }
+    } else {
+      card = projectCardFaceCharacteristics(card, 0)
     }
+  } else if (adventureFaces.length > 0 && card.card_faces?.[0]) {
+    card = projectCardFaceCharacteristics(card, 0)
   }
 
   return { card, roomDoorIndex, adventureFaceIndex, splitFaceIndex, modalBackFace }

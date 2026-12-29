@@ -535,11 +535,12 @@ export function createLandController(deps: LandControllerDeps): LandController {
     if (galleryContext && creatures.length > 0 && sourceSeat) {
       const turnState = getTurnState()
       const ownerLabel = galleryContext.getSeatDisplayName(sourceSeat)
-      const tiles = creatures.map((creature) => createTargetGalleryTile({
+      const tiles = creatures.map((creature, idx) => createTargetGalleryTile({
         doc,
         card: creature,
         ownerLabel,
         ariaLabel: creature.name,
+        selected: idx === 0,
         onSelect: () => {
           landManaCreatureSelect.value = creature.id
           landManaCreatureGallery.querySelectorAll<HTMLElement>('.target-gallery-card').forEach((el) => {
