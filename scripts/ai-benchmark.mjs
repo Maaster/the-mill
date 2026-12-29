@@ -1,4 +1,3 @@
-#!/usr/bin/env node
 // Headless AI win-rate & decision-latency benchmark harness (#26).
 // Runs balanced mirror / seat-swapped games across AI difficulty tiers so deck
 // and starting-seat advantages cancel out, printing a clean Markdown summary table.

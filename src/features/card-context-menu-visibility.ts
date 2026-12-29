@@ -20,6 +20,7 @@ import type { CardContextMenuActions } from './card-context-menu-actions.ts'
 import { attackedThisTurn } from '../../shared/attacked-key.ts'
 import { isValidManaCost, manaCostText } from '../../shared/mana-cost.ts'
 import { findCardAcrossSeats } from '../domain/card-lookup.ts'
+import { getActivatedAbilityContextMenuLabel } from './ability-labels.ts'
 
 export { findSearchKeywordAbility, isValidManaCost, type ExhaustAbilityDefinition }
 
@@ -83,7 +84,7 @@ type MenuBuildContext = {
 
 function buildCombatAndLandItems(ctx: MenuBuildContext): MenuItemDescriptor[] {
   const { deps, actions, cardId, options, seats, turnState, playerSeat, card, cardOwner, handCard, handOwner, graveyardCard, graveyardOwner, canActivateAtSorcerySpeed } = ctx
-  const { socket, getLandManaAbilityChoices, getLandManaAbilityLabel, getLandActivatedAbilityLabel } = deps
+  const { socket, getLandManaAbilityChoices, getLandManaAbilityLabel } = deps
   const { showBattlefield } = options
   const items: MenuItemDescriptor[] = []
   const blockerAssignment = turnState.blockers?.find((item) => item.cardId === cardId)
@@ -133,32 +134,40 @@ function buildCombatAndLandItems(ctx: MenuBuildContext): MenuItemDescriptor[] {
     })
   }
 
-  const graveyardLandAbilities = graveyardCard?.landActivatedAbilities?.filter((ability) => ability.activationZone === 'graveyard') ?? []
-  const handLandAbilities = handCard?.landActivatedAbilities?.filter((ability) => ability.activationZone === 'hand') ?? []
-  const landActivatedAbilities = showBattlefield
-    ? card?.landActivatedAbilities?.filter((ability) =>
+  const rawSourceCard = showBattlefield ? card : handOwner?.isMine ? handCard : graveyardCard
+  const indexedLandActivatedAbilities = (rawSourceCard?.landActivatedAbilities ?? [])
+    .map((ability, index) => ({ ability, index }))
+    .filter(({ ability }) => showBattlefield
       // RV47: a mana ability whose raised cost the pool can't pay (Gloom) isn't offered.
-      ability.activationZone !== 'graveyard' && ability.activationZone !== 'hand' && ability.unpayable !== true) ?? []
-    : handOwner?.isMine ? handLandAbilities : graveyardLandAbilities
-  const activateLandOwner = showBattlefield ? cardOwner : handLandAbilities.length > 0 ? handOwner : graveyardOwner
+      ? ability.activationZone !== 'graveyard' && ability.activationZone !== 'hand' && ability.unpayable !== true
+      : handOwner?.isMine
+        ? ability.activationZone === 'hand'
+        : ability.activationZone === 'graveyard')
+  const hasHandLandAbilities = (handCard?.landActivatedAbilities ?? []).some((ability) => ability.activationZone === 'hand')
+  const hasGraveyardLandAbilities = (graveyardCard?.landActivatedAbilities ?? []).some((ability) => ability.activationZone === 'graveyard')
+  const activateLandOwner = showBattlefield ? cardOwner : hasHandLandAbilities ? handOwner : graveyardOwner
 
-  if ((showBattlefield || handLandAbilities.length > 0 || graveyardLandAbilities.length > 0) && turnState.rulesEnabled && landActivatedAbilities.length > 0) {
-    const activateCard = showBattlefield ? card : handLandAbilities.length > 0 ? handCard : graveyardCard
-    const isLandCard = /\bLand\b/i.test(activateCard?.type_line ?? '')
-    items.push({
-      action: 'activate-land', dataset: BF_DATASET,
-      label: landActivatedAbilities.length > 1
-        ? (isLandCard ? 'Choose land ability...' : 'Choose ability...')
-        : getLandActivatedAbilityLabel(landActivatedAbilities[0]),
-      disabled: !socket.connected || !activateLandOwner?.isMine || turnState.prioritySeatId !== activateLandOwner.id
-        || (showBattlefield && (card?.rotation ?? 0) !== 0
-          && landActivatedAbilities.every((ability) =>
-            ability.untapSource !== true && ability.tapCost !== false
-            && (ability as { loyaltyCost?: number }).loyaltyCost === undefined && ability.loyaltyCostX !== true))
-        || landActivatedAbilities.every((ability) => ability.sorcerySpeed === true) && !canActivateAtSorcerySpeed(activateLandOwner.id)
-        || turnState.gameOver === true,
-      onSelect: () => actions.activateLand(cardId),
-    })
+  if ((showBattlefield || hasHandLandAbilities || hasGraveyardLandAbilities) && turnState.rulesEnabled && indexedLandActivatedAbilities.length > 0) {
+    const activateCard = showBattlefield ? card : hasHandLandAbilities ? handCard : graveyardCard
+    for (const { ability, index } of indexedLandActivatedAbilities) {
+      const requiresUntapped = showBattlefield
+        && ability.untapSource !== true
+        && ability.tapCost !== false
+        && (ability as { loyaltyCost?: number }).loyaltyCost === undefined
+        && ability.loyaltyCostX !== true
+      const requiresTapped = showBattlefield && ability.untapSource === true
+      items.push({
+        action: 'activate-land',
+        dataset: { ...BF_DATASET, abilityIndex: String(index) },
+        label: getActivatedAbilityContextMenuLabel(ability, activateCard?.name),
+        disabled: !socket.connected || !activateLandOwner?.isMine || turnState.prioritySeatId !== activateLandOwner.id
+          || (requiresUntapped && (card?.rotation ?? 0) !== 0)
+          || (requiresTapped && (card?.rotation ?? 0) === 0)
+          || (ability.sorcerySpeed === true && !canActivateAtSorcerySpeed(activateLandOwner.id))
+          || turnState.gameOver === true,
+        onSelect: () => actions.activateLand(cardId, index),
+      })
+    }
   }
 
   return items

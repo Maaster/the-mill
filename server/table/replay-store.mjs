@@ -108,6 +108,7 @@ const SEAT_SCALAR_KEYS = [
   'isEliminated',
   'speed',
   'commanderDamage',
+  'commanderDamageByCardId',
   'manaCounters',
   'restrictedManaCounters',
   'snowManaCounters',
@@ -539,6 +540,9 @@ export function reconstructReplayFrame(replay, index) {
       isEliminated: seat.isEliminated === true,
       speed: seat.speed ?? 0,
       commanderDamage: seat.commanderDamage ? shallowCloneJson(seat.commanderDamage) : {},
+      ...(seat.commanderDamageByCardId
+        ? { commanderDamageByCardId: shallowCloneJson(seat.commanderDamageByCardId) }
+        : {}),
       manaCounters: seat.manaCounters
         ? shallowCloneJson(seat.manaCounters)
         : { white: 0, blue: 0, black: 0, red: 0, green: 0, colorless: 0 },

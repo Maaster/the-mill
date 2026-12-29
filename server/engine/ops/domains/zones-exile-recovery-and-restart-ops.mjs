@@ -288,6 +288,7 @@ export const restartGame = defineOp({
       seat.experienceCounters = 0
       seat.ticketCounters = 0
       seat.playedLandCount = 0
+      seat.commanderDamage = {}
       seat.commanderDamageByCardId = {}
       seat.manaCounters = { white: 0, blue: 0, black: 0, red: 0, green: 0, colorless: 0 }
       delete seat.restrictedManaPool

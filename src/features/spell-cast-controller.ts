@@ -12,6 +12,7 @@ import type {
   TurnState,
 } from '../models.ts'
 import type { PromptDialog } from '../ui/prompt-dialog.ts'
+import { attachDialogHideControl } from '../ui/decision-dialog-chrome.ts'
 import type { TargetGalleryPreview } from '../ui/target-gallery.ts'
 import type { createAutoTapDialogController } from '../ui/auto-tap-dialog.ts'
 import { manaCostText } from '../../shared/mana-cost.ts'
@@ -86,6 +87,21 @@ export function createSpellCastController(deps: SpellCastControllerDeps) {
     status: doc.querySelector<HTMLOutputElement>('#rules-cast-status')!,
     closeButton: doc.querySelector<HTMLButtonElement>('#rules-cast-close')!,
   }
+  const castHideCtrl = attachDialogHideControl(
+    doc,
+    shell.dialog,
+    () => shell.title.textContent ?? 'Cast Spell',
+    {
+      existingButton: doc.querySelector<HTMLButtonElement>('#rules-cast-hide'),
+      cardPreview,
+      onSupersede: () => {
+        if (activeCastSourceZone !== 'madness') {
+          activeCastCancel?.()
+          resetCastContext()
+        }
+      },
+    },
+  )
 
   const formatManaCost = manaCostText
   let activeCastSourceZone: SpellSourceZone = 'hand'
@@ -106,6 +122,7 @@ export function createSpellCastController(deps: SpellCastControllerDeps) {
   }
 
   function resetCastContext(): void {
+    castHideCtrl.clearHidden()
     activeCastSourceZone = 'hand'
     activeCastComplete = null
     activeCastCancel = null
@@ -356,6 +373,8 @@ export function createSpellCastController(deps: SpellCastControllerDeps) {
       getSeatDisplayName,
       cardPreview,
     })
+    castHideCtrl.clearHidden()
+    castHideCtrl.supersedeOthers()
     if (!shell.dialog.open) shell.dialog.showModal()
   }
 

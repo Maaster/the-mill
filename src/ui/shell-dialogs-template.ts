@@ -64,11 +64,14 @@ export function renderGameplayDialogsTemplate(): string {
       </form>
     </section>
   </dialog>
-  <dialog class="deck-dialog combat-choice-dialog" id="rules-cast-dialog" aria-labelledby="rules-cast-title">
+  <dialog class="deck-dialog combat-choice-dialog unified-decision-dialog" id="rules-cast-dialog" aria-labelledby="rules-cast-title">
     <section class="deck-dialog-panel">
       <header class="deck-dialog-heading">
         <div><span class="eyebrow">RULES CASTING</span><h2 id="rules-cast-title">Choose a target</h2></div>
-        <button class="dialog-close" id="rules-cast-close" type="button" aria-label="Cancel casting">Cancel</button>
+        <div class="dialog-header-actions">
+          <button class="dialog-hide-button" id="rules-cast-hide" data-testid="dialog-hide-button" type="button" aria-label="Hide prompt to inspect battlefield">Hide</button>
+          <button class="dialog-close" id="rules-cast-close" type="button" aria-label="Cancel casting">Cancel</button>
+        </div>
       </header>
       <p class="rules-cast-prompt" id="rules-cast-prompt"></p>
       <div class="rules-cast-costs rules-cast-dynamic-options" id="rules-cast-dynamic-options" hidden></div>
@@ -204,10 +207,13 @@ export function renderGameplayDialogsTemplate(): string {
       </div>
     </section>
   </dialog>
-  <dialog class="deck-dialog combat-choice-dialog" id="keyword-choice-dialog" aria-labelledby="keyword-choice-title">
+  <dialog class="deck-dialog combat-choice-dialog unified-decision-dialog" id="keyword-choice-dialog" aria-labelledby="keyword-choice-title">
     <section class="deck-dialog-panel">
       <header class="deck-dialog-heading">
         <div><span class="eyebrow">RULES CHOICE</span><h2 id="keyword-choice-title">Choose an option</h2></div>
+        <div class="dialog-header-actions">
+          <button class="dialog-hide-button" id="keyword-choice-hide" data-testid="dialog-hide-button" type="button" aria-label="Hide prompt to inspect battlefield">Hide</button>
+        </div>
       </header>
       <output class="discover-status" id="keyword-choice-prompt" aria-live="polite"></output>
       <div class="rules-cast-targets" id="keyword-choice-options"></div>

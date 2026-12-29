@@ -357,11 +357,11 @@
 
 .zone-change-sidebar {
   position: fixed;
-  right: 42px;
-  top: 52px;
-  z-index: 28;
+  right: 46px;
+  top: 96px;
+  z-index: 36;
   width: 210px;
-  max-height: 55vh;
+  max-height: calc(55vh - 44px);
   display: flex;
   flex-direction: column;
   border: 1px solid var(--line-strong);

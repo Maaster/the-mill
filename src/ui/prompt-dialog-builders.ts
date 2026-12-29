@@ -3,7 +3,20 @@
 // ability, targets, a second target, X, mana colors, hybrid payments, a card
 // name, and what pays each cost) is asked in turn in one dialog.
 
-export type ChooseOneStep = { kind: 'one'; question: string; options: string[]; noneLabel?: string }
+import {
+  attachDialogHideControl,
+  buildMultiSelectGalleryNodes,
+  buildSingleSelectGalleryNodes,
+  type DialogGalleryContext,
+} from './decision-dialog-chrome.ts'
+
+export type ChooseOneStep = {
+  kind: 'one'
+  question: string
+  options: string[]
+  noneLabel?: string
+  optionCardIds?: readonly (string | undefined)[]
+}
 export type ChooseManyStep = {
   kind: 'many'
   question: string
@@ -11,6 +24,7 @@ export type ChooseManyStep = {
   min: number
   max: number
   check?: (indexes: number[]) => string | null
+  optionCardIds?: readonly (string | undefined)[]
 }
 export type NumberStep = { kind: 'number'; question: string; min: number; max: number; initial?: number }
 export type ColorsStep = {
@@ -128,9 +142,9 @@ export type ActivationDialog = {
   readonly isOpen: boolean
 }
 
-export function createActivationDialog(doc: Document): ActivationDialog {
+export function createActivationDialog(doc: Document, galleryContext?: DialogGalleryContext): ActivationDialog {
   const dialog = doc.createElement('dialog')
-  dialog.className = 'deck-dialog combat-choice-dialog rules-activate-dialog'
+  dialog.className = 'deck-dialog combat-choice-dialog rules-activate-dialog unified-decision-dialog'
   dialog.setAttribute('aria-labelledby', 'rules-activate-title')
   const panel = doc.createElement('section')
   panel.className = 'deck-dialog-panel'
@@ -143,12 +157,19 @@ export function createActivationDialog(doc: Document): ActivationDialog {
   const title = doc.createElement('h2')
   title.id = 'rules-activate-title'
   heading.append(eyebrow, title)
+  const headerActions = doc.createElement('div')
+  headerActions.className = 'dialog-header-actions'
+  const hideCtrl = attachDialogHideControl(doc, dialog, () => title.textContent ?? '', {
+    cardPreview: galleryContext?.cardPreview,
+    onSupersede: () => close(),
+  })
   const cancel = doc.createElement('button')
   cancel.type = 'button'
   cancel.className = 'dialog-close'
   cancel.textContent = 'Cancel'
   cancel.setAttribute('aria-label', 'Cancel activation')
-  header.append(heading, cancel)
+  headerActions.append(hideCtrl.hideButton, cancel)
+  header.append(heading, headerActions)
   const answers = doc.createElement('ol')
   answers.className = 'rules-activate-answers'
   const body = doc.createElement('form')
@@ -174,8 +195,11 @@ export function createActivationDialog(doc: Document): ActivationDialog {
   })
 
   function open(text: string) {
+    hideCtrl.clearHidden()
+    hideCtrl.supersedeOthers()
     title.textContent = text
     if (!dialog.open) {
+      dialog.classList.remove('is-blocker-gallery')
       answers.replaceChildren()
       body.replaceChildren()
       if (typeof dialog.showModal === 'function') dialog.showModal()
@@ -183,6 +207,9 @@ export function createActivationDialog(doc: Document): ActivationDialog {
     }
   }
   function close() {
+    hideCtrl.clearHidden()
+    galleryContext?.cardPreview?.clearWithin(body)
+    dialog.classList.remove('is-blocker-gallery')
     settle(null)
     body.replaceChildren()
     answers.replaceChildren()
@@ -191,6 +218,10 @@ export function createActivationDialog(doc: Document): ActivationDialog {
   }
 
   function ask<S extends ActivationStep>(step: S): Promise<StepAnswer<S> | null> {
+    hideCtrl.clearHidden()
+    hideCtrl.supersedeOthers()
+    galleryContext?.cardPreview?.clearWithin(body)
+    dialog.classList.remove('is-blocker-gallery')
     if (!dialog.open) open(title.textContent ?? '')
     settle(null)
     const question = doc.createElement('p')
@@ -232,29 +263,27 @@ export function createActivationDialog(doc: Document): ActivationDialog {
       return input
     }
     if (step.kind === 'one') {
-      const labels = [...step.options, ...(step.noneLabel !== undefined ? [step.noneLabel] : [])]
-      controls.append(...labels.map((label, index) => {
-        const button = doc.createElement('button')
-        button.type = 'button'
-        button.className = 'rules-cast-target'
-        button.textContent = label
-        button.addEventListener('click', () => finish(index < step.options.length ? index : -1))
-        return button
-      }))
-      body.replaceChildren(question, controls)
+      const nodes = buildSingleSelectGalleryNodes({
+        doc,
+        dialog,
+        labels: step.options,
+        optionCardIds: step.optionCardIds,
+        noneLabel: step.noneLabel,
+        galleryContext,
+        onSelect: (index) => finish(index),
+      })
+      body.replaceChildren(question, ...nodes)
     } else {
       if (step.kind === 'many') {
-        const boxes = step.options.map((label, index) => {
-          const wrapper = doc.createElement('label')
-          wrapper.className = 'rules-activate-option'
-          const box = doc.createElement('input')
-          box.type = 'checkbox'
-          box.value = String(index)
-          box.addEventListener('change', refresh)
-          wrapper.append(box, doc.createTextNode(label))
-          controls.append(wrapper)
-          return box
+        const { nodes, boxes } = buildMultiSelectGalleryNodes({
+          doc,
+          dialog,
+          labels: step.options,
+          optionCardIds: step.optionCardIds,
+          galleryContext,
+          onChange: refresh,
         })
+        controls.append(...nodes)
         read = () => boxes.flatMap((box, index) => (box.checked ? [index] : []))
       } else if (step.kind === 'number') {
         const input = numberInput(step.min, step.max, step.initial ?? step.min, 'Value ')
@@ -313,5 +342,5 @@ export function createActivationDialog(doc: Document): ActivationDialog {
     dialog.remove()
   }
 
-  return { open, ask, close, destroy, get isOpen() { return dialog.open } }
+  return { open, ask, close, destroy, get isOpen() { return dialog.open || hideCtrl.isTemporarilyHidden() } }
 }

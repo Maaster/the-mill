@@ -354,7 +354,7 @@ describe('Phase A frontend UI fixes (#390 section 3)', () => {
       expect(item.disabled).toBe(false)
     })
 
-    it('enables #activate-land on a tapped permanent that has both a {T} ability and a non-{T} ability', () => {
+    it('lists each ability directly on a tapped permanent and enables non-{T} abilities while disabling {T} abilities', () => {
       const tappedMixed = makeBattlefieldCard({
         id: 'bf-mixed',
         name: 'Morphling',
@@ -364,9 +364,13 @@ describe('Phase A frontend UI fixes (#390 section 3)', () => {
           { kind: 'ruleSequence', manaCost: { blue: 1, generic: 0 }, tapCost: false, label: '{U}: Untap Morphling' },
         ],
       })
-      const item = openMenuForCard(tappedMixed)
-      expect(item.hidden).toBe(false)
-      expect(item.disabled).toBe(false)
+      openMenuForCard(tappedMixed)
+      const items = [...document.querySelectorAll<HTMLButtonElement>('[data-card-menu-action="activate-land"]')]
+      expect(items).toHaveLength(2)
+      expect(items[0].textContent).toBe('{T}: Draw')
+      expect(items[0].disabled).toBe(true)
+      expect(items[1].textContent).toBe('{U}: Untap Morphling')
+      expect(items[1].disabled).toBe(false)
     })
   })
 

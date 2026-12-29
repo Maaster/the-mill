@@ -2,6 +2,11 @@
 // decision type; the server validates every submitted answer again.
 
 import { sanitizeCardImageUrl } from '../domain/card-lookup.ts'
+import {
+  tryRenderDecisionMultiSelectGallery,
+  tryRenderDecisionSingleSelectGallery,
+  type DialogGalleryContext,
+} from '../ui/decision-dialog-chrome.ts'
 import { cardNameSearchControls } from './decision-card-name-picker.ts'
 import type { EffectDecision, PendingKeywordChoice } from '../models.ts'
 
@@ -24,6 +29,7 @@ type PendingChoiceRenderer = (
   onChoose: (selection: ChoiceSelection) => void,
   disabled: boolean,
   attachPreview?: AttachDecisionPreview,
+  galleryContext?: DialogGalleryContext,
 ) => HTMLElement[]
 
 export function createChoiceButton(
@@ -152,6 +158,7 @@ function multiSelect(
   disabled: boolean,
   onChoose: Choose,
   attachPreview?: AttachDecisionPreview,
+  galleryContext?: DialogGalleryContext,
 ): HTMLElement[] {
   const selected = new Set<string>()
   const confirm = button('', disabled, () => onChoose({ values: [...selected] }), 'load-card-button')
@@ -159,6 +166,27 @@ function multiSelect(
     confirm.textContent = `Confirm (${selected.size} chosen)`
     confirm.disabled = disabled || selected.size < min || selected.size > max
   }
+  const galleryNodes = tryRenderDecisionMultiSelectGallery({
+    options,
+    max,
+    disabled,
+    selected,
+    refresh,
+    confirmButton: confirm,
+    makeTextToggle: (option) => {
+      const toggle = button(option.label, disabled, () => {
+        if (selected.has(option.value)) selected.delete(option.value)
+        else if (selected.size < max) selected.add(option.value)
+        toggle.textContent = selected.has(option.value) ? `✓ ${option.label}` : option.label
+        toggle.setAttribute('aria-pressed', String(selected.has(option.value)))
+        refresh()
+      })
+      toggle.setAttribute('aria-pressed', 'false')
+      return toggle
+    },
+    galleryContext,
+  })
+  if (galleryNodes) return galleryNodes
   const hasCardImages = options.some((option) => Boolean(option.imageUrl))
   const cardToggles: HTMLElement[] = []
   const textToggles: HTMLElement[] = []
@@ -452,7 +480,16 @@ function renderSingleSelectOptions(
   disabled: boolean,
   onChoose: Choose,
   attachPreview?: AttachDecisionPreview,
+  galleryContext?: DialogGalleryContext,
 ): HTMLElement[] {
+  const galleryNodes = tryRenderDecisionSingleSelectGallery({
+    options,
+    disabled,
+    onChooseValue: (value) => onChoose({ value }),
+    makeTextButton: (label, onClick) => button(label, disabled, onClick),
+    galleryContext,
+  })
+  if (galleryNodes) return galleryNodes
   if (!options.some((option) => Boolean(option.imageUrl))) {
     return options.map((option) => button(option.label, disabled, () => onChoose({ value: option.value })))
   }
@@ -481,6 +518,7 @@ export function createEffectDecisionControls(
   onChoose: Choose,
   disabled: boolean,
   attachPreview?: AttachDecisionPreview,
+  galleryContext?: DialogGalleryContext,
 ): HTMLElement[] {
   if (!decision) return []
   switch (decision.type) {
@@ -496,7 +534,7 @@ export function createEffectDecisionControls(
         ...(decision.optional ? [button('Choose nobody', disabled, () => onChoose({ value: 'none' }))] : []),
       ]
     case 'chooseOption':
-      return renderSingleSelectOptions(decision.options, disabled, onChoose, attachPreview)
+      return renderSingleSelectOptions(decision.options, disabled, onChoose, attachPreview, galleryContext)
     case 'chooseNumber': {
       const input = numberInput('Number', decision.min, decision.max, decision.min, disabled)
       const confirm = button('Confirm', disabled, () => {
@@ -583,9 +621,9 @@ export function createEffectDecisionControls(
             attachPreview,
           )
         }
-        return renderSingleSelectOptions(options, disabled, onChoose, attachPreview)
+        return renderSingleSelectOptions(options, disabled, onChoose, attachPreview, galleryContext)
       }
-      return multiSelect(options, decision.min, decision.max, disabled, onChoose, attachPreview)
+      return multiSelect(options, decision.min, decision.max, disabled, onChoose, attachPreview, galleryContext)
     }
     default:
       return []
@@ -595,6 +633,6 @@ export function createEffectDecisionControls(
 export const PENDING_KEYWORD_CHOICE_RENDERERS: Partial<
   Record<PendingKeywordChoice['kind'], PendingChoiceRenderer>
 > = Object.freeze({
-  'effect-decision': (pending, onChoose, disabled, attachPreview) =>
-    createEffectDecisionControls(pending.decision, onChoose, disabled, attachPreview),
+  'effect-decision': (pending, onChoose, disabled, attachPreview, galleryContext) =>
+    createEffectDecisionControls(pending.decision, onChoose, disabled, attachPreview, galleryContext),
 })

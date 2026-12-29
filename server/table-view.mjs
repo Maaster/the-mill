@@ -6,7 +6,12 @@ import {
   hasCrystalSkullHistoricPermission,
 } from './card-rules.mjs'
 import { redactSeatPendingInteractionsForViewer } from './rules-state/pending-interaction.mjs'
-import { withDerivationCache } from './rules-characteristics.mjs'
+import { isCreature, isSeatCommanderCard, withDerivationCache } from './rules-characteristics.mjs'
+import {
+  getPermanentTapPowerForAbility,
+  isPermanentCantBeEquipped,
+  isPermanentCantCrew,
+} from './engine/equip-and-crew-statics.mjs'
 import { attackedThisTurn } from '../shared/attacked-key.ts'
 import { redactSecretChoiceForViewer } from './engine/domains/choices-and-players.mjs'
 import {
@@ -404,8 +409,17 @@ export function serializeSeatsUncached(seats, turnState, socketId, options = {})
           ? summarizeAppliedContinuousEffects(appliedEffects, seats)
           : []
         const keywordAbilities = getCardKeywordAbilitySummary(card, seats, turnState)
+        const isCommander = seats.some((ownerSeat) => isSeatCommanderCard(ownerSeat, card))
+        const isCreaturePerm = characteristics ? isCreature(card, characteristics) : false
+        const crewPower = isCreaturePerm
+          ? getPermanentTapPowerForAbility(card, characteristics, 'crew', getCardRuleDefinition)
+          : null
+        const saddlePower = isCreaturePerm
+          ? getPermanentTapPowerForAbility(card, characteristics, 'saddle', getCardRuleDefinition)
+          : null
         return {
           ...publicCard,
+          ...(isCommander ? { isCommander: true } : {}),
           ...(conspiracyAgenda ? { conspiracyAgenda } : {}),
           ...(keywordAbilities
             ? { rulesKeywordAbilities: keywordAbilities }
@@ -423,7 +437,16 @@ export function serializeSeatsUncached(seats, turnState, socketId, options = {})
               ...(typeof characteristics.toughness === 'number' && Number.isFinite(characteristics.toughness)
                 ? { derivedToughness: characteristics.toughness }
                 : {}),
+              ...(typeof crewPower === 'number' && crewPower !== characteristics.power
+                ? { derivedCrewPower: crewPower }
+                : {}),
+              ...(typeof saddlePower === 'number' && saddlePower !== characteristics.power
+                ? { derivedSaddlePower: saddlePower }
+                : {}),
               ...(characteristics.abilitiesRemoved === true ? { abilitiesRemoved: true } : {}),
+              ...(characteristics.cantBeTargeted === true ? { cantBeTargeted: true } : {}),
+              ...(isPermanentCantBeEquipped(characteristics) ? { cantBeEquipped: true } : {}),
+              ...(isPermanentCantCrew(characteristics) ? { cantCrew: true } : {}),
               ...(activeEffects.length > 0 ? { activeEffects } : {}),
             }
             : {}),

@@ -99,6 +99,9 @@ export function isCommanderCard(card, seat = null) {
 export function getExistingCommanderDamage(defendingSeat, attackerCard, attackingSeat = null) {
   if (!defendingSeat || !attackerCard) return 0
   if (!isCommanderCard(attackerCard, attackingSeat)) return 0
+  if (attackerCard.id && typeof defendingSeat.commanderDamageByCardId?.[attackerCard.id] === 'number') {
+    return Math.max(0, defendingSeat.commanderDamageByCardId[attackerCard.id])
+  }
   const cd = defendingSeat.commanderDamage
   if (!cd) return Number(attackerCard.commanderDamageTo?.[defendingSeat.id] ?? 0)
   if (Array.isArray(cd)) {
@@ -113,6 +116,13 @@ export function getExistingCommanderDamage(defendingSeat, attackerCard, attackin
     return 0
   }
   if (typeof cd === 'object') {
+    const isPartnerSlot = attackingSeat && (
+      attackingSeat.partnerCommanderCard?.id === attackerCard.id
+      || (attackingSeat.commanderCard?.id !== attackerCard.id
+        && Array.isArray(attackingSeat.commanderIds)
+        && attackingSeat.commanderIds[1] === attackerCard.id)
+    )
+    const slotKey = isPartnerSlot ? 'partner' : 'commander'
     const directKeys = [
       attackerCard.id,
       attackerCard.name,
@@ -124,7 +134,7 @@ export function getExistingCommanderDamage(defendingSeat, attackerCard, attackin
       const val = cd[key]
       if (typeof val === 'number' && Number.isFinite(val)) return Math.max(0, val)
       if (val && typeof val === 'object') {
-        const nested = val[attackerCard.id] ?? val[attackerCard.name] ?? val.primary ?? val.damage
+        const nested = val[attackerCard.id] ?? val[attackerCard.name] ?? val[slotKey] ?? val.commander ?? val.primary ?? val.damage
         if (typeof nested === 'number' && Number.isFinite(nested)) return Math.max(0, nested)
       }
     }

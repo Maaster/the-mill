@@ -403,11 +403,7 @@ test.describe('Pregame, Sideboard & Multiplayer Archetypes (#346 — #28–#32)'
       })
 
       await page1.locator('[data-battlefield-card-id="karn-1"]').click({ button: 'right' })
-      await page1.locator('#card-context-menu [data-card-menu-action="activate-land"]').click()
-      const actDialog = page1.locator('dialog.rules-activate-dialog')
-      await expect(actDialog).toBeVisible()
-      await actDialog.getByRole('button', { name: /Restart the game/i }).click()
-      await expect(actDialog).toBeHidden()
+      await page1.locator('#card-context-menu').getByRole('menuitem', { name: /Restart the game/i }).click()
 
       await passPriorityInOrder(page1, page2)
 

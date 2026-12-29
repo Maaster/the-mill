@@ -9,6 +9,7 @@ import type {
   ServerResponse,
 } from '../models.ts'
 import { sanitizeCardImageUrl } from '../domain/card-lookup.ts'
+import { attachDialogHideControl, type DialogGalleryContext } from '../ui/decision-dialog-chrome.ts'
 import {
   createChoiceButton,
   PENDING_KEYWORD_CHOICE_RENDERERS,
@@ -34,6 +35,7 @@ export type EffectDecisionDialogDeps = {
   onOpenKeywordChoice: () => void
   setDeckStatus: (state: 'idle' | 'loading' | 'success' | 'error', text: string) => void
   cardPreview?: LibraryCardPreview
+  galleryContext?: DialogGalleryContext
 }
 
 function spellSummaryMayBeUnplayable(spell: RulesSpellSummary | undefined): boolean {
@@ -48,7 +50,7 @@ function spellSummaryMayBeUnplayable(spell: RulesSpellSummary | undefined): bool
 }
 
 export function createEffectDecisionDialog(deps: EffectDecisionDialogDeps) {
-  const { ownedSeat, castFromZone, onStateChange, onOpenKeywordChoice, setDeckStatus, cardPreview } = deps
+  const { ownedSeat, castFromZone, onStateChange, onOpenKeywordChoice, setDeckStatus, cardPreview, galleryContext } = deps
 
   let pendingDiscover: PendingDiscover | null = null
   let pendingCascade: PendingCascade | null = null
@@ -78,6 +80,15 @@ export function createEffectDecisionDialog(deps: EffectDecisionDialogDeps) {
   const keywordChoicePrompt = document.querySelector<HTMLOutputElement>('#keyword-choice-prompt')!
   const keywordChoiceOptions = document.querySelector<HTMLDivElement>('#keyword-choice-options')!
   const keywordChoiceStatus = document.querySelector<HTMLOutputElement>('#keyword-choice-status')!
+  const keywordChoiceHideCtrl = attachDialogHideControl(
+    document,
+    keywordChoiceDialog,
+    () => keywordChoiceTitle.textContent ?? 'Rules Choice',
+    {
+      existingButton: document.querySelector<HTMLButtonElement>('#keyword-choice-hide'),
+      cardPreview,
+    },
+  )
 
   function submitKeywordChoice(payload: {
     value?: string
@@ -107,6 +118,7 @@ export function createEffectDecisionDialog(deps: EffectDecisionDialogDeps) {
       if (!response.waitingForChoice) {
         pendingKeywordChoice = null
         keywordChoiceStatus.textContent = ''
+        keywordChoiceHideCtrl.clearHidden()
         keywordChoiceDialog.close()
       } else {
         keywordChoiceStatus.textContent = ''
@@ -174,6 +186,7 @@ export function createEffectDecisionDialog(deps: EffectDecisionDialogDeps) {
           castFromZone(option.spellCard, 'effect', () => {
             pendingKeywordChoice = null
             isResolvingKeywordChoice = false
+            keywordChoiceHideCtrl.clearHidden()
             keywordChoiceDialog.close()
             onStateChange()
           }, () => {
@@ -205,11 +218,13 @@ export function createEffectDecisionDialog(deps: EffectDecisionDialogDeps) {
     } else if (choiceRenderer) {
       buttons.push(...choiceRenderer(pending, submitKeywordChoice, isResolvingKeywordChoice, (element, imageUrl, name) => {
         cardPreview?.attach(element, imageUrl, name)
-      }))
+      }, galleryContext))
     } else {
       for (const card of pending.candidateCards ?? []) addButton(card.name, card.id)
     }
     keywordChoiceOptions.replaceChildren(...buttons)
+    const hasGallery = Boolean(keywordChoiceOptions.querySelector('.combat-attacker-gallery, .decision-card-grid'))
+    keywordChoiceDialog.classList.toggle('is-blocker-gallery', hasGallery)
     cardPreview?.refresh()
   }
 
@@ -262,6 +277,7 @@ export function createEffectDecisionDialog(deps: EffectDecisionDialogDeps) {
       || nextKeywordChoice?.kind !== pendingKeywordChoice?.kind
       || nextKeywordChoice?.sourceCardId !== pendingKeywordChoice?.sourceCardId) {
       keywordChoiceStatus.textContent = ''
+      keywordChoiceHideCtrl.clearHidden()
     }
     pendingKeywordChoice = nextKeywordChoice
     return Boolean(pendingDiscover || pendingCascade || pendingMadness || pendingKeywordChoice)
@@ -273,6 +289,8 @@ export function createEffectDecisionDialog(deps: EffectDecisionDialogDeps) {
     pendingMadness = null
     pendingKeywordChoice = null
     isResolvingKeywordChoice = false
+    keywordChoiceHideCtrl.clearHidden()
+    keywordChoiceDialog.classList.remove('is-blocker-gallery')
     if (keywordChoiceDialog.open) keywordChoiceDialog.close()
     isResolvingDiscover = false
     if (discoverDialog.open) discoverDialog.close()
@@ -287,9 +305,16 @@ export function createEffectDecisionDialog(deps: EffectDecisionDialogDeps) {
       if (discoverDialog.open) discoverDialog.close()
       onOpenKeywordChoice()
       renderKeywordChoice()
-      if (!keywordChoiceDialog.open) keywordChoiceDialog.showModal()
-    } else if (keywordChoiceDialog.open) {
-      keywordChoiceDialog.close()
+      if (!keywordChoiceDialog.open && !keywordChoiceHideCtrl.isTemporarilyHidden()) {
+        keywordChoiceHideCtrl.supersedeOthers()
+        keywordChoiceDialog.showModal()
+      }
+    } else {
+      keywordChoiceHideCtrl.clearHidden()
+      keywordChoiceDialog.classList.remove('is-blocker-gallery')
+      if (keywordChoiceDialog.open) {
+        keywordChoiceDialog.close()
+      }
     }
 
     if (pendingMadness && !isResolvingDiscover) {

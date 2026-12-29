@@ -6,7 +6,7 @@
   left: 0;
   right: 34px;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  grid-template-columns: minmax(0, max-content) minmax(0, 1fr) auto;
   align-items: start;
   gap: 10px;
   padding: 8px 14px 0;
@@ -21,10 +21,13 @@
 }
 
 .hud-left {
-  flex-wrap: nowrap;
+  position: relative;
+  z-index: 2;
+  flex-wrap: wrap;
+  row-gap: 6px;
   justify-content: flex-start;
   min-width: 0;
-  max-width: none;
+  max-width: 56vw;
   overflow: visible;
 }
 
@@ -63,13 +66,8 @@
   white-space: nowrap;
 }
 
-.hud-center {
-  justify-content: center;
-}
-
-.hud-right {
-  justify-content: flex-end;
-}
+.hud-center { position: relative; z-index: 1; min-width: 0; justify-content: center; }
+.hud-right { position: relative; z-index: 2; justify-content: flex-end; }
 
 .turn-status-pill {
   pointer-events: auto;
@@ -680,18 +678,13 @@
   box-shadow: 0 0 0 2.5px rgba(134, 239, 172, 0.85), 0 18px 38px rgba(0, 0, 0, 0.85);
 }
 
-.player-hand-cards img.is-reorder-target {
-  outline: 2px solid var(--accent-gold);
-  outline-offset: 2px;
-}
+.player-hand-cards img.is-reorder-target { outline: 2px solid var(--accent-gold); outline-offset: 2px; }
 
 /* Responsive adjustments */
 @media (max-width: 1120px) {
   .player-switcher-tile { width: 66px; }
   .player-hand-cards img { width: 82px; height: 115px; flex-basis: 82px; margin: 0 -12px; }
 }
-
 @media (prefers-reduced-motion: reduce) {
-  .player-hand-cards img,
-  .player-switcher-tile { transition: none; }
+  .player-hand-cards img, .player-switcher-tile { transition: none; }
 }

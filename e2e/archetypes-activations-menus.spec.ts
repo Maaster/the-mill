@@ -149,13 +149,10 @@ test.describe('Activations & Dynamic Play Permission Archetypes (#346 — #12–
     })
 
     await page.locator('[data-battlefield-card-id="jace"]').click({ button: 'right' })
-    await page.locator('#card-context-menu [data-card-menu-action="activate-land"]').click()
-    const dialog = page.locator('dialog.rules-activate-dialog')
-    await expect(dialog).toBeVisible()
-    // Jace's 3 loyalty abilities + Kasmina's 3 inherited loyalty abilities = 6 buttons.
-    await expect(dialog.locator('button.rules-cast-target')).toHaveCount(6)
-    await dialog.getByRole('button', { name: /Scry 1/i }).click()
-    await expect(dialog).toBeHidden()
+    const menuItems = page.locator('#card-context-menu [data-card-menu-action="activate-land"]')
+    // Jace's 3 loyalty abilities + Kasmina's 3 inherited loyalty abilities = 6 menu items listed directly.
+    await expect(menuItems).toHaveCount(6)
+    await page.locator('#card-context-menu').getByRole('menuitem', { name: /Scry 1/i }).click()
     await expect(page.locator('[data-testid="stack-item"]').first()).toContainText('Ability')
   })
 
@@ -291,7 +288,7 @@ test.describe('Activations & Dynamic Play Permission Archetypes (#346 — #12–
     await page.locator('#card-context-menu [data-card-menu-action="station"]').click()
     const stationDialog = page.locator('[data-testid="prompt-dialog"]')
     await expect(stationDialog).toBeVisible()
-    await expect(stationDialog.locator('.rules-cast-targets')).not.toContainText('The Seriema')
+    await expect(stationDialog.locator('.combat-attacker-gallery, .rules-cast-targets')).not.toContainText('The Seriema')
     await stationDialog.getByRole('button', { name: /Wall of Omens/i }).click()
     await expect(stationDialog).toBeHidden()
     await expect(page.locator('[data-battlefield-card-id="wall"]')).toHaveAttribute('style', /--card-rotation:\s*90deg/)

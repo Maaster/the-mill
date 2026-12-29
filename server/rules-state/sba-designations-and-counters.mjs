@@ -79,12 +79,19 @@ export function checkPlayerLossStateBasedActions({
     for (const seat of gameJustEnded ? [] : seats) {
       if (seat.isEliminated) continue
       const hasPoisonLoss = Number.isSafeInteger(seat.poisonCounters) && seat.poisonCounters >= 10
+      // CR 704.6c / CR 903.10a: A player dealt 21 or more combat damage by the same commander loses the game.
+      const hasCommanderDamageLoss = Object.values(seat.commanderDamage ?? {}).some((entry) =>
+        (Number.isSafeInteger(entry?.commander) && entry.commander >= 21)
+        || (Number.isSafeInteger(entry?.partner) && entry.partner >= 21))
+        || Object.values(seat.commanderDamageByCardId ?? {}).some((amount) =>
+          Number.isSafeInteger(amount) && amount >= 21)
       const hasOtherGameLoss = hasPoisonLoss
+        || hasCommanderDamageLoss
         || ['draw', 'effect'].includes(seat.pendingLossReason)
       if (seat.lifeTotal <= 0 && !hasOtherGameLoss
         && (seat.battlefieldCards.some(hasCardLifeTotalLossPrevention)
           || getPlayerStatics(seats, turnState, seat.id).noLossForZeroLife)) continue
-      if (seat.lifeTotal > 0 && !hasPoisonLoss
+      if (seat.lifeTotal > 0 && !hasPoisonLoss && !hasCommanderDamageLoss
         && !['draw', 'effect'].includes(seat.pendingLossReason)) continue
       // RL2: "You can't lose the game" (104.3, 704.5a-c): the loss doesn't
       // happen. A draw from an empty library or a "loses the game" effect is
@@ -258,7 +265,11 @@ export function checkPlayerLossStateBasedActions({
         ? 'effect'
         : seat.pendingLossReason === 'draw'
           ? 'draw'
-          : hasPoisonLoss ? 'poison' : 'life-total'
+          : hasPoisonLoss
+            ? 'poison'
+            : hasCommanderDamageLoss
+              ? 'commander-damage'
+              : 'life-total'
       const leavingWithPlayer = seat.battlefieldCards.filter((card) => card.returnLinkedExileOnLeave === true)
       const lostPermanents = seat.battlefieldCards.map((perm) => ({
         card: structuredClone(perm),

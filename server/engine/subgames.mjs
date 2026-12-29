@@ -34,6 +34,7 @@ function resetSeatForSubgame(seat, startingLife, subgameDeck, subgameBattlefield
   seat.radCounters = 0
   seat.ticketCounters = 0
   seat.commanderDamage = {}
+  seat.commanderDamageByCardId = {}
   seat.manaCounters = { white: 0, blue: 0, black: 0, red: 0, green: 0, colorless: 0 }
   seat.endOfTurnManaCounters = { white: 0, blue: 0, black: 0, red: 0, green: 0, colorless: 0 }
   seat.snowManaCounters = { white: 0, blue: 0, black: 0, red: 0, green: 0, colorless: 0 }

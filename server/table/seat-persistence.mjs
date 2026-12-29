@@ -397,6 +397,16 @@ export function hydrateSavedSeats(savedSeats, defaultSeats) {
           .slice(0, 10))
         : (defaultSeat.commanderCastCounts ?? {}),
       commanderDamage: sanitizeCommanderDamage(savedSeat.commanderDamage, defaultSeat.id),
+      ...(savedSeat.commanderDamageByCardId
+        && typeof savedSeat.commanderDamageByCardId === 'object'
+        && !Array.isArray(savedSeat.commanderDamageByCardId)
+        ? {
+          commanderDamageByCardId: Object.fromEntries(Object.entries(savedSeat.commanderDamageByCardId)
+            .filter(([cardId, dmg]) => cardId.length > 0 && cardId.length <= 64
+              && Number.isSafeInteger(dmg) && dmg > 0 && dmg <= 999999)
+            .slice(0, 20)),
+        }
+        : {}),
       lifeTotal: Number.isFinite(savedSeat.lifeTotal) ? savedSeat.lifeTotal : defaultSeat.lifeTotal,
       speed: Number.isSafeInteger(savedSeat.speed) && savedSeat.speed >= 0
         ? Math.min(MAX_SPEED, savedSeat.speed)
@@ -519,6 +529,10 @@ export function serializeSeatsForSave(seats) {
       : {}),
     commanderCastCounts: seat.commanderCastCounts ?? {},
     commanderDamage: seat.commanderDamage ?? {},
+    ...(seat.commanderDamageByCardId && typeof seat.commanderDamageByCardId === 'object'
+      && Object.keys(seat.commanderDamageByCardId).length > 0
+      ? { commanderDamageByCardId: seat.commanderDamageByCardId }
+      : {}),
     lifeTotal: seat.lifeTotal,
     speed: Number.isSafeInteger(seat.speed) && seat.speed >= 0
       ? Math.min(MAX_SPEED, seat.speed)

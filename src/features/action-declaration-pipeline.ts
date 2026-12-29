@@ -270,6 +270,7 @@ export function canTargetBattlefieldPermanent(
   turnState: TurnState,
   creatureOnlyHexproofBypass = false,
 ): boolean {
+  if (permanent.cantBeTargeted === true) return false
   const actorSeatId = actorSeat?.id
   const keywords = permanent.keywords ?? []
   if (keywords.some((keyword) => keyword.toLowerCase() === 'shroud')) return false

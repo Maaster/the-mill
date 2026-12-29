@@ -5,6 +5,7 @@ import { createTableSocketSync } from '../services/table-socket-sync.ts'
 import { createTableStore, getSeatDisplayName } from '../state/table-store.ts'
 import { createCardPreview } from '../ui/card-preview.ts'
 import { createAutoTapDialogController } from '../ui/auto-tap-dialog.ts'
+import { installBrowserInteractionGuards } from '../ui/browser-ux-guards.ts'
 import { createActivationDialog, createPromptDialog } from '../ui/prompt-dialog.ts'
 import { createZoneAnimator } from '../ui/zone-animations.ts'
 import { createBattlefieldRenderer } from '../ui/battlefield-renderer.ts'
@@ -69,12 +70,19 @@ export function initializeTable(
   let cleanupController = () => {}
 
   try {
+    installBrowserInteractionGuards(document)
     const store = createTableStore(tableId)
     const cardPreview = createCardPreview()
     const zoneAnimator = createZoneAnimator(document)
     const autoTapDialog = createAutoTapDialogController(document, cardPreview)
-    const activationDialog = createActivationDialog(document)
-    const promptDialog = createPromptDialog(document)
+    const dialogGalleryContext = {
+      getSeats: store.getSeats,
+      getTurnState: store.getTurnState,
+      getSeatDisplayName,
+      cardPreview,
+    }
+    const activationDialog = createActivationDialog(document, dialogGalleryContext)
+    const promptDialog = createPromptDialog(document, dialogGalleryContext)
 
     const openAddAiButton = document.querySelector<HTMLButtonElement>('#open-add-ai')!
     const importButton = document.querySelector<HTMLButtonElement>('#open-deck-import')!
@@ -144,6 +152,7 @@ export function initializeTable(
       store.getTurnState,
       cardPreview,
       store.isTableReadOnly,
+      dialogGalleryContext,
     )
 
     const landController = createLandController({

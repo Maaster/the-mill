@@ -13,6 +13,7 @@ import {
   type TableStore,
 } from '../state/table-store.ts'
 import { getPhaseLabel, mapTurnStepToPhase, type PhaseOverviewId, updatePhaseTrack } from '../ui/phase-bar.ts'
+import { dismissTemporarilyHiddenDialogs } from '../ui/decision-dialog-chrome.ts'
 import type { PromptDialog } from '../ui/prompt-dialog.ts'
 import { getClientStartGameReadiness } from '../ui/table-view-model.ts'
 import { createPaymentDialogs } from '../ui/auto-tap-dialog.ts'
@@ -277,6 +278,9 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
         : beginningTurn ? 'Begin turn'
           : canPassPriority ? 'Pass priority'
             : `Waiting for ${prioritySeat ? getSeatDisplayName(prioritySeat) : 'players'}`
+    advanceCombatStepButton.title = canPassPriority && !resolvingDamage && !beginningTurn
+      ? 'Pass priority once (Shortcut: Space)'
+      : ''
     advanceCombatStepButton.setAttribute('aria-label', advanceCombatStepButton.textContent)
     if (undoLastActionButton) {
       const undoState = turnState.undoState
@@ -398,6 +402,7 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
 
   advanceCombatStepButton.addEventListener('click', () => {
     if (advanceCombatStepButton.disabled) return
+    dismissTemporarilyHiddenDialogs(document)
     void (async () => {
       const turnState = store.getTurnState()
       const tableSeats = store.getSeats()
@@ -529,25 +534,65 @@ export function createPriorityAndTurnControls(deps: PriorityAndTurnControlsDeps)
     })
   })
 
+  const listenerAbort = new AbortController()
+
   document.addEventListener('pointerdown', (event) => {
     if (phaseActionMenu.hidden) return
     const target = event.target as Node | null
     if (target && (phaseActionMenu.contains(target) || phaseTrack.contains(target))) return
     closePhaseActionMenu()
-  })
+  }, { signal: listenerAbort.signal })
 
   window.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && !phaseActionMenu.hidden) {
       closePhaseActionMenu()
-    } else if (event.key === 'Escape' && judgeDrawer.isOpen() && !document.querySelector('dialog[open]')) {
-      judgeDrawer.setOpen(false)
+      return
     }
-  })
+    if (event.key === 'Escape' && judgeDrawer.isOpen() && !document.querySelector('dialog[open]')) {
+      judgeDrawer.setOpen(false)
+      return
+    }
+    if ((event.code === 'Space' || event.key === ' ')
+      && !event.defaultPrevented
+      && !event.repeat
+      && !event.ctrlKey
+      && !event.altKey
+      && !event.metaKey
+      && !event.shiftKey) {
+      if (judgeDrawer.isOpen() || document.querySelector('#judge-drawer:not([hidden])')) return
+      const isEditableOrJudgeNode = (node: EventTarget | null): boolean => {
+        if (!(node instanceof Element)) return false
+        if ((node as HTMLElement).isContentEditable) return true
+        return Boolean(node.closest(
+          'input, textarea, select, [contenteditable="true"], [contenteditable=""], #judge-drawer, .judge-drawer',
+        ))
+      }
+      if (isEditableOrJudgeNode(event.target) || isEditableOrJudgeNode(document.activeElement)) return
+      if (document.querySelector('dialog[open], dialog[data-temporarily-hidden="true"]')) return
+      if (!phaseActionMenu.hidden) return
+      const cardMenu = document.querySelector<HTMLElement>('#card-context-menu')
+      const libMenu = document.querySelector<HTMLElement>('#library-card-context-menu')
+      if ((cardMenu && !cardMenu.hidden) || (libMenu && !libMenu.hidden)) return
+
+      const turnState = store.getTurnState()
+      if (!turnState.rulesEnabled || turnState.gameOver === true || store.isTableReadOnly() || !socket.connected) return
+      if (turnState.mulliganWindowOpen === true || turnState.pregameStatus?.active === true) return
+      const resolvingDamage = ['combatDamage', 'firstStrikeDamage'].includes(turnState.step ?? '') && !turnState.damageResolved
+      if (resolvingDamage || turnState.step === 'untap') return
+      const prioritySeat = store.getSeats().find((seat) => seat.id === turnState.prioritySeatId)
+      if (!prioritySeat?.isMine) return
+      if (advanceCombatStepButton.hidden || advanceCombatStepButton.disabled) return
+
+      event.preventDefault()
+      advanceCombatStepButton.click()
+    }
+  }, { signal: listenerAbort.signal })
 
   return {
     renderTurnIndicator,
     closePhaseActionMenu,
     destroy(): void {
+      listenerAbort.abort()
       paymentDialogs.destroy()
     },
   }

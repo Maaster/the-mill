@@ -1,6 +1,7 @@
 import { sanitizeCardImageUrl } from '../domain/card-lookup.ts'
 import type { InspectionPlacement, InspectionResolution, PendingInspection, PendingLandcycling, SeatSnapshot, ServerResponse, TurnState } from '../models.ts'
 import { socket } from '../services/socket.ts'
+import type { DialogGalleryContext } from '../ui/decision-dialog-chrome.ts'
 import { createEffectDecisionDialog, type LibraryCardPreview } from './effect-decision-dialog.ts'
 
 export function initializeLibraryActions(
@@ -15,6 +16,7 @@ export function initializeLibraryActions(
   getTurnState: () => TurnState,
   cardPreview?: LibraryCardPreview,
   isTableReadOnly: () => boolean = () => false,
+  galleryContext?: DialogGalleryContext,
 ) {
   let pendingInspection: PendingInspection | null = null
   let pendingLandcycling: PendingLandcycling | null = null
@@ -46,6 +48,7 @@ export function initializeLibraryActions(
       deckActionStatus.textContent = text
     },
     cardPreview,
+    galleryContext,
   })
 
   function renderInspectionCards(): void {

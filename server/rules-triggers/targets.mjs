@@ -516,8 +516,8 @@ export function pairedTriggerTargetRequest(seats, turnState, stackObject) {
 // No optional second target: the parts about it do nothing.
 function dropPairedSlot(stackObject, slot) {
   // DF2: the steps that don't need it still happen.
-  const fields = (instruction) => ['targetCardId', 'secondTargetCardId', 'targetSeatId'].filter((field) =>
-    instruction[field] === (field === 'targetSeatId' ? slot.seat : slot.card))
+  const fields = (instruction) => ['targetCardId', 'secondTargetCardId', 'targetSeatId', 'secondTargetSeatId'].filter((field) =>
+    instruction[field] === (field.endsWith('SeatId') ? slot.seat : slot.card))
   stackObject.instructions = stackObject.instructions.map((instruction) => holdsSlot(instruction, slot)
     ? untargetedRemainder(instruction, fields(instruction)) : instruction)
   finishPairedTargets(stackObject)
@@ -560,20 +560,25 @@ function applyPairedTriggerTarget(seats, turnState, stackObject, request, value,
   stackObject.instructions = stackObject.instructions.map((instruction) => {
     if (!holdsSlot(instruction, slot)) return instruction
     const filled = { ...instruction }
-    if (filled.secondTargetCardId === slot.card) {
-      if (chosen.cardId === undefined) return noEffectProgram()
-      filled.secondTargetCardId = chosen.cardId
-    }
-    // V7B: "two target players": the second seat is read as `secondTargetSeatId` beside the first's `targetSeatId`.
-    if (filled.secondTargetSeatId === slot.seat) {
-      if (chosen.seatId === undefined) return noEffectProgram()
-      filled.secondTargetSeatId = chosen.seatId
+    // V7B / Any-target second slot: `secondTargetCardId` and `secondTargetSeatId` may both be declared
+    // on the same instruction (e.g. The Brothers' War chapter 3: "X damage to any other target").
+    if (filled.secondTargetCardId === slot.card || filled.secondTargetSeatId === slot.seat) {
+      const allowsCard = filled.secondTargetCardId === slot.card
+      const allowsSeat = filled.secondTargetSeatId === slot.seat
+      delete filled.secondTargetCardId
+      delete filled.secondTargetSeatId
+      if (chosen.cardId !== undefined && allowsCard) filled.secondTargetCardId = chosen.cardId
+      else if (chosen.seatId !== undefined && allowsSeat) filled.secondTargetSeatId = chosen.seatId
+      else return noEffectProgram()
     }
     if (filled.targetCardId === slot.card || filled.targetSeatId === slot.seat) {
+      const allowsCard = filled.targetCardId === slot.card
+      const allowsSeat = filled.targetSeatId === slot.seat
       delete filled.targetCardId
       delete filled.targetSeatId
-      if (chosen.cardId !== undefined) filled.targetCardId = chosen.cardId
-      else filled.targetSeatId = chosen.seatId
+      if (chosen.cardId !== undefined && allowsCard) filled.targetCardId = chosen.cardId
+      else if (chosen.seatId !== undefined && allowsSeat) filled.targetSeatId = chosen.seatId
+      else return noEffectProgram()
     }
     return filled
   })

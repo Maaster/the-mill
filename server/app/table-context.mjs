@@ -381,7 +381,18 @@ export function createTableContext({
   }
 
   function clearCommanderDamageFromSeat(sourceSeatId) {
-    for (const seat of seats) delete seat.commanderDamage?.[sourceSeatId]
+    const sourceSeat = seats.find((candidate) => candidate.id === sourceSeatId)
+    const sourceCmdIds = new Set([
+      ...(Array.isArray(sourceSeat?.commanderIds) ? sourceSeat.commanderIds : []),
+      sourceSeat?.commanderCard?.id,
+      sourceSeat?.partnerCommanderCard?.id,
+    ].filter((id) => typeof id === 'string'))
+    for (const seat of seats) {
+      delete seat.commanderDamage?.[sourceSeatId]
+      if (seat.commanderDamageByCardId && sourceCmdIds.size > 0) {
+        for (const cmdId of sourceCmdIds) delete seat.commanderDamageByCardId[cmdId]
+      }
+    }
   }
 
   function queueLandEntryTriggers(seat, cardId, additionalEvents = [], sourceZone = 'hand') {

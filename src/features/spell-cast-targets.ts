@@ -71,7 +71,7 @@ export async function collectModeTargets(
         modalCard.name,
         `Choose a target for "${mode.label}":`,
         modeOptions.map((option) => option.label),
-        { eyebrow: 'MODE TARGET' },
+        { eyebrow: 'MODE TARGET', optionCardIds: modeOptions.map((option) => option.target.targetCardId) },
       )
       if (picked === null) return null
       selection = [picked]
@@ -82,7 +82,7 @@ export async function collectModeTargets(
           ? `Choose ${count.min} target${count.min === 1 ? '' : 's'} for "${mode.label}":`
           : `Choose ${count.min} to ${count.max} targets for "${mode.label}":`,
         modeOptions.map((option) => option.label),
-        { min: count.min, max: count.max, eyebrow: 'MODE TARGETS' },
+        { min: count.min, max: count.max, eyebrow: 'MODE TARGETS', optionCardIds: modeOptions.map((option) => option.target.targetCardId) },
       )
       if (picked === null) return null
       selection = picked
@@ -256,11 +256,15 @@ export async function collectSpellTargetChoices(
       }
       const kickedNote = requirements.onlyIfKicked === true ? ' (only with the optional cost paid)'
         : requirements.unlessKicked === true ? ' (only without the optional cost)' : ''
+      const optionCardIds = options.map((option) =>
+        option.seatId === undefined && option.stackObjectId === undefined ? option.id : undefined)
       const pickedIndex = await promptDialog.chooseOne(
         card.name,
         `Choose the ${['first', 'second', 'third'][index]} target for ${card.name}${kickedNote}:`,
         options.map((option) => option.label),
-        optional ? { noneLabel: 'No target', eyebrow: 'CHOOSE TARGET' } : { eyebrow: 'CHOOSE TARGET' },
+        optional
+          ? { noneLabel: 'No target', eyebrow: 'CHOOSE TARGET', optionCardIds }
+          : { eyebrow: 'CHOOSE TARGET', optionCardIds },
       )
       if (pickedIndex === null) return null
       if (optional && pickedIndex === -1) {
@@ -319,7 +323,12 @@ export async function collectSpellTargetChoices(
         card.name,
         question,
         options.map((option) => option.label),
-        { min: targetCount.min, max: targetCount.max, eyebrow: 'CHOOSE TARGETS' },
+        {
+          min: targetCount.min,
+          max: targetCount.max,
+          eyebrow: 'CHOOSE TARGETS',
+          optionCardIds: options.map((option) => option.targets.targetCardId),
+        },
       )
       if (picked === null) return null
       selection = picked

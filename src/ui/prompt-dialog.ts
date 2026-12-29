@@ -2,6 +2,15 @@
 // and re-exports the step-by-step activation dialog from prompt-dialog-builders.ts.
 // Exposes stable semantic locators (`data-testid="prompt-dialog"`, `prompt-confirm`, `prompt-cancel`, `prompt-status`).
 
+import {
+  attachDialogHideControl,
+  buildMultiSelectGalleryNodes,
+  buildSingleSelectGalleryNodes,
+  type DialogGalleryContext,
+} from './decision-dialog-chrome.ts'
+
+export type { DialogGalleryContext }
+
 export {
   answerLabel,
   createActivationDialog,
@@ -28,12 +37,15 @@ export type PromptDialog = {
   chooseOne(title: string, question: string, options: readonly string[], opts?: {
     noneLabel?: string
     eyebrow?: string
+    optionCardIds?: readonly (string | undefined)[]
   }): Promise<number | null>
   chooseMany(title: string, question: string, options: readonly string[], opts: {
     min: number
     max: number
     eyebrow?: string
     hint?: string
+    check?: (picked: number[]) => string | null
+    optionCardIds?: readonly (string | undefined)[]
   }): Promise<number[] | null>
   divide(title: string, question: string, labels: readonly string[], total: number, opts?: {
     eyebrow?: string
@@ -57,9 +69,9 @@ export type PromptDialog = {
   readonly isOpen: boolean
 }
 
-export function createPromptDialog(doc: Document): PromptDialog {
+export function createPromptDialog(doc: Document, galleryContext?: DialogGalleryContext): PromptDialog {
   const dialog = doc.createElement('dialog')
-  dialog.className = 'deck-dialog combat-choice-dialog rules-prompt-dialog'
+  dialog.className = 'deck-dialog combat-choice-dialog rules-prompt-dialog unified-decision-dialog'
   dialog.dataset.testid = 'prompt-dialog'
   dialog.setAttribute('aria-labelledby', 'rules-prompt-title')
 
@@ -77,13 +89,26 @@ export function createPromptDialog(doc: Document): PromptDialog {
   titleEl.dataset.testid = 'prompt-title'
   heading.append(eyebrow, titleEl)
 
+  const headerActions = doc.createElement('div')
+  headerActions.className = 'dialog-header-actions'
+  let pendingResolve: ((value: unknown) => void) | null = null
+  let cancelValue: unknown = null
+
+  const hideCtrl = attachDialogHideControl(doc, dialog, () => titleEl.textContent ?? '', {
+    cardPreview: galleryContext?.cardPreview,
+    onSupersede: () => {
+      if (pendingResolve) settle(cancelValue)
+    },
+  })
+
   const closeBtn = doc.createElement('button')
   closeBtn.type = 'button'
   closeBtn.className = 'dialog-close'
   closeBtn.dataset.testid = 'prompt-cancel'
   closeBtn.textContent = 'Cancel'
   closeBtn.setAttribute('aria-label', 'Cancel choice')
-  header.append(heading, closeBtn)
+  headerActions.append(hideCtrl.hideButton, closeBtn)
+  header.append(heading, headerActions)
 
   const body = doc.createElement('form')
   body.className = 'rules-activate-step'
@@ -91,12 +116,12 @@ export function createPromptDialog(doc: Document): PromptDialog {
   dialog.append(panel)
   doc.body.append(dialog)
 
-  let pendingResolve: ((value: unknown) => void) | null = null
-  let cancelValue: unknown = null
-
   const settle = (value: unknown) => {
     const resolve = pendingResolve
     pendingResolve = null
+    hideCtrl.clearHidden()
+    galleryContext?.cardPreview?.clearWithin(body)
+    dialog.classList.remove('is-blocker-gallery')
     if (dialog.open && typeof dialog.close === 'function') dialog.close()
     dialog.removeAttribute('open')
     body.replaceChildren()
@@ -111,6 +136,9 @@ export function createPromptDialog(doc: Document): PromptDialog {
 
   function openModal(title: string, eyebrowText: string, onCancelValue: unknown): void {
     if (pendingResolve) settle(cancelValue)
+    hideCtrl.clearHidden()
+    hideCtrl.supersedeOthers()
+    dialog.classList.remove('is-blocker-gallery')
     cancelValue = onCancelValue
     eyebrow.textContent = eyebrowText
     titleEl.textContent = title
@@ -180,35 +208,24 @@ export function createPromptDialog(doc: Document): PromptDialog {
     title: string,
     question: string,
     options: readonly string[],
-    opts?: { noneLabel?: string; eyebrow?: string },
+    opts?: { noneLabel?: string; eyebrow?: string; optionCardIds?: readonly (string | undefined)[] },
   ): Promise<number | null> {
     openModal(title, opts?.eyebrow ?? 'CHOICE', null)
     return new Promise((resolve) => {
       pendingResolve = resolve as (value: unknown) => void
       body.append(makeQuestion(question))
-      const list = doc.createElement('div')
-      list.className = 'rules-cast-targets'
-      options.forEach((label, index) => {
-        const btn = doc.createElement('button')
-        btn.type = 'button'
-        btn.className = 'rules-cast-target'
-        btn.dataset.testid = 'prompt-option'
-        btn.dataset.optionIndex = String(index)
-        btn.textContent = label
-        btn.addEventListener('click', () => settle(index))
-        list.append(btn)
+      const nodes = buildSingleSelectGalleryNodes({
+        doc,
+        dialog,
+        labels: options,
+        optionCardIds: opts?.optionCardIds,
+        noneLabel: opts?.noneLabel,
+        galleryContext,
+        testIds: true,
+        onSelect: (index) => settle(index),
       })
-      if (opts?.noneLabel !== undefined) {
-        const noneBtn = doc.createElement('button')
-        noneBtn.type = 'button'
-        noneBtn.className = 'rules-cast-target'
-        noneBtn.dataset.testid = 'prompt-option-none'
-        noneBtn.textContent = opts.noneLabel
-        noneBtn.addEventListener('click', () => settle(-1))
-        list.append(noneBtn)
-      }
-      body.append(list)
-      list.querySelector('button')?.focus()
+      body.append(...nodes)
+      body.querySelector('button')?.focus()
     })
   }
 
@@ -216,7 +233,14 @@ export function createPromptDialog(doc: Document): PromptDialog {
     title: string,
     question: string,
     options: readonly string[],
-    opts: { min: number; max: number; eyebrow?: string; hint?: string },
+    opts: {
+      min: number
+      max: number
+      eyebrow?: string
+      hint?: string
+      check?: (picked: number[]) => string | null
+      optionCardIds?: readonly (string | undefined)[]
+    },
   ): Promise<number[] | null> {
     openModal(title, opts.eyebrow ?? 'CHOOSE TARGETS', null)
     return new Promise((resolve) => {
@@ -230,19 +254,21 @@ export function createPromptDialog(doc: Document): PromptDialog {
       }
       const status = makeStatus()
       const submit = makeSubmit('Continue')
-      const boxes = options.map((label, index) => {
-        const row = doc.createElement('label')
-        row.className = 'rules-activate-option'
-        const input = doc.createElement('input')
-        input.type = 'checkbox'
-        input.value = String(index)
-        input.addEventListener('change', refresh)
-        row.append(input, doc.createTextNode(label))
-        body.append(row)
-        return input
+      const { nodes, boxes } = buildMultiSelectGalleryNodes({
+        doc,
+        dialog,
+        labels: options,
+        optionCardIds: opts.optionCardIds,
+        galleryContext,
+        onChange: () => refresh(),
       })
+      body.append(...nodes)
       const current = () => boxes.flatMap((box, idx) => (box.checked ? [idx] : []))
       const validate = (picked: number[]): string | null => {
+        if (opts.check) {
+          const customErr = opts.check(picked)
+          if (customErr !== null) return customErr
+        }
         if (picked.length < opts.min || picked.length > opts.max) {
           return opts.min === opts.max
             ? `Choose exactly ${opts.min}.`
@@ -422,7 +448,7 @@ export function createPromptDialog(doc: Document): PromptDialog {
     close,
     destroy,
     get isOpen() {
-      return dialog.open || dialog.hasAttribute('open')
+      return dialog.open || dialog.hasAttribute('open') || hideCtrl.isTemporarilyHidden()
     },
   }
 }
