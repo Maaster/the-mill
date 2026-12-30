@@ -61,7 +61,12 @@ This workload is **embarrassingly parallel** because every ticket evaluation is 
    - Respect [`docs/unimplemented-cards.md`](unimplemented-cards.md) and [`docs/silver-bordered-acorn-exclusions.md`](silver-bordered-acorn-exclusions.md): substitute a tracked Commander-legal card with the same mechanic when an excluded Playtest/Acorn card is incidental (e.g. *Enchantmentize* → *One with the Stars* in `phase#13001`), or mark `skipped-scope` if the scenario itself is out of scope (UI-only display glitch, AI heuristic, excluded mechanic, or card not yet in `cards.sqlite`).
 3. **Mandatory positive + negative controls:** Every engine probe must verify a working control alongside any rejection or edge assertion so harness/parameter mistakes (wrong choice key, wrong target field, priority seat) are never misclassified as passes or engine bugs.
 4. **Keep the repo working tree clean during probes:** Keep all temporary probe scripts and logs inside `<scratch>/` (never create temporary files in `tests/`, and redirect any bulk stdout to `<scratch>/` per `AGENTS.md`).
-5. **Record every triaged `<source>#<number>`:** Log `pass`, `reproduced`, `reproduced-partial`, `invalid-cr-claim`, and `skipped-scope` rows alike so future full-corpus scans skip them permanently.
+5. **Mandatory 4-layer anti-hang guardrails:**
+   - Never write unguarded `while (state.stack.length || state.pendingKeywordChoice)` loops in probe scripts; always use `g.drain()` or a bounded `for (let guard = 0; guard < 40; guard++)` loop that checks `res.ok`.
+   - `probe-helper.mjs` installs a **15-consecutive-failure / 2,000-step circuit breaker** on `resolvePendingKeywordChoice` / `resolveTopOfStack` (< 5 ms fail-fast) plus a **25-second OS child-process watchdog** (`process.kill(ppid)`) that terminates `node.exe` even if the main V8 thread freezes in a synchronous loop.
+   - Run probe scripts via `run-probe.mjs` (`spawnSync(..., { timeout: 20000 })`).
+   - Wrap every `agent(...)` call in `run_workflow` inside `with_budget(..., max_seconds=540)` and reap any orphaned `node.exe` matching that shard's `workDir` on timeout.
+6. **Record every triaged `<source>#<number>`:** Log `pass`, `reproduced`, `reproduced-partial`, `invalid-cr-claim`, and `skipped-scope` rows alike so future full-corpus scans skip them permanently.
 
 ---
 
