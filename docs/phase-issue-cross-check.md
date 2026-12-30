@@ -108,6 +108,8 @@ gh issue list --repo phase-rs/phase --state all --limit 150 --json number,title,
 - **Observed in The Mill:** Activating *Figure of Destiny*'s `{R/W}` ability while enchanted by *One with the Stars* changes its derived type line from `"Enchantment"` to `"Creature — Kithkin Spirit"` (both re-adding `Creature` and stripping `Enchantment` via a newer Layer 4 timestamp).
 - **Code pointer:** *Figure of Destiny*'s stored definition emits `"addCardTypes": ["Creature"], "replaceCardTypes": true` on all three level-up `modify` operations (which would also strip `Artifact` from an artifactized *Figure of Destiny*).
 
+<!-- FINDINGS_END -->
+
 ---
 
 ## Evaluated Issues Ledger
