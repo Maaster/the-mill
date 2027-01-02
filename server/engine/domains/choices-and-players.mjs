@@ -1,4 +1,5 @@
 import { getCounterAmount, getPermanentCounterTypes } from '../../rules-state/rules-counters.mjs'
+import { bumpExileGen, stripZoneChangeCounters } from '../zone-generation.mjs'
 
 // Player Counters, Votes, Secret Choices, Shields/Prevention, Dice & Additive Remainder.
 // Pure browser-bundle-safe leaf module (NO `node:*` imports) so `server/rules-characteristics.mjs`
@@ -96,7 +97,7 @@ export function applyP64fEntryReplacements(seats, turnState, events, helpers) {
       const ownerSeatId = Number.isSafeInteger(card.ownerSeatId) ? card.ownerSeatId : seat.id
       const owner = seats.find((s) => s.id === ownerSeatId) ?? seat
       owner.exileCards ??= []
-      const exiled = { ...card }
+      const exiled = stripZoneChangeCounters({ ...card })
       delete exiled.rotation
       delete exiled.x
       delete exiled.y
@@ -104,6 +105,7 @@ export function applyP64fEntryReplacements(seats, turnState, events, helpers) {
       delete exiled.damageMarked
       delete exiled.deathtouchDamageMarked
       exiled.exiledFaceDown = false
+      bumpExileGen(exiled)
       owner.exileCards.push(exiled)
       event.replacedByExile = true
       events.push({

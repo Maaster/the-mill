@@ -596,7 +596,7 @@ const p65aSpiritSistersCall = defineOp({
         return undefined
       }
       const sacRes = sacrificePermanentForRules(ctx.seats, ctx.turnState, toSac.card.id)
-      if (sacRes?.events) ctx.events.push(...sacRes.events)
+      if (sacRes?.event) ctx.events.push(sacRes.event); else if (sacRes?.events) ctx.events.push(...sacRes.events)
 
       // Return chosen graveyard card to battlefield and mark leave-battlefield-exile.
       const gIdx = (seat.graveyardCards ?? []).findIndex((c) => c.id === gyCardId)
@@ -724,7 +724,7 @@ const p65eGoblinWelder = defineOp({
     const [returningCard] = playerSeat.graveyardCards.splice(gyEntry.index, 1)
     syncCounts(playerSeat)
     const sacRes = sacrificePermanentForRules(ctx.seats, ctx.turnState, bfEntry.card.id)
-    if (sacRes?.events) ctx.events.push(...sacRes.events)
+    if (sacRes?.event) ctx.events.push(sacRes.event); else if (sacRes?.events) ctx.events.push(...sacRes.events)
     putPermanentCardOntoBattlefield(ctx.seats, ctx.turnState, playerSeat, returningCard, ctx.events, 'graveyard')
     return undefined
   },

@@ -48,6 +48,7 @@ import { hasPlayerEffect } from '../rules-state/player-effects.mjs'
 import { castDuringMainPhase } from './cast-history.mjs'
 import { stepsBeganThisTurn } from './turn-step-scheduling.mjs'
 import { cardAnywhere, cardColors, characteristicsOf, lastKnownInformation } from './aggregates.mjs'
+import { getExileGen, getGraveyardGen } from './zone-generation.mjs'
 import { evaluateQuantity } from './quantities.mjs'
 import { CONDITION, CONDITION_SHAPE } from './condition-schema.mjs'
 
@@ -246,8 +247,15 @@ export function evaluateCondition(ctx, condition) {
     const cardId = card ?? (source === true ? ctx.stackObject?.sourceCardId : undefined) ?? boundEntry?.cardId ?? boundEntry?.value
     const field = CARD_ZONE_FIELDS[zone]
     const holders = player === undefined ? ctx.seats : [resolvePlayer(ctx, player)].filter(Boolean)
-    return holders.some((seat) => (seat[field] ?? []).some((card) => card.id === cardId
-      && matchesObject(ctx, card, seat, where)))
+    const expectedEventCardId = ctx.legacyInstruction?.eventCardId ?? ctx.stackObject?.eventCardId
+    const expectedGyGen = zone === 'graveyard'
+      ? (boundEntry?.gyGen ?? (cardId === expectedEventCardId ? ctx.stackObject?.eventCardGyGen : undefined))
+      : undefined
+    const expectedExileGen = zone === 'exile' ? boundEntry?.exileGen : undefined
+    return holders.some((seat) => (seat[field] ?? []).some((foundCard) => foundCard.id === cardId
+      && (!Number.isSafeInteger(expectedGyGen) || getGraveyardGen(foundCard) === expectedGyGen)
+      && (!Number.isSafeInteger(expectedExileGen) || getExileGen(foundCard) === expectedExileGen)
+      && matchesObject(ctx, foundCard, seat, where)))
   }
   if (condition.filled !== undefined) {
     const value = ctx.legacyInstruction?.[condition.filled]

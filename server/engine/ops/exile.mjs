@@ -635,7 +635,7 @@ export const returnLinkedExile = defineOp({
     const eventsBefore = ctx.events.length
     const error = returnLinkedExileCards(ctx.seats, ctx.turnState, sourceId, ctx.stackObject.controllerSeatId,
       ctx.events, undefined, step.under === 'owner', step.creaturesOnly === true, false, step.tapped === true,
-      undefined, step.under === 'controller')
+      undefined, step.under === 'controller', ctx.stackObject)
     if (step.bind) {
       ctx.bindings[step.bind] = ctx.events.slice(eventsBefore)
         .filter((event) => event?.type === 'permanent-entered' && typeof event.cardId === 'string')

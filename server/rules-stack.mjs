@@ -22,6 +22,7 @@ import { validateAndPlanActivationCostsPhase } from './rules-stack/activation-co
 import { buildActivationInstructionsPhase } from './rules-stack/activation-instructions.mjs'
 import { executeActivationPhase } from './rules-stack/activation-execution.mjs'
 import { withDerivationCache } from './rules-characteristics.mjs'
+import { resetMandatoryLoopTracker } from './engine/mandatory-loop-detector.mjs'
 
 export {
   MAX_STACK_DEPTH,
@@ -152,6 +153,7 @@ function activateAbilityWithRequest(seats, turnState, request) {
   }
   const response = putObjectOnStack(seats, turnState, request.actorSeatId, preCheck.ready.stackRequest)
   if (!response.ok) return response
+  resetMandatoryLoopTracker(turnState)
   return executeActivationPhase(
     seats, turnState, request, preCheck.ready, response,
   )

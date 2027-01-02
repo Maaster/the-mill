@@ -22,7 +22,7 @@ const EVENT_BINDINGS = {
   },
   eventDamageValue: (event) => ({ value: Number.isSafeInteger(event.amount) && event.amount > 0 ? Math.min(event.amount, 999) : 0 }),
   // RW2: the life gained as a bound number (0 for a loss).
-  eventLifeGained: (event) => ({ value: Number.isSafeInteger(event.delta) && event.delta > 0 ? Math.min(event.delta, 999) : 0 }),
+  eventLifeGained: (event) => ({ value: Number.isSafeInteger(event.delta) && event.delta > 0 ? event.delta : 0 }),
   // P6.3B: the life paid as a bound number (Font of Agonies).
   eventLifePaid: (event) => ({ value: Number.isSafeInteger(event.amount) && event.amount > 0 ? Math.min(event.amount, 999) : 0 }),
   // P6.3F: whether the player won the clash (1 if won, 0 otherwise).

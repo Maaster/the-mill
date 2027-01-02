@@ -163,9 +163,12 @@ export function matchesLeavingCard(seats, turnState, owner, filter, event) {
 export function matchesEnteringCard(seats, turnState, owner, filter, event, anyZoneSource = false) {
   const found = typeof event.cardId === 'string' ? findBattlefieldCard(seats, event.cardId) : null
   if (found) {
+    const cardView = typeof event?.preTransformTypeLine === 'string'
+      ? { ...found.card, type_line: event.preTransformTypeLine, isTransformed: false }
+      : found.card
     const ctx = { seats, turnState, bindings: {}, subject: null,
       stackObject: { controllerSeatId: owner.controllerSeatId, sourceCardId: owner.sourceCardId } }
-    return matchesObject(ctx, found.card, found.seat, filter)
+    return matchesObject(ctx, cardView, found.seat, filter)
   }
   // RV38S, RV45S: a permanent that has already left matches as it last existed (Powerleech; engine/event-objects.mjs).
   const left = eventObjectAsItLeft(seats, turnState, event)

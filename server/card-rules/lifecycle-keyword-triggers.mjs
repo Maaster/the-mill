@@ -701,8 +701,9 @@ export function collectLifecycleKeywordTriggers({
     ?? getKeywordValue(card, 'Modular')
   const hasPrintedModular = Boolean(printedModular
     || (card.keywords ?? []).some((k) => typeof k === 'string' && k.toLocaleLowerCase('en') === 'modular'))
+  const lkiForModular = (turnState?.lastKnownInformation ?? []).findLast((entry) => entry.cardId === card.id)?.characteristics
   const derivedForModular = (deathEvent?.plusOneCounters > 0 && !ownAbilitiesLost)
-    ? deriveCardCharacteristics(card, turnState?.continuousEffects ?? [], seats, turnState)
+    ? (lkiForModular ?? deriveCardCharacteristics(card, turnState?.continuousEffects ?? [], seats, turnState))
     : null
   const grantedModularInstances = Array.isArray(derivedForModular?.grantedModularInstances)
     ? derivedForModular.grantedModularInstances.length : 0

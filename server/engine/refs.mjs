@@ -239,7 +239,13 @@ export function resolveObjects(ctx, ref) {
 
 function grantingEquipmentCard(ctx, { name, attachedFirst = false }) {
   if (!attachedFirst && typeof ctx.stackObject.grantedByEquipmentCardId === 'string') {
-    return findBattlefieldCard(ctx.seats, ctx.stackObject.grantedByEquipmentCardId)?.card ?? null
+    const found = findBattlefieldCard(ctx.seats, ctx.stackObject.grantedByEquipmentCardId)?.card ?? null
+    if (!found) return null
+    if (Number.isSafeInteger(ctx.stackObject.grantedByEquipmentExits)
+      && (found.battlefieldExits ?? 0) !== ctx.stackObject.grantedByEquipmentExits) {
+      return null
+    }
+    return found
   }
   const host = findBattlefieldCard(ctx.seats, ctx.stackObject.sourceCardId)
   return host?.seat.battlefieldCards.find((item) => item.name === name && item.attachedToCardId === host.card.id) ?? null
@@ -307,7 +313,14 @@ export function resolvePlayers(ctx, ref) {
   }
   if (normalized.chosenPlayer === true) {
     const source = sourceCardOrLast(ctx)
-    return liveSeats(ctx).filter((seat) => seat.id === source?.chosenOpponentSeatId)
+    const chosenId = Number.isSafeInteger(source?.chosenOpponentSeatId)
+      ? source.chosenOpponentSeatId
+      : (ctx.turnState?.stack ?? []).find((item) =>
+        item.kind === 'triggeredAbility'
+        && item.sourceCardId === ctx.stackObject?.sourceCardId
+        && item.id !== ctx.stackObject?.id
+        && Number.isSafeInteger(item.targets?.[0]?.seatId))?.targets?.[0]?.seatId
+    return liveSeats(ctx).filter((seat) => seat.id === chosenId)
   }
   if (normalized.opponentsOf !== undefined) {
     const bound = ctx.bindings[normalized.opponentsOf]
@@ -331,9 +344,12 @@ export function resolvePlayers(ctx, ref) {
     const bound = ctx.bindings[normalized.controllerOfBound]
     const entry = Array.isArray(bound) ? bound[0] : bound
     const target = battlefieldEntry(ctx, entry?.cardId)
-    const seatId = target ? target.seat.id
-      : Number.isSafeInteger(entry?.seatId) ? entry.seatId
-      : (ctx.turnState?.lastKnownInformation ?? []).findLast((item) => item.cardId === entry?.cardId)?.controllerSeatId
+    const liveMatch = target && (!Number.isSafeInteger(entry?.exits) || (target.card.battlefieldExits ?? 0) === entry.exits)
+      ? target : null
+    const lkiEntry = (ctx.turnState?.lastKnownInformation ?? []).findLast((item) => item.cardId === entry?.cardId)
+    const seatId = liveMatch ? liveMatch.seat.id
+      : Number.isSafeInteger(lkiEntry?.controllerSeatId) ? lkiEntry.controllerSeatId
+      : Number.isSafeInteger(entry?.seatId) ? entry.seatId : undefined
     return Number.isSafeInteger(seatId) ? liveSeats(ctx).filter((seat) => seat.id === seatId) : []
   }
   if (normalized.controllerOf !== undefined) {

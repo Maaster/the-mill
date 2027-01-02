@@ -289,7 +289,12 @@ export function markPendingEntryPrograms(seats, events) {
     const card = findBattlefieldCard(seats, event.cardId)?.card
     if (!card || card.entryProgramPending === false || card.isMorphedFaceDown === true || card.isManifestedFaceDown === true
       || card.isDisguisedFaceDown === true || card.isCloakedFaceDown === true) continue
-    if ((getCardSpell(card)?.effect ?? []).some((instruction) => instruction?.type === 'effectProgram' && instruction.asEnters === true)) {
+    const spell = getCardSpell(card)
+    const hasAsEnters = (spell?.effect ?? []).some((instruction) => instruction?.type === 'effectProgram' && instruction.asEnters === true)
+    const needsGyAuraChoice = Boolean(spell?.permanent?.enchantGraveyardCard)
+      && typeof card.attachedToGraveyardCardId !== 'string'
+      && typeof card.attachedToCardId !== 'string'
+    if (hasAsEnters || needsGyAuraChoice) {
       card.entryProgramPending = true
     }
   }
@@ -540,7 +545,7 @@ export function endControlLinkedOnSourceControlChange(seats, sourceCardId, newCo
     && effect.controlLinkedAnyController !== true && effect.controlLinkedControllerSeatId !== newControllerSeatId, at)
 }
 
-export function consumeRegenerationShield(card, turnState, seats = undefined) {
+export function consumeRegenerationShield(card, turnState, seats = undefined, events = null) {
   // "<creature> can't be regenerated this turn" (EF1).
   const characteristics = seats ? deriveCardCharacteristics(card, turnState.continuousEffects ?? [], seats, turnState) : null
   if (characteristics && hasKeyword(characteristics, "Can't be regenerated")) return false
@@ -580,9 +585,24 @@ export function consumeRegenerationShield(card, turnState, seats = undefined) {
       ? (card.nonMarkedDamageThisTurn ?? 0) : 0) + card.damageMarked
     card.nonMarkedDamageTurnNumber = turnState.turnNumber
   }
+  const wasUntapped = card.rotation !== 90
   card.damageMarked = 0
   card.deathtouchDamageMarked = false
   card.rotation = 90
+  if (wasUntapped && Array.isArray(events)) {
+    const holderSeat = seats ? findBattlefieldCard(seats, card.id)?.seat : null
+    const seatId = holderSeat?.id ?? card.ownerSeatId
+    events.push({
+      type: 'permanent-became-tapped',
+      cardId: card.id,
+      ...(Number.isSafeInteger(seatId) ? { seatId } : {}),
+      ownerSeatId: Number.isSafeInteger(card.ownerSeatId) ? card.ownerSeatId : seatId,
+      name: card.name,
+      cardName: card.name,
+      typeLine: card.type_line,
+      keywords: card.keywords ?? [],
+    })
+  }
   turnState.attackers = (turnState.attackers ?? []).filter((attack) => attack.cardId !== card.id)
   turnState.blockers = (turnState.blockers ?? []).filter((block) =>
     block.cardId !== card.id && block.attackerId !== card.id)

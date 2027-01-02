@@ -1,5 +1,6 @@
 import { putCardIntoGraveyard } from '../rules-state/graveyard-moves.mjs'
 import { restoreAwakenedLandCharacteristics } from '../rules-characteristics.mjs'
+import { bumpExileGen, bumpGraveyardGen, stripZoneChangeCounters } from '../engine/zone-generation.mjs'
 import { clearExileState } from '../engine/exile-and-escape-helpers.mjs'
 import { restoreSculptingSteelCopy } from '../card-rules/card-copy.mjs'
 import { clearCardAttachments, countBattlefieldExit } from '../rules-state.mjs'
@@ -615,6 +616,7 @@ export function moveCardToGraveyard(seats, payload, rules = undefined) {
     return { ok: true, destination: placed.destination, card, ...(placed.withCounters ? { withCounters: placed.withCounters } : {}) }
   }
   targetSeat.graveyardCards ??= []
+  bumpGraveyardGen(card)
   targetSeat.graveyardCards.push(card)
   targetSeat.graveyardCount = targetSeat.graveyardCards.length
   return { ok: true }
@@ -655,6 +657,7 @@ export function moveCardToExile(seats, payload) {
   }
   if (!card) return { ok: false, error: 'That card is no longer available to move.' }
   delete card.airbendCastPermission
+  bumpExileGen(card)
   targetSeat.exileCards ??= []
   targetSeat.exileCards.push(card)
   targetSeat.exileCount = targetSeat.exileCards.length

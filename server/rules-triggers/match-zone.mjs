@@ -322,9 +322,9 @@ export function matchZonePredicates(matchCtx) {
   }
   // An entering permanent's event may not carry its type line (a cast
   // creature): read the permanent's (R5).
-  const matchedTypeLine = event.typeLine ?? (event.type === 'permanent-entered'
+  const matchedTypeLine = (event.type === 'permanent-entered'
     && (definition.event.typeLineIncludes || Array.isArray(definition.event.typeLineIncludesAny))
-    ? enteredTypeLine(seats, turnState, event) : undefined)
+    ? enteredTypeLine(seats, turnState, event) : undefined) ?? event.typeLine
   if (definition.event.typeLineIncludes
     && !matchedTypeLine?.toLocaleLowerCase('en')
       .includes(definition.event.typeLineIncludes.toLocaleLowerCase('en'))) return false

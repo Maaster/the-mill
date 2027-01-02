@@ -53,7 +53,10 @@ export function escapeCostOptions(seats, turnState, card, definition, staticGran
 // the suspend, foretold and warp state, being face down and who may look at it, the permission to play it).
 const EXILE_FIELDS = ['exiledWithCardId', 'exiledWithLink', 'counters', 'timeCounters', 'suspendInExile', 'suspendControllerSeatId', 'suspendReadyToCast',
   'suspendAmount', 'suspendGrantedInExile', 'isForetoldFaceDown', 'foretoldTurnNumber', 'foretoldBySeatId', 'foretoldCostReduction',
-  'warpReadyTurnNumber', 'faceDown', 'isHideawayFaceDown', 'hideawaySourceCardId', 'hideawaySourceExits', 'exileViewerSeatId', 'exileViewerFollowsSource', 'landImpulsePermission', 'airbendCastPermission', 'grantedExileActivatedAbilities']
+  'warpReadyTurnNumber', 'faceDown', 'isHideawayFaceDown', 'hideawaySourceCardId', 'hideawaySourceExits', 'exileViewerSeatId', 'exileViewerFollowsSource',
+  'landImpulsePermission', 'airbendCastPermission', 'grantedExileActivatedAbilities',
+  'returnFromExileAtNextEndStep', 'returnFromExileControllerSeatId', 'returnFromExileWith',
+  'returnFromExileTapped', 'returnFromExilePlusOneCounters', 'returnFromExileGen']
 export function clearExileState(card) {
   for (const field of EXILE_FIELDS) delete card[field]
 }

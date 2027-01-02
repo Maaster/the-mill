@@ -8,9 +8,11 @@ import { exilePermanentForRules } from '../../rules-state.mjs'
 import { putCardIntoGraveyard } from '../../rules-state/graveyard-moves.mjs'
 import { separateMergedCards } from '../../rules-state/lki-and-attachments.mjs'
 import { returnExiledCardToBattlefield } from '../../rules-state/rules-linked-exile.mjs'
+import { getExileGen } from '../zone-generation.mjs'
 import { moveCardToExile, moveCardToHand, moveCardToLibrary } from '../../table/card-movement.mjs'
 import { getOpponentSearchTopCardsLimit } from '../domains/zone-and-target-rules.mjs'
 import {
+  clearExileState,
   linkExiledCard,
   noteExiledCardMeta,
   noteExileEventOrigin,
@@ -296,6 +298,7 @@ fields: {
   finalityCounter: optional(literal(true)),
   // P6.3B: Noctis, Heir Apparent ("tapped and attacking at the beginning of that player's next declare attackers step").
   attacking: optional(literal(true)),
+  expectedExileGen: optional(integer({ min: 0, max: 1000000000 })),
   bind: optional(BINDING_NAME),
 },
 execute(ctx, step) {
@@ -306,6 +309,12 @@ execute(ctx, step) {
   if (typeof cardId !== 'string') return undefined
   const exiledEntry = (ctx.seats ?? []).flatMap((s) => s.exileCards ?? []).find((c) => c.id === cardId)
   if (exiledEntry?.absolutelyRemovedForever === true) return undefined
+  const expectedExileGen = Number.isSafeInteger(step.expectedExileGen)
+    ? step.expectedExileGen
+    : (Number.isSafeInteger(bound?.exileGen) ? bound.exileGen : undefined)
+  if (exiledEntry && Number.isSafeInteger(expectedExileGen) && getExileGen(exiledEntry) !== expectedExileGen) {
+    return undefined
+  }
   const sourceId = step.source === 'source' ? ctx.stackObject.sourceCardId : step.source
   const exileSeat = ctx.seats.find((seat) => seat.exileCards?.some((card) => card.id === cardId))
   const card = exileSeat?.exileCards.find((item) => item.id === cardId)
@@ -645,8 +654,7 @@ export const moveExiledCardsToGraveyard = defineOp({
       if (!owner) continue
       holder.exileCards.splice(holder.exileCards.indexOf(card), 1)
       holder.exileCount = holder.exileCards.length
-      delete card.exiledWithCardId
-      delete card.faceDown
+      clearExileState(card)
       putCardIntoGraveyard(owner, card, { from: 'exile', seats: ctx.seats, turnState: ctx.turnState })
       ctx.events.push({ type: 'card-moved', cardId, from: 'exile', to: 'graveyard', seatId: owner.id })
       moved.push({ cardId, seatId: owner.id })

@@ -441,7 +441,7 @@ const p64dDescendantsFury = defineOp({
     const sacTypes = new Set(getCreatureTypes(target.card, sacChars).map((t) => String(t).toLowerCase()))
     const sacRes = sacrificePermanentForRules(ctx.seats, ctx.turnState, target.card.id)
     if (sacRes && sacRes.ok === false) return undefined
-    if (Array.isArray(sacRes?.events)) ctx.events.push(...sacRes.events)
+    if (sacRes?.event) ctx.events.push(sacRes.event); else if (Array.isArray(sacRes?.events)) ctx.events.push(...sacRes.events)
 
     const deck = controller.mainDeck ?? []
     const revealed = []
@@ -499,7 +499,7 @@ const p64dMartyrsBond = defineOp({
         const found = findBattlefieldCard([opp], sacId)
         if (found && canSacrificePermanentForRules(ctx.seats, found.card.id)) {
           const sacRes = sacrificePermanentForRules(ctx.seats, ctx.turnState, found.card.id)
-          if (Array.isArray(sacRes?.events)) ctx.events.push(...sacRes.events)
+          if (sacRes?.event) ctx.events.push(sacRes.event); else if (Array.isArray(sacRes?.events)) ctx.events.push(...sacRes.events)
         }
       }
       index += 1

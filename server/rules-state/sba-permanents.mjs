@@ -4,6 +4,7 @@ import { hasLethalDamageForOgreEnforcer } from '../engine/domains/combat-runtime
 import { hasZilorthaPowerAsLethal } from '../engine/domains/combat-and-damage-shields.mjs'
 import { hasDyingAloneWatcher } from '../engine/domains/combat-statics.mjs'
 import { shouldKeepCountersOnMove } from '../engine/domains/layers-and-text.mjs'
+import { bumpExileGen, stripZoneChangeCounters } from '../engine/zone-generation.mjs'
 import { putDyingCreatureIntoHand } from '../engine/player-and-venture-rules.mjs'
 import { applyRegenerationControl } from '../engine/regeneration-and-cost-rules.mjs'
 import {
@@ -365,7 +366,7 @@ export function checkPermanentStateBasedActions({
         }
         if (!indestructible && !hasZeroToughness && (hasLethalDamage || hasDeathtouchDamage)
           && card.runeswordPreventRegenerationUntilTurnNumber !== turnState.turnNumber
-          && consumeRegenerationShield(card, turnState, seats)) {
+          && consumeRegenerationShield(card, turnState, seats, events)) {
           changed = true
           return true
         }
@@ -397,6 +398,7 @@ export function checkPermanentStateBasedActions({
           blitzDeathDraw: card.blitzDeathDraw === true,
           ...(Number.isSafeInteger(card.diesExileAndGainLife) && card.diesExileAndGainLife > 0
             ? { diesExileAndGainLife: card.diesExileAndGainLife } : {}),
+          ...(card.earthbendReturnPending === true ? { earthbendReturn: true } : {}),
           ravenousXValue: card.ravenousXValue,
           myriadTokenTurnNumber: card.myriadTokenTurnNumber,
           reason: hasZeroToughness ? 'zero-toughness' : 'lethal-damage',
@@ -554,6 +556,8 @@ export function checkPermanentStateBasedActions({
             mutatedCard.plusOneCounters = 0
             mutatedCard.minusOneCounters = 0
             mutatedCard.damageMarked = 0
+            if (mutatedCard.deathtouchDamageMarked) mutatedCard.deathtouchDamageMarked = false
+            delete mutatedCard.earthbendReturnPending
             mutatedCard.isFlipped = false
             const componentOwner = seats.find((item) => item.id === mutatedCard.ownerSeatId) ?? owner
             putCardIntoGraveyard(componentOwner, mutatedCard, { from: 'battlefield', seats, turnState })
@@ -573,6 +577,8 @@ export function checkPermanentStateBasedActions({
           owner.deckCount = owner.mainDeck.length
           if (diesInstead === 'libraryShuffle') shuffleLibrary(owner)
         } else if (!card.isToken) {
+          delete card.earthbendReturnPending
+          bumpExileGen(card)
           const owner = seats.find((item) => item.id === death.ownerSeatId) ?? seat
           owner.exileCards ??= []
           owner.exileCards.push(card)

@@ -97,12 +97,12 @@ export function advanceSeatSpeedOnOpponentLifeLoss(seats, turnState, seatId) {
 export function markSeatLostLifeThisTurn(turnState, seatId, seats = [], amount = 1) {
   if (!Number.isSafeInteger(seatId)) return
   const lost = Number.isSafeInteger(amount) && amount > 0 ? amount : 1
-  turnState.lifeLostTotalThisTurn = Math.min(100000, (turnState.lifeLostTotalThisTurn ?? 0) + lost)
+  turnState.lifeLostTotalThisTurn = (turnState.lifeLostTotalThisTurn ?? 0) + lost
   turnState.lifeChangedBySeatThisTurn ??= {}
   turnState.lifeChangedBySeatThisTurn[seatId] = (turnState.lifeChangedBySeatThisTurn[seatId] ?? 0) - lost
   // The life each player lost this turn (LL1).
   turnState.lifeLostBySeatThisTurn ??= {}
-  turnState.lifeLostBySeatThisTurn[seatId] = Math.min(100000, (turnState.lifeLostBySeatThisTurn[seatId] ?? 0) + lost)
+  turnState.lifeLostBySeatThisTurn[seatId] = (turnState.lifeLostBySeatThisTurn[seatId] ?? 0) + lost
   const lifeLostSeatIds = getRuntimeArray(turnState, 'lifeLostSeatIdsThisTurn')
   if (!lifeLostSeatIds.includes(seatId)) lifeLostSeatIds.push(seatId)
   advanceSeatSpeedOnOpponentLifeLoss(seats, turnState, seatId)

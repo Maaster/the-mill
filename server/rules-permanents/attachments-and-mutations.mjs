@@ -404,7 +404,14 @@ export function returnAurasFromPermanentForRules(seats, turnState, stackObject, 
 // black Zombie). Moved unchanged from rules-instructions.mjs.
 
 export function auraHasNothingToEnchant(seats, turnState, card, controllerSeatId) {
-  if (!/\bAura\b/i.test((card?.type_line ?? '').split('//', 1)[0]) || /\bEnchant [^\n]*\bgraveyard\b/i.test(card.oracle_text ?? '')) return false
+  if (!/\bAura\b/i.test((card?.type_line ?? '').split('//', 1)[0])) return false
+  const gyFilter = getCardSpell(card)?.permanent?.enchantGraveyardCard
+  if (gyFilter || /\bEnchant [^\n]*\bgraveyard\b/i.test(card.oracle_text ?? '')) {
+    const types = Array.isArray(gyFilter?.types) && gyFilter.types.length > 0 ? gyFilter.types : ['Creature', 'Instant']
+    return !seats.some((seat) => (seat.graveyardCards ?? []).some((gyCard) =>
+      gyCard.isToken !== true
+      && types.some((t) => new RegExp(`\\b${t}\\b`, 'i').test((gyCard.type_line ?? '').split('//', 1)[0]))))
+  }
   if (playerEnchantKind(card) !== null) return !seats.some((seat) => canAuraEnchantPlayer(seats, turnState, card, seat.id, controllerSeatId))
   // RV46S: what enters at the same time can't be enchanted (engine/entry-batch.mjs).
   return !seats.some((seat) => (seat.battlefieldCards ?? []).some((host) => !enteredInThisBatch(turnState, host.id)

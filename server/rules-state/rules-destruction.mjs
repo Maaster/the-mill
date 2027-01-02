@@ -14,6 +14,7 @@ import { setFirestormPhoenixPlayLock } from '../engine/domains/zone-and-target-r
 import { noteDestroyEventMeta } from '../engine/domains/trigger-and-counter-statics.mjs'
 import { recordNoncreatureDestroyedByOpponent } from '../engine/domains/cost-and-static-modifiers.mjs'
 import { adjustPermanentCounter, getCounterAmount } from './rules-counters.mjs'
+import { bumpExileGen, stripZoneChangeCounters } from '../engine/zone-generation.mjs'
 import {
   deriveCardCharacteristics,
   hasKeyword,
@@ -88,7 +89,7 @@ function destroyHeldCreature(seats, turnState, target, options, events) {
     return undefined
   }
   if (options.cantBeRegenerated !== true
-    && consumeRegenerationShield(target.card, turnState, seats)) return undefined
+    && consumeRegenerationShield(target.card, turnState, seats, events)) return undefined
   // RM1: "if <it> would die, exile it [put it on top of its owner's library]
   // instead", asked while it and the replacement's source are on the battlefield.
   // B18: "if it would leave the battlefield, exile it instead of putting it anywhere else" (as Unearth).
@@ -151,6 +152,9 @@ function destroyHeldCreature(seats, turnState, target, options, events) {
     minusOneCounters: Number.isSafeInteger(target.card.minusOneCounters) ? target.card.minusOneCounters : 0,
     isToken: target.card.isToken === true,
     blitzDeathDraw: target.card.blitzDeathDraw === true,
+    ...(Number.isSafeInteger(target.card.diesExileAndGainLife) && target.card.diesExileAndGainLife > 0
+      ? { diesExileAndGainLife: target.card.diesExileAndGainLife } : {}),
+    ...(target.card.earthbendReturnPending === true ? { earthbendReturn: true } : {}),
     reason: 'destroyed',
     ...diesReplacementEventFields(diesInsteadInfo),
     ...lookBack,
@@ -188,6 +192,8 @@ function destroyHeldCreature(seats, turnState, target, options, events) {
       delete target.card.hatchlingCounters
       target.card.showPlusOneCounters = false
     }
+    delete target.card.earthbendReturnPending
+    delete target.card.diesExileAndGainLife
     delete target.card.chosenLandName
     target.card.isCaseSolved = false
     delete target.card.warpExileTurnNumber
@@ -198,6 +204,9 @@ function destroyHeldCreature(seats, turnState, target, options, events) {
     putCardIntoGraveyard(owner, target.card, { from: 'battlefield', seats, turnState })
     restoreAwakenedLandCharacteristics(target.card)
   } else if (!target.card.isToken) {
+    delete target.card.earthbendReturnPending
+    delete target.card.diesExileAndGainLife
+    bumpExileGen(target.card)
     const owner = seats.find((seat) => seat.id === death.ownerSeatId) ?? target.seat
     owner.exileCards ??= []
     owner.exileCards.push(target.card)
@@ -237,7 +246,7 @@ function destroyNoncreatureForRules(seats, turnState, target, options, character
     return undefined
   }
   if (options.cantBeRegenerated !== true
-    && consumeRegenerationShield(target.card, turnState, seats)) return undefined
+    && consumeRegenerationShield(target.card, turnState, seats, events)) return undefined
   const destroyed = destroyPermanentForRules(seats, turnState, target.card.id)
   if (destroyed) {
     if (Number.isSafeInteger(options?.destroyerSeatId) || options?.bySpellOrAbility === true) {

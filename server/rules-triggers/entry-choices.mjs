@@ -47,9 +47,18 @@ function buildCopyChoiceSteps(seats, turnState, found, event, bindPrefix) {
   return landCopyChoiceSteps(seats, turnState, found, event, `${bindPrefix}landcopy`)
 }
 
+function apnapSeatRank(seats, turnState) {
+  const active = seats.filter((s) => s && !s.isEliminated)
+  if (active.length === 0) return new Map()
+  const ordered = turnState?.turnOrderReversed === true ? [...active].reverse() : active
+  const startIdx = ordered.findIndex((s) => s.id === turnState?.activeSeatId)
+  const rotated = startIdx >= 0 ? [...ordered.slice(startIdx), ...ordered.slice(0, startIdx)] : ordered
+  return new Map(rotated.map((s, idx) => [s.id, idx]))
+}
+
 function startEntryCopyChoices(seats, turnState, events, entered) {
-  const held = []
-  let controllerSeatId
+  const rank = apnapSeatRank(seats, turnState)
+  const candidateEntries = []
   for (const event of entered) {
     if (event.copyChoiceAsked === true) continue
     const found = findBattlefieldCard(seats, event.cardId)
@@ -62,12 +71,16 @@ function startEntryCopyChoices(seats, turnState, events, entered) {
       recordEntryCopyChoice(found.card)
       continue
     }
-    const steps = buildCopyChoiceSteps(seats, turnState, found, event, `entry${held.length}`)
-    if (!steps || controllerSeatId !== undefined && controllerSeatId !== found.seat.id) continue
-    controllerSeatId = found.seat.id
-    held.push({ event, card: found.card, steps })
+    const steps = buildCopyChoiceSteps(seats, turnState, found, event, `entry${candidateEntries.length}`)
+    if (!steps) continue
+    candidateEntries.push({ event, card: found.card, seatId: found.seat.id, steps })
   }
-  if (held.length === 0) return false
+  if (candidateEntries.length === 0) return false
+  let controllerSeatId = candidateEntries[0].seatId
+  for (const c of candidateEntries) {
+    if ((rank.get(c.seatId) ?? 99) < (rank.get(controllerSeatId) ?? 99)) controllerSeatId = c.seatId
+  }
+  const held = candidateEntries.filter((c) => c.seatId === controllerSeatId)
   for (const event of entered) askedEntries.add(event)
   const heldEvents = new Set(held.map(({ event }) => event))
   for (let index = events.length - 1; index >= 0; index -= 1) if (heldEvents.has(events[index])) events.splice(index, 1)
@@ -248,10 +261,16 @@ export function startEntryChoices(seats, turnState, events) {
   }
   deferredEntries.delete(turnState)
   if (startEntryCopyChoices(seats, turnState, events, entered)) return
+  const rank = apnapSeatRank(seats, turnState)
+  const sortedEntered = [...entered].sort((a, b) => {
+    const sa = findBattlefieldCard(seats, a.cardId)?.seat.id ?? a.seatId ?? 0
+    const sb = findBattlefieldCard(seats, b.cardId)?.seat.id ?? b.seatId ?? 0
+    return (rank.get(sa) ?? 99) - (rank.get(sb) ?? 99)
+  })
   const program = []
   let controllerSeatId
   let label
-  for (const event of entered) {
+  for (const event of sortedEntered) {
     askedEntries.add(event)
     const found = findBattlefieldCard(seats, event.cardId)
     const selfLostAbilities = found ? hasLostAllAbilities(found.card, seats, turnState) : false
@@ -288,8 +307,26 @@ export function startEntryChoices(seats, turnState, events) {
     const enchantablePlayers = playerAura ? seats.filter((seat) =>
       canAuraEnchantPlayer(seats, turnState, found.card, seat.id, found.seat.id)).map((seat) => seat.id) : []
     if (playerAura && enchantablePlayers.length === 0) found.card.invalidAuraAttachment = true
+    // P6.5E / CR 303.4f: non-cast unattached graveyard-enchanting Aura (Animate Dead, Dance of the Dead, Spellweaver Volute).
+    const gyAuraFilter = !playerAura && found.card.becameAura !== true
+      && /\bAura\b/i.test((found.card.type_line ?? '').split('//', 1)[0])
+      && typeof found.card.attachedToGraveyardCardId !== 'string'
+      && typeof found.card.attachedToCardId !== 'string'
+      && !Number.isSafeInteger(found.card.attachedToSeatId)
+      ? getCardSpell(found.card)?.permanent?.enchantGraveyardCard
+      : null
+    const gyAuraTypes = gyAuraFilter
+      ? (Array.isArray(gyAuraFilter.types) && gyAuraFilter.types.length > 0 ? gyAuraFilter.types : ['Creature', 'Instant'])
+      : null
+    const gyHosts = gyAuraTypes
+      ? seats.flatMap((s) => s.graveyardCards ?? [])
+        .filter((gyCard) => gyCard.isToken !== true
+          && gyAuraTypes.some((t) => new RegExp(`\\b${t}\\b`, 'i').test((gyCard.type_line ?? '').split('//', 1)[0])))
+        .map((gyCard) => gyCard.id)
+      : []
+    if (gyAuraFilter && gyHosts.length === 0) found.card.invalidAuraAttachment = true
     // RV42: another Aura that entered without being cast and isn't attached: its controller chooses what it enchants (303.4f).
-    const unattachedAura = /\bAura\b/i.test((found.card.type_line ?? '').split('//', 1)[0]) && !playerAura && found.card.becameAura !== true
+    const unattachedAura = /\bAura\b/i.test((found.card.type_line ?? '').split('//', 1)[0]) && !playerAura && !gyAuraFilter && found.card.becameAura !== true
       && !/\bEnchant [^\n]*\bgraveyard\b/i.test(found.card.oracle_text ?? '')
       && typeof found.card.attachedToCardId !== 'string' && !Number.isSafeInteger(found.card.attachedToSeatId)
     const hosts = unattachedAura ? seats.flatMap((seat) => (seat.battlefieldCards ?? []).map((card) => ({ card, seat })))
@@ -301,7 +338,7 @@ export function startEntryChoices(seats, turnState, events) {
     const landSteps = event.wasCast !== true ? landEntrySteps(seats, turnState, found, event, `entry${program.length}land`) : []
     const effectiveChoices = event.wasCast !== true ? choices : []
     const effectiveEntryPrograms = event.wasCast !== true ? entryPrograms : []
-    if (landSteps.length === 0 && effectiveChoices.length === 0 && effectiveEntryPrograms.length === 0 && riotCount === 0 && !nonCastDevour && enchantablePlayers.length === 0 && hosts.length === 0 && finalChapter === null) continue
+    if (landSteps.length === 0 && effectiveChoices.length === 0 && effectiveEntryPrograms.length === 0 && riotCount === 0 && !nonCastDevour && enchantablePlayers.length === 0 && gyHosts.length === 0 && hosts.length === 0 && finalChapter === null) continue
     if (controllerSeatId !== undefined && controllerSeatId !== found.seat.id) {
       deferredEntries.set(turnState, [...deferredEntries.get(turnState) ?? [], event])
       continue
@@ -311,7 +348,7 @@ export function startEntryChoices(seats, turnState, events) {
     if (nonCastDevour) {
       const bind = `entry${program.length}devour`
       program.push(
-        { do: 'chooseObjects', chooser: 'you', from: { ...nonCastDevour.filter, controller: 'you', another: true, canBeSacrificed: true },
+        { do: 'chooseObjects', chooser: 'you', from: { ...nonCastDevour.filter, controller: 'you', another: true, canBeSacrificed: true, ...(event.enteredWith ? { excludeCard: event.enteredWith } : {}) },
           min: 0, max: 100, bind, prompt: `${found.card.name}: Devour ${nonCastDevour.x ? 'X' : nonCastDevour.amount} — sacrifice any number of permanents.`.slice(0, 200) },
         { op: 'mark', mark: 'devourOnEntry', card: found.card.id, cardsFrom: bind },
       )
@@ -338,6 +375,15 @@ export function startEntryChoices(seats, turnState, events) {
         from: { set: 'all', where: { seats: enchantablePlayers } } },
       { op: 'attachToPlayer', aura: { card: found.card.id }, player: { binding: bind } })
     }
+    if (gyHosts.length > 0) {
+      const bind = `entry${program.length}gyhost`
+      program.push(
+        { do: 'chooseObjects', chooser: 'you', min: 1, max: 1, bind,
+          prompt: `Choose a card in a graveyard for ${found.card.name} to enchant.`.slice(0, 200),
+          from: { cards: { zones: [{ zone: 'graveyard', where: { types: gyAuraTypes } }] } } },
+        { op: 'mark', mark: 'graveyardAuraAttached', card: found.card.id, cardsFrom: bind },
+      )
+    }
     if (hosts.length > 0) {
       const bind = `entry${program.length}host`
       program.push({ do: 'chooseObjects', chooser: 'you', min: 1, max: 1, bind, prompt: `Choose what ${found.card.name} enchants.`.slice(0, 200),
@@ -361,7 +407,13 @@ export function startEntryChoices(seats, turnState, events) {
       program.push(...renamedEntryChoiceSteps(steps, rename, found.card.id))
     }
   }
-  if (program.length === 0) return
+  if (program.length === 0) {
+    for (const event of entered) {
+      const card = findBattlefieldCard(seats, event.cardId)?.card
+      if (card?.entryProgramPending === true) delete card.entryProgramPending
+    }
+    return
+  }
   // RV43: what "as this enters" does is done: the state-based actions look at it again (awaitsEntryProgram).
   for (const event of entered) {
     const card = findBattlefieldCard(seats, event.cardId)?.card

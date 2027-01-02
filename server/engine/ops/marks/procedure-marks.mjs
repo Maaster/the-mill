@@ -106,7 +106,9 @@ export const PROCEDURE_MARKS = {
   triggerModeChosen: (ctx, step) => {
     const err = ctx.rulesHelpers?.applyTriggerModeChoice?.(ctx.stackObject,
       step.data?.selectedCardIds ?? [], ctx.seats, ctx.turnState) ?? undefined
-    if (!err) recordDilemmaFaced(ctx.turnState, ctx.stackObject?.controllerSeatId, ctx.stackObject?.sourceCardId, ctx.events)
+    if (!err && ctx.stackObject?.removedNoModeChosen !== true) {
+      recordDilemmaFaced(ctx.turnState, ctx.stackObject?.controllerSeatId, ctx.stackObject?.sourceCardId, ctx.events)
+    }
     return err
   },
   // A copy's new target (the value bound to data.binding: a card or stack
@@ -321,6 +323,12 @@ export const PROCEDURE_MARKS = {
   entryProgramDone: (ctx, step) => {
     const entered = findBattlefieldCard(ctx.seats, step.card)
     if (entered) entered.card.entryProgramPending = false
+    return undefined
+  },
+  graveyardAuraAttached: (ctx, step) => {
+    const aura = findBattlefieldCard(ctx.seats, step.card)?.card
+    const targetId = Array.isArray(step.data?.selectedCardIds) ? step.data.selectedCardIds[0] : step.card
+    if (aura && typeof targetId === 'string') aura.attachedToGraveyardCardId = targetId
     return undefined
   },
   riotChosen: (ctx, step) => {
@@ -786,17 +794,17 @@ export const PROCEDURE_MARKS = {
     const next = action === 'add' ? Math.min(999, current + 1) : current - 1
     if (next === current) return undefined
     suspendedCard.timeCounters = next
-    ctx.events.push({ type: next > current ? 'counter-added' : 'counter-removed', cardId: suspendedCard.id, seatId: owner.id,
-      counterType: 'time', amount: 1, remaining: next })
+    const timeEvt = { type: next > current ? 'counter-added' : 'counter-removed', cardId: suspendedCard.id, seatId: owner.id,
+      counterType: 'time', amount: 1, remaining: next }
+    Object.defineProperty(timeEvt, 'inExile', { value: true, enumerable: false, configurable: true })
+    ctx.events.push(timeEvt)
     if (next === 0 && action === 'remove') {
       ctx.events.push({ type: 'suspend-last-counter-removed', seatId: controller.id, cardId: suspendedCard.id,
         cardName: suspendedCard.name, timeCounters: 0 })
     }
     return undefined
   },
-  // Learn: player data.seatId reveals the Lesson card named by `card` from
-  // outside the game (their sideboard) and puts it into their hand.
-  // The player is data.seatId, or else the controller.
+  // Learn: reveal Lesson card from sideboard into hand (data.seatId ?? controller).
   lessonFromSideboardToHand: (ctx, step) => {
     const seat = ctx.seats.find((item) => item.id === (step.data?.seatId ?? ctx.stackObject.controllerSeatId) && !item.isEliminated)
     const eligible = getSeatSideboardCards(seat).find((card) => card.id === step.card && card.isToken !== true

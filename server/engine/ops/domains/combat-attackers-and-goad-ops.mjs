@@ -36,12 +36,10 @@ import {
 import { randomUUID } from 'node:crypto'
 
 function applyGoad(ctx, card, goaderSeatId) {
-  card.goadedBySeatIds ??= {}
-  card.goadedBySeatIds[goaderSeatId] = {
-    goaderSeatId,
-    createdTurnNumber: ctx.turnState.turnNumber ?? 1,
-    goaderCompletedTurnsAtCreation: ctx.turnState.completedTurnsBySeatId?.[goaderSeatId] ?? 0,
-  }
+  if (!Array.isArray(card.goadedBySeatIds)) card.goadedBySeatIds = []
+  if (!card.goadedBySeatIds.includes(goaderSeatId)) card.goadedBySeatIds.push(goaderSeatId)
+  card.goadedUntilNextTurnOfSeatId = goaderSeatId
+  card.goadedTurnNumber = ctx.turnState.turnNumber ?? 1
 }
 
 function isLegendaryCard(card) {

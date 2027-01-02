@@ -12,6 +12,7 @@ import { BATTLEFIELD_COUNTER_AND_FORM_HANDLERS } from './rules-keyword-activatio
 import { ATTACHMENT_AND_CREW_HANDLERS } from './rules-keyword-activations/attachment-and-crew.mjs'
 import { GRAVEYARD_KEYWORD_HANDLERS } from './rules-keyword-activations/graveyard-keywords.mjs'
 import { HAND_AND_COMMAND_KEYWORD_HANDLERS } from './rules-keyword-activations/hand-and-command-keywords.mjs'
+import { resetMandatoryLoopTracker } from './engine/mandatory-loop-detector.mjs'
 
 export const KEYWORD_ABILITY_SOURCE_ZONES = Object.freeze({
   adapt: 'battlefield',
@@ -158,7 +159,7 @@ export function activateKeywordAbility(
   const keywordAbilities = getCardKeywordAbilitySummary(card, seats, turnState)
   const handler = KEYWORD_ACTIVATION_HANDLERS[abilityName]
   if (!handler) return { ok: false, error: 'That keyword ability is not supported.' }
-  return handler({
+  const res = handler({
     seats,
     turnState,
     actorSeatId,
@@ -184,4 +185,6 @@ export function activateKeywordAbility(
     targetGroups,
     askTargetGroups,
   })
+  if (res?.ok) resetMandatoryLoopTracker(turnState)
+  return res
 }

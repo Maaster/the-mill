@@ -1,4 +1,5 @@
 import { hasLostAllAbilities, findBattlefieldCard, deriveCardCharacteristics, isCreature } from '../rules-characteristics.mjs'
+import { getExileGen, getGraveyardGen } from './zone-generation.mjs'
 import { lastKnownEntry, leftSourceEntry, liveSourceEntry } from './source-object.mjs'
 import { isRoomCard, getUnlockedRoomDoors } from '../faces/room-rules.mjs'
 import { costColors } from '../faces/face-facts.mjs'
@@ -64,9 +65,19 @@ const cardInGraveyard = (seats, cardId) => seats.flatMap((seat) => seat.graveyar
 // RV43: the mark of a triggered ability as it triggers, or of an activated ability as its costs are paid (a source that was
 // sacrificed or discarded to pay them is found in the graveyard, 400.7j). A source that isn't in a graveyard then has none.
 export function graveyardObjectField(seats, ability) {
-  if (Number.isSafeInteger(ability.sourceGraveyardExits)) return { sourceGraveyardExits: ability.sourceGraveyardExits }
+  if (Number.isSafeInteger(ability.sourceGraveyardExits)) {
+    return {
+      sourceGraveyardExits: ability.sourceGraveyardExits,
+      ...(Number.isSafeInteger(ability.sourceGraveyardGen) ? { sourceGraveyardGen: ability.sourceGraveyardGen } : {}),
+    }
+  }
   const card = typeof ability.sourceCardId === 'string' ? cardInGraveyard(seats, ability.sourceCardId) : undefined
-  return card ? { sourceGraveyardExits: card.battlefieldExits ?? 0 } : {}
+  if (!card) return {}
+  const gyGen = getGraveyardGen(card)
+  return {
+    sourceGraveyardExits: card.battlefieldExits ?? 0,
+    ...(gyGen > 0 ? { sourceGraveyardGen: gyGen } : {}),
+  }
 }
 
 // An ability was activated (its costs are paid). `sourceZone`: where its source was.
@@ -191,11 +202,19 @@ export function subtypeFamilyOf(subtype) {
 // came back. A card bound in another zone, and an entry that already names its object, stay as they are; an ability that follows the
 // card to where it went ("when it dies, return it") still finds the card there, by its id.
 export function bindingsOfObjects(seats, bindings) {
+  const findInExile = (id) => seats.flatMap((s) => s.exileCards ?? []).find((c) => c.id === id)
+  const findInGy = (id) => seats.flatMap((s) => s.graveyardCards ?? []).find((c) => c.id === id)
   const noted = (entry) => {
-    if (!entry || typeof entry !== 'object' || typeof entry.cardId !== 'string'
-      || entry.exits !== undefined || entry.leftExits !== undefined) return entry
-    const found = findBattlefieldCard(seats, entry.cardId)
-    return found ? { ...entry, exits: found.card.battlefieldExits ?? 0 } : entry
+    if (!entry || typeof entry !== 'object' || typeof entry.cardId !== 'string') return entry
+    if (entry.exits === undefined && entry.leftExits === undefined) {
+      const found = findBattlefieldCard(seats, entry.cardId)
+      if (found) return { ...entry, exits: found.card.battlefieldExits ?? 0 }
+    }
+    const exCard = entry.exileGen === undefined ? findInExile(entry.cardId) : null
+    if (exCard && getExileGen(exCard) > 0) return { ...entry, exileGen: getExileGen(exCard) }
+    const gyCard = entry.gyGen === undefined ? findInGy(entry.cardId) : null
+    if (gyCard && getGraveyardGen(gyCard) > 0) return { ...entry, gyGen: getGraveyardGen(gyCard) }
+    return entry
   }
   return Object.fromEntries(Object.entries(structuredClone(bindings ?? {}))
     .map(([name, bound]) => [name, Array.isArray(bound) ? bound.map(noted) : noted(bound)]))

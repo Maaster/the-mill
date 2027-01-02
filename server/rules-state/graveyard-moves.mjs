@@ -14,9 +14,10 @@ import { getBattlefieldReplacementEffects, getCardRuleDefinition, cardHasRule } 
 import { hasPulmonicSliverReplacement } from '../engine/domains/trigger-and-counter-statics.mjs'
 import { deriveCardCharacteristics } from '../rules-characteristics.mjs'
 import { adjustPermanentCounter } from './rules-counters.mjs'
+import { bumpGraveyardGen, bumpExileGen, stripZoneChangeCounters } from '../engine/zone-generation.mjs'
 import { clearExileState } from '../engine/exile-and-escape-helpers.mjs'
 import { matchesObject } from '../engine/filters.mjs'
-import { unmeldCards } from '../engine/domains/layers-and-text.mjs'
+import { shouldKeepCountersOnMove, unmeldCards } from '../engine/domains/layers-and-text.mjs'
 import { recordPutIntoGraveyardThisCombat } from '../engine/domains/choices-and-players.mjs'
 import { hasLostAllAbilities } from '../rules-characteristics.mjs'
 import { findPlayerEffects } from './player-effects.mjs'
@@ -499,6 +500,7 @@ export function putCardsIntoGraveyard(seat, cards, { from, seats, turnState, cau
     const cardsToPlace = unmeldCards(card) ?? [card]
     if (destination === 'graveyard') {
       for (const entryCard of cardsToPlace) {
+        bumpGraveyardGen(entryCard)
         seat.graveyardCards.push(entryCard)
         if (turnState && entryCard.isToken !== true) {
           recordPutIntoGraveyardThisCombat(turnState, entryCard.id)
@@ -520,6 +522,11 @@ export function putCardsIntoGraveyard(seat, cards, { from, seats, turnState, cau
     }
     else if (destination !== 'battlefield') {
       for (const entryCard of cardsToPlace) {
+        if (destination === 'exile') {
+          if (entryCard.damageMarked) entryCard.damageMarked = 0
+          if (entryCard.deathtouchDamageMarked) entryCard.deathtouchDamageMarked = false
+          bumpExileGen(entryCard)
+        }
         placeInstead(seat, entryCard, destination)
         if (destination === 'exile' && replacement?.withCounters && entryCard.isToken !== true) {
           const counterType = replacement.withCounters.type ?? replacement.withCounters.counterType

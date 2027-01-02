@@ -1,3 +1,5 @@
+import { shouldKeepCountersOnMove } from '../engine/domains/layers-and-text.mjs'
+import { bumpExileGen, stripZoneChangeCounters } from '../engine/zone-generation.mjs'
 import { hasDyingAloneWatcher } from '../engine/domains/combat-statics.mjs'
 import { isZurgoCantSacrifice } from '../engine/domains/trigger-and-counter-statics.mjs'
 import { cantBeSacrificedByOwnRule, putDyingCreatureIntoHand } from '../engine/player-and-venture-rules.mjs'
@@ -249,6 +251,9 @@ function leavePermanentFromBattlefield(seats, turnState, cardId, reason) {
   delete card.mustAttackPlayer
   // "If it was kicked" refers to the permanent, not a later object.
   delete card.paidOptionalCosts
+  delete card.attachedToGraveyardCardId
+  delete card.p65eAnimateDeadTargetId
+  delete card.p65eAnimateDeadTargetExits
   delete card.goadedBySeatIds
   delete card.goadedForeverBySeatIds
   delete card.goadedWhileSourceOnBattlefield
@@ -323,54 +328,59 @@ function leavePermanentFromBattlefield(seats, turnState, cardId, reason) {
     for (const exileSeat of seats) {
       const linkedCards = (exileSeat.exileCards ?? [])
         .filter((exiledCard) => exiledCard.exiledWithCardId === card.id)
-      const linkedCreature = linkedCards.find((exiledCard) => /\bCreature\b/i.test(exiledCard.type_line ?? ''))
-      if (!linkedCreature) continue
-      const linkedOwner = seats.find((item) => item.id === linkedCreature.ownerSeatId) ?? exileSeat
-      exileSeat.exileCards.splice(exileSeat.exileCards.indexOf(linkedCreature), 1)
-      exileSeat.exileCount = exileSeat.exileCards.length
-      clearExileState(linkedCreature)
-      linkedCreature.rotation = isTawnosCoffin ? 90 : 0
-      linkedCreature.damageMarked = 0
-      linkedCreature.deathtouchDamageMarked = false
-      if (isTawnosCoffin) {
-        for (const [counterType, amount] of Object.entries(linkedCreature.tawnosCoffinCounters ?? {})) {
-          adjustPermanentCounter(linkedCreature, counterType,
-            amount + (counterType === '+1/+1'
-              ? getAdditionalPlusOneCounters(linkedOwner, linkedCreature, amount, seats, turnState) : 0))
+      const linkedCreatures = linkedCards.filter((exiledCard) => /\bCreature\b/i.test(exiledCard.type_line ?? ''))
+      for (const linkedCreature of linkedCreatures) {
+        const linkedOwner = seats.find((item) => item.id === linkedCreature.ownerSeatId) ?? exileSeat
+        const cIdx = exileSeat.exileCards.indexOf(linkedCreature)
+        if (cIdx >= 0) exileSeat.exileCards.splice(cIdx, 1)
+        exileSeat.exileCount = exileSeat.exileCards.length
+        clearExileState(linkedCreature)
+        linkedCreature.rotation = isTawnosCoffin ? 90 : 0
+        linkedCreature.damageMarked = 0
+        linkedCreature.deathtouchDamageMarked = false
+        if (isTawnosCoffin) {
+          for (const [counterType, amount] of Object.entries(linkedCreature.tawnosCoffinCounters ?? {})) {
+            adjustPermanentCounter(linkedCreature, counterType,
+              amount + (counterType === '+1/+1'
+                ? getAdditionalPlusOneCounters(linkedOwner, linkedCreature, amount, seats, turnState) : 0))
+          }
+          const auraIds = new Set(linkedCreature.tawnosCoffinAuraCardIds ?? [])
+          delete linkedCreature.tawnosCoffinCounters
+          delete linkedCreature.tawnosCoffinAuraCardIds
+          for (const aura of linkedCards.filter((item) => auraIds.has(item.id))) {
+            const aIdx = exileSeat.exileCards.indexOf(aura)
+            if (aIdx < 0) continue
+            const auraOwner = seats.find((item) => item.id === aura.ownerSeatId) ?? exileSeat
+            exileSeat.exileCards.splice(aIdx, 1)
+            exileSeat.exileCount = exileSeat.exileCards.length
+            clearExileState(aura)
+            aura.attachedToCardId = linkedCreature.id
+            auraOwner.battlefieldCards ??= []
+            auraOwner.battlefieldCards.push(aura)
+            auraOwner.battlefieldCount = auraOwner.battlefieldCards.length
+            returnedPermanentEntries.push({
+              type: 'permanent-entered', cardId: aura.id, seatId: auraOwner.id,
+              ownerSeatId: Number.isSafeInteger(aura.ownerSeatId) ? aura.ownerSeatId : auraOwner.id,
+              cardName: aura.name, typeLine: aura.type_line, sourceZone: 'exile',
+            })
+          }
+        } else {
+          linkedCreature.plusOneCounters = 0
+          linkedCreature.minusOneCounters = 0
+          linkedCreature.showPlusOneCounters = false
+          linkedCreature.showMinusOneCounters = false
         }
-        const auraIds = new Set(linkedCreature.tawnosCoffinAuraCardIds ?? [])
-        delete linkedCreature.tawnosCoffinCounters
-        delete linkedCreature.tawnosCoffinAuraCardIds
-        for (const aura of linkedCards.filter((item) => auraIds.has(item.id))) {
-          const auraOwner = seats.find((item) => item.id === aura.ownerSeatId) ?? exileSeat
-          exileSeat.exileCards.splice(exileSeat.exileCards.indexOf(aura), 1)
-          clearExileState(aura)
-          aura.attachedToCardId = linkedCreature.id
-          auraOwner.battlefieldCards ??= []
-          auraOwner.battlefieldCards.push(aura)
-          auraOwner.battlefieldCount = auraOwner.battlefieldCards.length
-          returnedPermanentEntries.push({
-            type: 'permanent-entered', cardId: aura.id, seatId: auraOwner.id,
-            ownerSeatId: Number.isSafeInteger(aura.ownerSeatId) ? aura.ownerSeatId : auraOwner.id,
-            cardName: aura.name, typeLine: aura.type_line, sourceZone: 'exile',
-          })
-        }
-      } else {
-        linkedCreature.plusOneCounters = 0
-        linkedCreature.minusOneCounters = 0
-        linkedCreature.showPlusOneCounters = false
-        linkedCreature.showMinusOneCounters = false
+        linkedOwner.battlefieldCards ??= []
+        linkedOwner.battlefieldCards.push(linkedCreature)
+        linkedOwner.battlefieldCount = linkedOwner.battlefieldCards.length
+        returnedPermanentEntries.push({
+          type: 'permanent-entered', cardId: linkedCreature.id, seatId: linkedOwner.id,
+          ownerSeatId: Number.isSafeInteger(linkedCreature.ownerSeatId)
+            ? linkedCreature.ownerSeatId : linkedOwner.id,
+          cardName: linkedCreature.name, typeLine: linkedCreature.type_line,
+          keywords: linkedCreature.keywords ?? [], sourceZone: 'exile',
+        })
       }
-      linkedOwner.battlefieldCards ??= []
-      linkedOwner.battlefieldCards.push(linkedCreature)
-      linkedOwner.battlefieldCount = linkedOwner.battlefieldCards.length
-      returnedPermanentEntries.push({
-        type: 'permanent-entered', cardId: linkedCreature.id, seatId: linkedOwner.id,
-        ownerSeatId: Number.isSafeInteger(linkedCreature.ownerSeatId)
-          ? linkedCreature.ownerSeatId : linkedOwner.id,
-        cardName: linkedCreature.name, typeLine: linkedCreature.type_line,
-        keywords: linkedCreature.keywords ?? [], sourceZone: 'exile',
-      })
     }
   }
   // Last known information: the snapshot keeps the counters the permanent
@@ -450,6 +460,7 @@ function leavePermanentFromBattlefield(seats, turnState, cardId, reason) {
       }
       delete component.mutateStack
       delete component.augmentStack
+      bumpExileGen(component)
       owner.exileCards.push(component)
       owner.exileCount = owner.exileCards.length
       if (component.id === card.id && diesInstead === 'exile') applyDiesExileReplacement(component, diesInsteadInfo.replacedBy, turnState, owner.id)
@@ -498,6 +509,7 @@ function leavePermanentFromBattlefield(seats, turnState, cardId, reason) {
       owner.exileCards ??= []
       delete component.mutateStack
       delete component.augmentStack
+      bumpExileGen(component)
       owner.exileCards.push(component)
       owner.exileCount = owner.exileCards.length
     }

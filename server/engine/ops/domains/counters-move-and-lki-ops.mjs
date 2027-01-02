@@ -9,6 +9,8 @@ import {
 } from '../../../rules-characteristics.mjs'
 import { putPermanentCardOntoBattlefield } from '../../../rules-permanents.mjs'
 import { adjustPermanentCounterForRules, exilePermanentForRules, getRuntimeArray } from '../../../rules-state.mjs'
+import { replacedCounterAmount } from '../../../rules-state/counter-replacements.mjs'
+import { counterAddedEvent } from '../../counter-helpers.mjs'
 import { putCardIntoGraveyard } from '../../../rules-state/graveyard-moves.mjs'
 import {
   adjustPermanentCounter,
@@ -550,11 +552,24 @@ const p65eIndominusRexEntry = defineOp({
           ...[...gainedKeywords].map((kw) => ({ counterType: kw, amount: 1 })),
         ]
       } else {
-        const entering = findBattlefieldCard(ctx.seats, ctx.stackObject.sourceCardId)?.card
-          ?? ctx.enteringCard
+        const enteringEntry = findBattlefieldCard(ctx.seats, ctx.stackObject.sourceCardId)
+        const entering = enteringEntry?.card ?? ctx.enteringCard
+        const enteringSeat = enteringEntry?.seat ?? you
         if (entering) {
           for (const kw of gainedKeywords) {
-            adjustPermanentCounter(entering, kw, 1)
+            const placed = replacedCounterAmount(
+              ctx.seats, ctx.turnState, enteringSeat, entering, kw, 1,
+              { putterSeatId: enteringSeat.id },
+            ).amount
+            if (placed > 0) {
+              adjustPermanentCounter(entering, kw, placed)
+              ctx.events.push(counterAddedEvent({
+                cardId: entering.id,
+                seatId: enteringSeat.id,
+                counterType: kw,
+                amount: placed,
+              }, enteringSeat.id))
+            }
           }
         }
       }

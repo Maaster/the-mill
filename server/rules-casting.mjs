@@ -8,6 +8,7 @@ import { calculateAndPlanSpellPayment } from './rules-casting/cost-payment.mjs'
 import { placeSpellOnStackAndPayCosts } from './rules-casting/spell-push-and-payment.mjs'
 import { emitPostCastTriggersAndCopies } from './rules-casting/triggers.mjs'
 import { withDerivationCache } from './rules-characteristics.mjs'
+import { resetMandatoryLoopTracker } from './engine/mandatory-loop-detector.mjs'
 
 export {
   activateGuardianAngelAction,
@@ -72,6 +73,7 @@ export function castSpell(
   // Phase 5: stack-object assembly, putObjectOnStack, zone movement & cost execution
   const phase5 = placeSpellOnStackAndPayCosts(ctx)
   if (phase5 !== undefined) return phase5
+  resetMandatoryLoopTracker(turnState)
   // Phase 6: post-cast events, trigger queueing & spell-cast copy mechanics
   return emitPostCastTriggersAndCopies(ctx)
 }

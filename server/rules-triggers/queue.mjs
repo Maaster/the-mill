@@ -25,6 +25,7 @@ import {
 } from './targets.mjs'
 import { normalizeTrigger } from '../engine/card-definition.mjs'
 import { graveyardObjectField } from '../engine/object-characteristics.mjs'
+import { getGraveyardGen } from '../engine/zone-generation.mjs'
 import {
   deriveCardCharacteristics,
   evaluateSourceCondition,
@@ -99,40 +100,29 @@ export function queueTriggeredAbilities(seats, turnState, rawEvents, definitions
 }
 
 function queueTriggeredAbilitiesInner(seats, turnState, rawEvents, definitions = []) {
+  const rawPassByCardId = new Map()
+  for (const ev of rawEvents ?? []) {
+    if ((LOOK_BACK_EVENT_TYPES.has(ev?.type) || ev?.leftBattlefield === true) && typeof ev.cardId === 'string' && !rawPassByCardId.has(ev.cardId)) {
+      rawPassByCardId.set(ev.cardId, Number.isSafeInteger(ev.sbaPass) ? ev.sbaPass : 0)
+    }
+  }
   // Stage 1: event preprocessing, spell-copy expansion, entry choices, and turn-history tracking.
   const {
-    events,
-    drawNumberThisTurnByEvent,
-    attackNumberThisTurnByEvent,
-    firstDrawStepDrawEvents,
-    firstThisTurnEvents,
-    firstAnyCounterEvents,
-    historyEntriesBefore,
+    events, drawNumberThisTurnByEvent, attackNumberThisTurnByEvent,
+    firstDrawStepDrawEvents, firstThisTurnEvents, firstAnyCounterEvents, historyEntriesBefore,
   } = preprocessAndTrackEvents(seats, turnState, rawEvents)
 
-  const allDefinitions = typeof definitions === 'function'
-    ? definitions(seats, events, turnState)
-    : definitions
+  const allDefinitions = typeof definitions === 'function' ? definitions(seats, events, turnState) : definitions
   // Effect-engine triggers ({ when, program }) are matched by the engine.
   const abilityDefinitions = (allDefinitions ?? []).filter((definition) => !isProgramTrigger(definition))
     .map((definition) => normalizeTrigger(definition)).filter((definition) => definition?.event)
   const programDefinitions = (allDefinitions ?? []).filter(isProgramTrigger)
   const activeSeatId = turnState.activeSeatId
   const clockwiseOrder = clockwiseSeats(seats, activeSeatId, turnState.turnOrderReversed === true)
-  // CR 603.3b (APNAP): Active Player puts triggers on the stack first (bottom,
-  // lowest index), then non-active players in turn order (top, highest index),
-  // so non-active players' triggers resolve first (LIFO).
   const orderIndex = new Map(clockwiseOrder.map((seat, index) => [seat.id, index]))
 
   // Stage 2: delayed and special trigger collectors.
-  const pending = collectDelayedAndSpecialTriggers(
-    seats,
-    turnState,
-    events,
-    abilityDefinitions,
-    programDefinitions,
-    orderIndex,
-  )
+  const pending = collectDelayedAndSpecialTriggers(seats, turnState, events, abilityDefinitions, programDefinitions, orderIndex)
   const groupedEventTriggers = new Set()
 
   // "Whenever one or more ...": such a trigger triggers once per batch of events (T2).
@@ -141,10 +131,9 @@ function queueTriggeredAbilitiesInner(seats, turnState, rawEvents, definitions =
   const batchEventsByKey = new Map()
   const batchDoublers = createBatchDoublers()
   const batchQueued = []
-  // The permanents that left the battlefield in this batch (LB1 / CR 603.10a).
-  const leftTogetherCardIds = new Set(events.filter((event) => LOOK_BACK_EVENT_TYPES.has(event.type)
-    || event.leftBattlefield === true)
-    .map((event) => event.cardId).filter((cardId) => typeof cardId === 'string'))
+  // The permanents that left the battlefield in this batch (LB1 / CR 603.10a; scoped per SBA pass per CR 704.3).
+  const leftTogetherCardIds = new Set(events.filter((ev) => LOOK_BACK_EVENT_TYPES.has(ev.type) || ev.leftBattlefield === true)
+    .map((ev) => ev.cardId).filter((cardId) => typeof cardId === 'string'))
   const leftTogetherEntries = []
   const seenLeftIds = new Set()
   for (const ev of events) {
@@ -223,9 +212,11 @@ function queueTriggeredAbilitiesInner(seats, turnState, rawEvents, definitions =
           other.cardId === definition.sourceCardId && (other.type === 'creature-died' || other.leftBattlefield === true)))
         && event.type !== 'beginning-of-combat'
         // Leave-the-battlefield triggers look back (603.10a, LB1): a source that
-        // left with these events still sees the others leaving at the same time.
+        // left with these events still sees the others leaving at the same time (same SBA pass, CR 704.3).
         && !((LOOK_BACK_EVENT_TYPES.has(event.type) || event.leftBattlefield === true)
-          && leftTogetherCardIds.has(definition.sourceCardId))) continue
+          && leftTogetherCardIds.has(definition.sourceCardId)
+          && (rawPassByCardId.get(definition.sourceCardId) === undefined
+            || (Number.isSafeInteger(event.sbaPass) ? event.sbaPass : (rawPassByCardId.get(event.cardId) ?? 0)) <= rawPassByCardId.get(definition.sourceCardId)))) continue
       if (definition.event.cardId === 'attachedCreature'
         || definition.event.sourceCardId === 'attachedCreature'
         || definition.event.sourceCardId === 'attachedLand'
@@ -671,6 +662,15 @@ function queueTriggeredAbilitiesInner(seats, turnState, rawEvents, definitions =
             ? { eventAttachedCardIds: [...new Set([...(event.attachedAuraCardIds ?? []), ...(event.attachedEquipmentCardIds ?? [])])] } : {}),
           ...(typeof event.triggeredStackObjectId === 'string' ? { eventTriggeredStackObjectId: event.triggeredStackObjectId } : {}),
           ...(typeof event.stackObjectId === 'string' ? { eventStackObjectId: event.stackObjectId } : {}),
+          ...(typeof event.cardId === 'string' ? (() => {
+            const gyCard = seats.flatMap((s) => s.graveyardCards ?? []).find((c) => c.id === event.cardId)
+            const gyGen = gyCard ? getGraveyardGen(gyCard) : 0
+            const bfCard = event.type === 'permanent-entered' ? findBattlefieldCard(seats, event.cardId)?.card : null
+            return {
+              ...(gyGen > 0 ? { eventCardGyGen: gyGen } : {}),
+              ...(bfCard ? { eventCardExits: bfCard.battlefieldExits ?? 0 } : {}),
+            }
+          })() : {}),
           ...(Number.isSafeInteger(event.p65dCounterTotal) ? { eventCounterCount: event.p65dCounterTotal } : {}),
           ...(event.manaPaid && typeof event.manaPaid === 'object' ? { eventManaPaid: { ...event.manaPaid } } : {}),
           ...(qualifyingDiceResults && qualifyingDiceResults.length > 0
@@ -792,6 +792,8 @@ function queueTriggeredAbilitiesInner(seats, turnState, rawEvents, definitions =
       ...(Number.isSafeInteger(ability.eventDieResult) ? { eventDieResult: ability.eventDieResult } : {}),
       ...(typeof ability.eventTriggeredStackObjectId === 'string' ? { eventTriggeredStackObjectId: ability.eventTriggeredStackObjectId } : {}),
       ...(typeof ability.eventStackObjectId === 'string' ? { eventStackObjectId: ability.eventStackObjectId } : {}),
+      ...(Number.isSafeInteger(ability.eventCardGyGen) ? { eventCardGyGen: ability.eventCardGyGen } : {}),
+      ...(Number.isSafeInteger(ability.eventCardExits) ? { eventCardExits: ability.eventCardExits } : {}),
       ...(Number.isSafeInteger(ability.eventCounterCount) ? { eventCounterCount: ability.eventCounterCount } : {}),
       ...(typeof ability.eventStickerKind === 'string' ? { eventStickerKind: ability.eventStickerKind } : {}),
       ...(typeof ability.eventStickerCardId === 'string' ? { eventStickerCardId: ability.eventStickerCardId } : {}),
@@ -862,19 +864,11 @@ function queueTriggeredAbilitiesInner(seats, turnState, rawEvents, definitions =
     if (event.type !== 'land-equilibrium-sacrifice' || !Number.isSafeInteger(event.seatId)) continue
     if (!turnState.pendingKeywordChoice) {
       startProcedure(seats, turnState, {
-        kind: 'landEquilibrium',
-        controllerSeatId: event.seatId,
-        label: 'Land Equilibrium: sacrifice a land',
+        kind: 'landEquilibrium', controllerSeatId: event.seatId, label: 'Land Equilibrium: sacrifice a land',
         program: [
-          {
-            do: 'chooseObjects',
-            chooser: { seat: event.seatId },
+          { do: 'chooseObjects', chooser: { seat: event.seatId },
             from: { types: ['Land'], controller: { seat: event.seatId }, canBeSacrificed: true },
-            min: 1,
-            max: 1,
-            bind: 'eqSac',
-            prompt: 'Land Equilibrium: choose a land you control to sacrifice.',
-          },
+            min: 1, max: 1, bind: 'eqSac', prompt: 'Land Equilibrium: choose a land you control to sacrifice.' },
           { op: 'sacrifice', objects: { binding: 'eqSac' } },
         ],
       }, targetEvents)

@@ -31,6 +31,7 @@ import { cardHasRule, getCardEquipAbility } from '../card-rules.mjs'
 import { matchesDamageConditions, matchesLeavingCard, matchesSpellCard } from '../rules-state.mjs'
 import { isValidRuleInstruction } from '../rules-instructions.mjs'
 import { delayedExileReturn } from '../engine/exile-and-escape-helpers.mjs'
+import { getExileGen } from '../engine/zone-generation.mjs'
 
 const CAST_EVENTS = new Set(['spell-cast'])
 
@@ -314,16 +315,20 @@ export function collectDelayedAndSpecialTriggers(
       (seat.exileCards ?? []).some((card) => card.id === sourceCardId))
     const sourceCard = exileOwner?.exileCards.find((card) => card.id === sourceCardId)
     if (!exileOwner || !sourceCard || !orderIndex.has(exileOwner.id)) continue
+    const hasLinkedRemaining = seats.flatMap((seat) => seat.exileCards ?? [])
+      .some((card) => card.exiledWithCardId === sourceCardId)
+    const excludesSelf = /\bexcept (?:this card|Mechtitan Core)\b/i.test(sourceCard.oracle_text ?? '')
     pending.push({
       kind: 'triggeredAbility',
       controllerSeatId: exileOwner.id,
       sourceCardId,
       cardSnapshot: sourceCard,
       label: `${sourceCard.name} linked return trigger`,
-      instructions: (seats.flatMap((seat) => seat.exileCards ?? [])
-        .some((card) => card.exiledWithCardId === sourceCardId)
+      instructions: hasLinkedRemaining
         ? [{ type: 'effectProgram', program: [{ op: 'returnLinkedExile', source: 'source', under: 'owner', tapped: true }] }]
-        : [{ type: 'effectProgram', program: [{ op: 'returnExiledToBattlefield', card: sourceCardId }] }]),
+        : excludesSelf
+          ? [{ type: 'effectProgram', program: [] }]
+          : [{ type: 'effectProgram', program: [{ op: 'returnExiledToBattlefield', card: sourceCardId }] }],
       apnapIndex: orderIndex.get(exileOwner.id),
     })
   }
@@ -393,16 +398,22 @@ export function collectDelayedAndSpecialTriggers(
     const controllerSeatId = card.returnFromExileControllerSeatId
     const returnTapped = card.returnFromExileTapped === true
     const returnCounters = Number.isSafeInteger(card.returnFromExilePlusOneCounters) ? card.returnFromExilePlusOneCounters : 0
+    const expectedExileGen = card.returnFromExileGen
+    const currentExileGen = getExileGen(card)
     delete card.returnFromExileAtNextEndStep
     delete card.returnFromExileControllerSeatId
     delete card.returnFromExileTapped
     delete card.returnFromExilePlusOneCounters
+    delete card.returnFromExileGen
+    if (Number.isSafeInteger(expectedExileGen) && currentExileGen !== expectedExileGen) continue
     if (!orderIndex.has(controllerSeatId)) continue
     const delayedReturn = delayedExileReturn(pending, card, {
       kind: 'triggeredAbility', controllerSeatId, sourceCardId: null,
       cardSnapshot: structuredClone(card), label: `${card.name ?? 'Creature'} delayed return`,
       apnapIndex: orderIndex.get(controllerSeatId),
-    }, { op: 'returnExiledToBattlefield', card: card.id, ...(controllerSeatId !== (card.ownerSeatId ?? exileSeat.id) ? { under: 'controller' } : {}),
+    }, { op: 'returnExiledToBattlefield', card: card.id,
+      ...(Number.isSafeInteger(currentExileGen) ? { expectedExileGen: currentExileGen } : {}),
+      ...(controllerSeatId !== (card.ownerSeatId ?? exileSeat.id) ? { under: 'controller' } : {}),
       ...(returnTapped ? { tapped: true } : {}), ...(returnCounters > 0 ? { plusOneCounters: returnCounters } : {}) })
     if (delayedReturn) pending.push(delayedReturn)
   }

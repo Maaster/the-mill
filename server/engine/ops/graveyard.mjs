@@ -304,10 +304,14 @@ export const returnCreatureFromGraveyard = defineOp({
         ...(step.tapped ? { tapped: true } : {}),
         ...(step.underOwner ? { underOwner: true } : {}),
       }
+      const eventsBefore = ctx.events.length
       const error = returnCreaturesFromGraveyardForRules(ctx.seats, ctx.turnState, ctx.stackObject, cardIds, spec, ctx.events,
         ctx.legacyInstruction ?? spec)
       if (error) return step.error ?? error
-      for (const id of cardIds) bindEnteredPermanent(ctx, step.bind, id)
+      const enteredNow = new Set(ctx.events.slice(eventsBefore)
+        .filter((e) => e?.type === 'permanent-entered' && typeof e.cardId === 'string')
+        .map((e) => e.cardId))
+      for (const id of cardIds) if (enteredNow.has(id)) bindEnteredPermanent(ctx, step.bind, id)
       return undefined
     }
     const topPlayer = step.topOfPlayerGraveyard !== undefined ? resolvePlayer(ctx, step.topOfPlayerGraveyard)
@@ -334,11 +338,14 @@ export const returnCreatureFromGraveyard = defineOp({
       ...(step.tapped ? { tapped: true } : {}),
       ...(step.underOwner ? { underOwner: true } : {}),
     }
+    const eventsBefore = ctx.events.length
     const error = returnCreatureFromGraveyardForRules(ctx.seats, ctx.turnState, ctx.stackObject, spec, ctx.events,
       ctx.legacyInstruction ?? spec)
     if (error) return step.error ?? error
-    bindEnteredPermanent(ctx, step.bind, cardId)
-    if (step.attacking === true && ctx.turnState.activeSeatId === ctx.stackObject.controllerSeatId
+    const actuallyEntered = ctx.events.slice(eventsBefore)
+      .some((e) => e?.type === 'permanent-entered' && e.cardId === cardId)
+    if (actuallyEntered) bindEnteredPermanent(ctx, step.bind, cardId)
+    if (actuallyEntered && step.attacking === true && ctx.turnState.activeSeatId === ctx.stackObject.controllerSeatId
       && COMBAT_STEPS.has(ctx.turnState.step)) {
       return nextAttackChoice(ctx, { controllerSeatId: ctx.stackObject.controllerSeatId, tokenIds: [cardId] })
     }

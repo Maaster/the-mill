@@ -77,7 +77,11 @@ export function returnsSourceToHand(instruction) {
 
 // RV45S: the permanent an event names, on the battlefield or as it last existed there (engine/event-objects.mjs; that one has `characteristics`).
 export function eventPermanentEntry(seats, turnState, event) {
-  return findBattlefieldCard(seats, event.cardId) ?? eventObjectAsItLeft(seats, turnState, event)
+  const found = findBattlefieldCard(seats, event.cardId) ?? eventObjectAsItLeft(seats, turnState, event)
+  if (found && typeof event?.preTransformTypeLine === 'string') {
+    return { ...found, card: { ...found.card, type_line: event.preTransformTypeLine, isTransformed: false } }
+  }
+  return found
 }
 
 // The type line of a permanent that just entered, as it is now.

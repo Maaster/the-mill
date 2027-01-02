@@ -105,7 +105,7 @@ function animateOne(ctx, step, target) {
         operation: { type: 'setColors', colors: [...step.colors] } }] : []),
       ...(step.addKeywords ?? []).map((keyword) => ({ ...withSource, layer: 'ability',
         operation: { type: 'addKeyword', keyword } })),
-      ...(step.allCreatureTypes === true ? [{ ...withSource, layer: 'ability',
+      ...(step.allCreatureTypes === true ? [{ ...withSource, layer: 'type',
         operation: { type: 'addAllCreatureTypes' } }] : []),
       ...(step.powerToughnessPerArtifact === true ? [{ ...withSource, controllerSeatId: stackObject.controllerSeatId,
         layer: 'powerToughnessModify', operation: { type: 'modifyPowerToughnessPerArtifactYouControl' } }] : []),

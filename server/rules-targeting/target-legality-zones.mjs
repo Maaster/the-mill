@@ -296,6 +296,7 @@ export function isLegalZoneCardTarget(seats, turnState, target, controllerSeatId
         && (target.excludeSourceCard !== true || card.id !== sourceCard?.id)
         && (target.requireCreature !== true || /\bCreature\b/i.test(card.type_line ?? ''))
         && (target.requireNoncreature !== true || !/\bCreature\b/i.test(card.type_line ?? ''))
+        && (target.requireNonlegendary !== true || !/\bLegendary\b/i.test(String(card.card_faces?.[0]?.type_line ?? card.type_line ?? '').split('//', 1)[0]))
         && (target.requireCreatureOrArtifact !== true
           || /\b(?:Creature|Artifact)\b/i.test(card.type_line ?? ''))
         && (target.requireCreatureOrVehicle !== true

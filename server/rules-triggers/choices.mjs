@@ -222,6 +222,7 @@ export function startNextTriggeredTargetChoice(seats, turnState, events = []) {
           ? [{ id: String(index), name: String(mode.label).slice(0, 2000), seatId: stackObject.controllerSeatId }] : [])
       if (options.length === 0) {
         delete stackObject.triggerModes
+        stack.splice(stackIndex, 1)
         continue
       }
       const name = triggerSourceName(seats, stackObject)
@@ -376,6 +377,8 @@ export function startNextTriggeredTargetChoice(seats, turnState, events = []) {
       const playerTargetRequirements = {
         ...(declaredPlayerTarget?.requirePlayer === true ? { requirePlayer: true } : {}),
         ...(declaredPlayerTarget?.requireOpponent === true ? { requireOpponent: true } : {}),
+        ...(Number.isSafeInteger(declaredPlayerTarget?.excludeSeatId) ? { excludeSeatId: declaredPlayerTarget.excludeSeatId } : {}),
+        ...(Number.isSafeInteger(instruction?.excludeSeatId) ? { excludeSeatId: instruction.excludeSeatId } : {}),
       }
       const sourceCard = findBattlefieldCard(seats, stackObject.sourceCardId)?.card
       const targetManaValue = instruction.targetManaValueEqualsSourceCounters

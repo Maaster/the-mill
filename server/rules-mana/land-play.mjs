@@ -68,6 +68,7 @@ export function hasUsedAllLandPlays(turnState, seats = [], actorSeatId) {
   return landPlaysThisTurn >= 1 + additionalPlays
 }
 
+import { resetMandatoryLoopTracker } from '../engine/mandatory-loop-detector.mjs'
 export function playBasicLand(seats, turnState, actorSeatId, cardId, position = {}) {
   const paymentBlockError = getBlockingPendingInteractionError(turnState, null, 'playing a land', {
     onlyKinds: ['wardPayment', 'rhysticCavePayment'],
@@ -408,6 +409,7 @@ export function playBasicLand(seats, turnState, actorSeatId, cardId, position = 
     ? seat.handCards.find((handCard) => handCard.id === revealCardId)
     : undefined
   markLandPlayedThisTurn(turnState, actorSeatId)
+  resetMandatoryLoopTracker(turnState)
   turnState.passedPrioritySeatIds = []
   return {
     ok: true,

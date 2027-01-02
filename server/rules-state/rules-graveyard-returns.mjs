@@ -4,7 +4,9 @@
 import { counterAddedEvent } from '../engine/counter-helpers.mjs'
 import { replacedCounterAmount } from './counter-replacements.mjs'
 import { placePrintedEntryCounters } from '../engine/entry-counters.mjs'
-import { isBattlefieldEntryProhibitedFromZone } from '../card-rules.mjs'
+import { isBattlefieldEntryProhibitedFromZone, cardHasRule } from '../card-rules.mjs'
+import { shouldKeepCountersOnMove } from '../engine/domains/layers-and-text.mjs'
+import { stripZoneChangeCounters } from '../engine/zone-generation.mjs'
 import { deriveCardCharacteristics, findBattlefieldCard, getKeywordValue, hasKeyword } from '../rules-characteristics.mjs'
 import { moveCardToHand } from '../table/card-movement.mjs'
 import { getCounterProperty } from './rules-counters.mjs'
@@ -80,8 +82,11 @@ export function returnGraveyardPermanentToBattlefield(
     if (!targetSeat) return
   }
   const position = findAvailableBattlefieldPosition(controller)
+  const baseCard = shouldKeepCountersOnMove(card, 'battlefield', cardHasRule)
+    ? { ...card }
+    : stripZoneChangeCounters({ ...card })
   const returnedCard = {
-    ...card,
+    ...baseCard,
     ownerSeatId: Number.isSafeInteger(card.ownerSeatId) ? card.ownerSeatId : owner.id,
     isFlipped: false,
     isTransformed: false,
@@ -102,6 +107,9 @@ export function returnGraveyardPermanentToBattlefield(
   }
   delete returnedCard.attachedToCardId
   delete returnedCard.attachedToSeatId
+  delete returnedCard.attachedToGraveyardCardId
+  delete returnedCard.p65eAnimateDeadTargetId
+  delete returnedCard.p65eAnimateDeadTargetExits
   delete returnedCard.returnToBattlefieldAtNextEndStep
   delete returnedCard.returnToBattlefieldAtNextEndStepControllerSeatId
   delete returnedCard.returnToBattlefieldAtNextEndStepSourceCardId
@@ -173,8 +181,11 @@ export function returnCreaturesFromGraveyardForRules(seats, turnState, stackObje
     if (!controller) return 'The creature controller is no longer in the game.'
     const bloodthirst = bloodthirstCounterAmount(card, controller.id, seats, turnState)
     if (!bloodthirst.ok) return bloodthirst.error
+    const baseCreature = shouldKeepCountersOnMove(card, 'battlefield', cardHasRule)
+      ? { ...card }
+      : stripZoneChangeCounters({ ...card })
     const returnedCard = {
-      ...card,
+      ...baseCreature,
       ownerSeatId: Number.isSafeInteger(card.ownerSeatId) ? card.ownerSeatId : graveyard.id,
       isFlipped: false,
       isTransformed: false,

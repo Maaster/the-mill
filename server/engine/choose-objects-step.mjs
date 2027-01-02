@@ -219,7 +219,16 @@ export function executeChooseObjectsStep(run, step, frame, continuation, { takeA
     if (!chooser || achievableMax === 0 || canAutoBindAll) {
       noteLibrarySearched(run, step.from?.cards, chooser)
       const autoChosen = achievableMax > 0 && canAutoBindAll ? options : []
-      continuation.bindings[step.bind] = [...previous, ...autoChosen.map((option) => ({ cardId: option.id, seatId: option.seatId }))]
+      continuation.bindings[step.bind] = [
+        ...previous,
+        ...autoChosen.map((option) => {
+          const entry = { cardId: option.id, seatId: option.seatId }
+          if (Number.isSafeInteger(chooser?.id)) {
+            Object.defineProperty(entry, 'chooserSeatId', { value: chooser.id, enumerable: false, configurable: true })
+          }
+          return entry
+        }),
+      ]
       frame.pc += 1
       return null
     }
@@ -304,7 +313,16 @@ export function executeChooseObjectsStep(run, step, frame, continuation, { takeA
   }
   noteLibrarySearched(run, step.from?.cards, chooser)
   delete frame.offeredCardIds
-  continuation.bindings[step.bind] = [...previous, ...chosenOptions.map((option) => ({ cardId: option.id, seatId: option.seatId }))]
+  continuation.bindings[step.bind] = [
+    ...previous,
+    ...chosenOptions.map((option) => {
+      const entry = { cardId: option.id, seatId: option.seatId }
+      if (Number.isSafeInteger(chooser?.id)) {
+        Object.defineProperty(entry, 'chooserSeatId', { value: chooser.id, enumerable: false, configurable: true })
+      }
+      return entry
+    }),
+  ]
   frame.pc += 1
   return null
 }

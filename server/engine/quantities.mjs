@@ -117,7 +117,10 @@ const WATCHER_HANDLERS = Object.freeze(Object.assign(Object.create(null), {
   },
   lifeGainedThisTurn(ctx, quantity) {
     const seat = resolvePlayer(ctx, quantity.player ?? 'you')
-    return seat ? Math.max(0, ctx.turnState.lifeGainedBySeatThisTurn?.[seat.id] ?? 0) : 0
+    if (!seat) return 0
+    const committed = ctx.turnState.lifeGainedBySeatThisTurn?.[seat.id] ?? 0
+    const pending = ctx.turnState[Symbol.for('mtg.pendingLifeGainBySeat')]?.[seat.id] ?? 0
+    return Math.max(0, committed + pending)
   },
   untappedLandsAtTurnStart(ctx, quantity) {
     const seat = resolvePlayer(ctx, quantity.player ?? 'you')
@@ -167,7 +170,7 @@ const WATCHER_HANDLERS = Object.freeze(Object.assign(Object.create(null), {
       const hist = (ctx.turnState.turnHistory?.entries ?? []).filter((entry) =>
         entry?.event === 'putIntoGraveyardFromBattlefield'
         && entry.seatId === seat.id
-        && (entry.types ?? []).includes('Creature')).length
+        && ((entry.types ?? []).includes('Creature') || /\bCreature\b/i.test(String(entry.typeLine ?? '')))).length
       return hist + inFlight.filter((e) => e.seatId === seat.id).length
     }
     return (Number.isSafeInteger(ctx.turnState.creaturesDiedThisTurn) ? ctx.turnState.creaturesDiedThisTurn : 0) + inFlight.length

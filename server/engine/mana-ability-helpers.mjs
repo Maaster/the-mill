@@ -18,6 +18,7 @@ function addsMana(value) {
   // RV46R: "Double the amount of each type of unspent mana you have" (Doubling Cube) adds mana.
   if (value.op === 'addMana' || value.type === 'addMana'
     || value.op === 'addManaFromDynamicTypes' || value.op === 'addIceCauldronNotedMana'
+    || value.op === 'addManaFromSacrificedLand'
     || value.op === 'mark' && value.mark === 'manaPoolDoubled') return true
   if (value.do === 'delayedTrigger' || value.op === 'delayedTrigger') return false
   return Object.entries(value).some(([key, nested]) => !LATER.has(key) && addsMana(nested))

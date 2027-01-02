@@ -692,6 +692,8 @@ export const AGGREGATE_QUANTITY_HANDLERS = Object.freeze({
   boundAmount(ctx, quantity) {
     if (quantity.boundAmount === undefined) return UNMATCHED
     return [ctx.bindings?.[quantity.boundAmount]].flat()
-      .reduce((total, entry) => total + (Number.isSafeInteger(entry?.amount) ? entry.amount : 0), 0)
+      .reduce((total, entry) => total + (Number.isSafeInteger(entry?.amount)
+        ? entry.amount
+        : (Number.isSafeInteger(entry?.value) ? entry.value : 0)), 0)
   },
 })

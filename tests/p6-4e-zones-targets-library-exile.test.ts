@@ -790,7 +790,7 @@ describe('P6.4E — Cluster 2: Graveyard/Exile/Library Moves, Search Replacement
     drainStack(g)
     const reanimated = findBattlefieldCard(g.seats, bear.id)
     expect(reanimated?.seat.id).toBe(2)
-    expect(reanimated?.card.goadedBySeatIds?.[1]).toBeDefined()
+    expect(reanimated?.card.goadedBySeatIds).toContain(1)
     // Next end step exiles it
     queueTriggeredAbilities(g.seats, g.turnState, [{ type: 'turn-end-step-begins', seatId: 2 }])
     drainStack(g)
@@ -1618,7 +1618,7 @@ describe('P6.4E — Cluster 5: Costs, Mana, Triggers, Combat, Damage & Choice Pr
     const ch = deriveCardCharacteristics(oppBear, g.turnState.continuousEffects, g.seats, g.turnState)
     expect(ch.power).toBe(4)
     expect(ch.keywords).toContain('Trample')
-    expect(oppBear.goadedBySeatIds?.[1]).toBeDefined()
+    expect(oppBear.goadedBySeatIds).toContain(1)
   })
 
   it('#54 Espers to Magicite: exiles opponent graveyard & creates artifact-only token copy of exiled creature', () => {

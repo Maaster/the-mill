@@ -8,6 +8,7 @@
 // program.
 
 import { beginDiscover, beginInspection, shuffleCards, shuffleLibraryForEffect } from '../../table/library-actions.mjs'
+import { findBattlefieldCard } from '../../rules-characteristics.mjs'
 import { moveCardToExile, moveCardToGraveyard, moveCardToHand } from '../../table/card-movement.mjs'
 import { canAuraEnchantCreature, putFaceDownCardOntoBattlefield, putPermanentCardOntoBattlefield } from '../../rules-permanents.mjs'
 import { randomUUID } from 'node:crypto'
@@ -52,7 +53,24 @@ export const inspectLibrary = defineOp({
     creature: optional(OBJECT_SET),
   },
   execute(ctx, step, resume = {}) {
-    const seat = resolvePlayer(ctx, step.player)
+    const creatureCardId = step.mode === 'explore'
+      ? (step.creature === undefined ? step.creatureCardId : exploringCardId(ctx, step.creature))
+      : undefined
+    // A reference that names no card (an unbound binding) explores nothing.
+    if (step.mode === 'explore' && step.creature !== undefined && typeof creatureCardId !== 'string') return undefined
+    // CR 701.44a & CR 701.44c: the exploring permanent's current controller (or LKI controller if it left the battlefield) explores.
+    const seat = step.mode === 'explore' && typeof creatureCardId === 'string'
+      ? (() => {
+        const liveCreature = findBattlefieldCard(ctx.seats, creatureCardId)
+        if (liveCreature?.seat && !liveCreature.seat.isEliminated) return liveCreature.seat
+        const lki = (ctx.turnState?.lastKnownInformation ?? []).findLast((entry) => entry?.cardId === creatureCardId)
+        if (Number.isSafeInteger(lki?.controllerSeatId)) {
+          const lkiSeat = ctx.seats.find((s) => s.id === lki.controllerSeatId && !s.isEliminated)
+          if (lkiSeat) return lkiSeat
+        }
+        return resolvePlayer(ctx, step.player)
+      })()
+      : resolvePlayer(ctx, step.player)
     if (!seat) return step.error ?? 'The player performing this library action is no longer in the game.'
     if (resume.state?.scryReplacementOrder) {
       const { baseCount, addTotal } = resume.state
@@ -97,9 +115,6 @@ export const inspectLibrary = defineOp({
     if ((step.mode === 'scry' || step.mode === 'surveil') && Array.isArray(seat.mainDeck) && seat.mainDeck.length === 0) {
       return undefined
     }
-    const creatureCardId = step.creature === undefined ? step.creatureCardId : exploringCardId(ctx, step.creature)
-    // A reference that names no card (an unbound binding) explores nothing.
-    if (step.mode === 'explore' && step.creature !== undefined && typeof creatureCardId !== 'string') return undefined
     const topBeforeExplore = step.mode === 'explore' && Array.isArray(seat.mainDeck) && seat.mainDeck.length > 0
       ? seat.mainDeck[seat.mainDeck.length - 1]
       : null

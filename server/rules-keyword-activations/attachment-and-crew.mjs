@@ -611,7 +611,7 @@ function activateCrewOrSaddle(ctx) {
       type: 'effectProgram',
       program: [{
         do: 'if',
-        condition: { objects: { card: card.id }, match: { controller: 'you', typeLineHas: 'Mount' } },
+        condition: { objects: { source: true }, match: { controller: 'you', typeLineHas: 'Mount' } },
         then: [{ op: 'mark', mark: 'mountSaddled', card: card.id, data: saddledByData(selectedCrewCards.map((found) => found.card)) }],
       }],
     }]

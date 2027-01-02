@@ -535,14 +535,39 @@ const milledIdsOf = (event) => event?.type === 'cards-milled' ? (event.cardIds ?
 // history's `putIntoGraveyard` entries), for the current turn.
 export function recordMilledCards(turnState, events) {
   if (!turnState || !Object.isExtensible(turnState) || !Array.isArray(events)) return
-  const ids = events.flatMap(milledIdsOf).filter((id) => typeof id === 'string')
-  const fromLibrary = events.filter((event) => event?.type === 'cards-put-into-graveyard')
-    .flatMap((event) => event.fromLibraryCardIds ?? []).filter((id) => typeof id === 'string')
-  if (!ids.length && !fromLibrary.length) return
   const current = turnState[MILLED_THIS_TURN]?.turnNumber === turnState.turnNumber ? turnState[MILLED_THIS_TURN] : null
-  turnState[MILLED_THIS_TURN] = { turnNumber: turnState.turnNumber,
-    cardIds: [...new Set([...(current?.cardIds ?? []), ...ids])].slice(-1000),
-    fromLibraryCardIds: [...new Set([...(current?.fromLibraryCardIds ?? []), ...ids, ...fromLibrary])].slice(-1000) }
+  const cardIds = new Set(current?.cardIds ?? [])
+  const fromLibraryCardIds = new Set(current?.fromLibraryCardIds ?? [])
+  let mutated = false
+  for (const event of events) {
+    for (const id of milledIdsOf(event)) {
+      if (typeof id === 'string') {
+        cardIds.add(id)
+        fromLibraryCardIds.add(id)
+        mutated = true
+      }
+    }
+    if (event?.type === 'cards-put-into-graveyard') {
+      for (const id of event.fromLibraryCardIds ?? []) {
+        if (typeof id === 'string') {
+          fromLibraryCardIds.add(id)
+          mutated = true
+        }
+      }
+    } else if (event?.type === 'cards-left-graveyard') {
+      // CR 400.7: a card that leaves a graveyard becomes a new object; returning later does not preserve "milled this turn".
+      for (const id of event.cardIds ?? []) {
+        if (cardIds.delete(id)) mutated = true
+        if (fromLibraryCardIds.delete(id)) mutated = true
+      }
+    }
+  }
+  if (!mutated) return
+  turnState[MILLED_THIS_TURN] = {
+    turnNumber: turnState.turnNumber,
+    cardIds: [...cardIds].slice(-1000),
+    fromLibraryCardIds: [...fromLibraryCardIds].slice(-1000),
+  }
 }
 
 // Whether the card was put into a graveyard from a library this turn (milled, surveilled, ...).

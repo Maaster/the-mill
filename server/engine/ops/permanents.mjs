@@ -56,6 +56,9 @@ export const tap = defineOp({
   },
   execute(ctx, step) {
     const tapped = []
+    const boundEntries = typeof step.objects?.binding === 'string'
+      ? [ctx.bindings?.[step.objects.binding] ?? []].flat()
+      : null
     for (const { card, seat } of resolveObjects(ctx, step.objects)) {
       if ((card.rotation ?? 0) !== 0) continue
       tapped.push({ cardId: card.id, seatId: seat.id })
@@ -72,10 +75,14 @@ export const tap = defineOp({
           name: card.name,
           typeLine: card.type_line,
         })
-      // A14: who tapped it ("whenever you tap an untapped creature an opponent controls"): the controller of this effect. Not
-      // enumerable, so the event's serialized form (and the migration snapshot) stays as it was.
-      if (Number.isSafeInteger(ctx.stackObject?.controllerSeatId)) {
-        Object.defineProperty(ctx.events.at(-1), 'tapperSeatId', { value: ctx.stackObject.controllerSeatId, enumerable: false, writable: true, configurable: true })
+      // A14: who tapped it ("whenever you tap an untapped creature an opponent controls"): the controller of this effect,
+      // unless the permanent's own controller chose and tapped it (e.g. Tangle Wire, CR 603.2). Non-enumerable for snapshot parity.
+      const boundForCard = boundEntries?.find((b) => (b?.cardId ?? b?.value) === card.id)
+      const tapperSeatId = Number.isSafeInteger(boundForCard?.chooserSeatId) && boundForCard.chooserSeatId === seat.id
+        ? seat.id
+        : ctx.stackObject?.controllerSeatId
+      if (Number.isSafeInteger(tapperSeatId)) {
+        Object.defineProperty(ctx.events.at(-1), 'tapperSeatId', { value: tapperSeatId, enumerable: false, writable: true, configurable: true })
       }
     }
     if (step.bind) ctx.bindings[step.bind] = tapped

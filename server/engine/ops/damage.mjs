@@ -4,7 +4,7 @@ import { deriveCardCharacteristics, findBattlefieldCard, isCreature } from '../.
 import { getCounterAmount } from '../../rules-state/rules-counters.mjs'
 import { dealDamageForRules } from '../../rules-state/rules-damage.mjs'
 import { QUANTITY, evaluateQuantity } from '../quantities.mjs'
-import { BINDING_NAME, OBJECT_SET, resolveObjects } from '../refs.mjs'
+import { BINDING_NAME, OBJECT_SET, liveSourceEntry, resolveObjects } from '../refs.mjs'
 import { isReplacedSource } from '../source-object.mjs'
 import { boolean, integer, json, literal, object, optional, string, union } from '../schema.mjs'
 import { defineOp } from './define.mjs'
@@ -199,11 +199,24 @@ export const fight = defineOp({
   },
   execute(ctx, step) {
     const { seats, turnState } = ctx
+    const eventCardId = ctx.legacyInstruction?.eventCardId ?? ctx.stackObject?.eventCardId
+    const expectedEventExits = ctx.stackObject?.eventCardExits
+    const checkBoundExits = (spec, found) => {
+      if (!found) return true
+      if (typeof spec === 'string' && spec === eventCardId && Number.isSafeInteger(expectedEventExits)) {
+        return (found.card.battlefieldExits ?? 0) === expectedEventExits
+      }
+      if (!spec || typeof spec !== 'object' || typeof spec.binding !== 'string') return true
+      const raw = ctx.bindings?.[spec.binding]
+      const entry = Array.isArray(raw) ? raw[0] : raw
+      return !Number.isSafeInteger(entry?.exits) || (found.card.battlefieldExits ?? 0) === entry.exits
+    }
     const first = step.firstAttachedBySource
-      ? findBattlefieldCard(seats, ctx.stackObject.sourceCardId)?.card.attachedToCardId : boundValue(ctx, step.first, 'cardId')
+      ? liveSourceEntry(ctx)?.card.attachedToCardId : boundValue(ctx, step.first, 'cardId')
     const second = boundValue(ctx, step.second, 'cardId')
-    const fighters = [first, second].map((cardId) => {
+    const fighters = [[first, step.firstAttachedBySource ? null : step.first], [second, step.second]].map(([cardId, spec]) => {
       const found = findBattlefieldCard(seats, cardId)
+      if (!checkBoundExits(spec, found)) return null
       const characteristics = found
         ? deriveCardCharacteristics(found.card, turnState.continuousEffects ?? [], seats, turnState) : null
       return found && isCreature(found.card, characteristics) && Number.isSafeInteger(characteristics.power)

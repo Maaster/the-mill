@@ -37,7 +37,7 @@ function samePutting(definition, event, events) {
 function matchesPuttingEntry(definition, other) {
   const putting = definition.event?.counterPutting
   if (!putting) return false
-  if (other?.type !== 'counter-added' || !Number.isSafeInteger(other.amount) || other.amount <= 0) return false
+  if (other?.type !== 'counter-added' || other.inExile === true || !Number.isSafeInteger(other.amount) || other.amount <= 0) return false
   const onPermanent = typeof other.cardId === 'string'
   if (putting.on === 'permanent' && !onPermanent) return false
   if (putting.on === 'player' && (onPermanent || !Number.isSafeInteger(other.seatId))) return false
@@ -58,7 +58,7 @@ function batchPutting(definition, event, events, matchesObjectFilter) {
 export function matchesCounterPutting(definition, event, events) {
   const putting = definition.event?.counterPutting
   if (!putting) return true
-  if (event?.type !== 'counter-added' || !Number.isSafeInteger(event.amount) || event.amount <= 0) return false
+  if (event?.type !== 'counter-added' || event.inExile === true || !Number.isSafeInteger(event.amount) || event.amount <= 0) return false
   const onPermanent = typeof event.cardId === 'string'
   if (putting.on === 'permanent' && !onPermanent) return false
   if (putting.on === 'player' && (onPermanent || !Number.isSafeInteger(event.seatId))) return false

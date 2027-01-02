@@ -248,6 +248,11 @@ export const PERMANENT_MARKS = {
     if (card.name !== 'Incubator' || card.isToken !== true || seat.id !== ctx.stackObject.controllerSeatId
       || !/\bIncubator\b/i.test(card.type_line ?? '')) return
     if (deriveCardCharacteristics(card, ctx.turnState?.continuousEffects ?? [], ctx.seats, ctx.turnState).cantTransform === true) return
+    for (const ev of ctx.events ?? []) {
+      if (ev?.type === 'permanent-entered' && ev.cardId === card.id && ev.preTransformTypeLine === undefined) {
+        Object.defineProperty(ev, 'preTransformTypeLine', { value: card.type_line, enumerable: false, configurable: true })
+      }
+    }
     card.type_line = 'Token Artifact Creature — Phyrexian'
     card.power = '0'
     card.toughness = '0'
@@ -443,7 +448,9 @@ export const PERMANENT_MARKS = {
     const snapshot = step.data
     if (!snapshot || typeof snapshot !== 'object') return
     for (const counterType of getPermanentCounterTypes(snapshot)) {
-      const added = adjustPermanentCounter(card, counterType, getCounterAmount(snapshot, counterType))
+      const raw = getCounterAmount(snapshot, counterType)
+      const placed = raw > 0 ? replacedCounterAmount(ctx.seats, ctx.turnState, seat, card, counterType, raw, { putterSeatId: seat.id }).amount : 0
+      const added = placed > 0 ? adjustPermanentCounter(card, counterType, placed) : 0
       if (added > 0) {
         ctx.events.push({ type: 'counter-added', cardId: card.id, seatId: seat.id, counterType, amount: added,
           remaining: getCounterAmount(card, counterType) })

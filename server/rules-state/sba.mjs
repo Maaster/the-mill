@@ -46,6 +46,7 @@ export function performStateBasedActions(seats, turnState) {
   const maxPasses = seats.reduce((total, seat) => total + seat.battlefieldCards.length, seats.length) + 1
   let changed = true
   let passes = 0
+  const lichsMirrorReplacementsBySeat = new Map()
 
   // SC2: "you control enchanted creature", applied as the state is checked.
   events.push(...applyStaticControlEffects(seats, turnState))
@@ -54,6 +55,12 @@ export function performStateBasedActions(seats, turnState) {
   sbaLoop: while (changed && passes < maxPasses) {
     changed = false
     passes += 1
+    const eventsStartIdx = events.length
+    const preInvalidAuraIds = new Set(
+      seats.flatMap((s) => s.battlefieldCards ?? [])
+        .filter((c) => c?.invalidAuraAttachment === true)
+        .map((c) => c.id),
+    )
     events.push(...returnCardsLinkedToDepartedSources(seats))
     const permResult = checkPermanentStateBasedActions({
       seats,
@@ -63,7 +70,24 @@ export function performStateBasedActions(seats, turnState) {
       umbraArmorAuraIds,
     })
     if (permResult.changed) changed = true
-    if (permResult.breakLoop) break sbaLoop
+    if (permResult.breakLoop) {
+      for (let i = eventsStartIdx; i < events.length; i += 1) {
+        if (events[i] && typeof events[i] === 'object' && events[i].sbaPass === undefined) {
+          Object.defineProperty(events[i], 'sbaPass', { value: passes, enumerable: false, configurable: true })
+        }
+      }
+      break sbaLoop
+    }
+
+    // CR 704.3: Auras whose enchanted permanent was just removed by permanent SBAs in this pass
+    // remain on the battlefield until the NEXT SBA pass rather than dying simultaneously in this pass.
+    const deferInvalidAuraIds = permResult.changed
+      ? new Set(
+        seats.flatMap((s) => s.battlefieldCards ?? [])
+          .filter((c) => c?.invalidAuraAttachment === true && !preInvalidAuraIds.has(c.id))
+          .map((c) => c.id),
+      )
+      : null
 
     const attachmentResult = checkAttachmentAndRoleStateBasedActions({
       seats,
@@ -71,6 +95,7 @@ export function performStateBasedActions(seats, turnState) {
       events,
       destroyedCards,
       umbraArmorAuraIds,
+      deferInvalidAuraIds,
     })
     if (attachmentResult.changed) changed = true
 
@@ -81,13 +106,41 @@ export function performStateBasedActions(seats, turnState) {
       eliminatedSeatIds,
     })
     if (lossResult.changed) changed = true
-    if (lossResult.breakLoop) break sbaLoop
 
     const controlEvents = applyStaticControlEffects(seats, turnState)
     if (controlEvents.length > 0) {
       events.push(...controlEvents)
       changed = true
     }
+
+    for (let i = eventsStartIdx; i < events.length; i += 1) {
+      const ev = events[i]
+      if (ev && typeof ev === 'object') {
+        if (ev.sbaPass === undefined) {
+          Object.defineProperty(ev, 'sbaPass', { value: passes, enumerable: false, configurable: true })
+        }
+        if (ev.type === 'game-loss-replaced' && ev.replacement === 'lichs-mirror' && Number.isSafeInteger(ev.seatId)) {
+          const count = (lichsMirrorReplacementsBySeat.get(ev.seatId) ?? 0) + 1
+          lichsMirrorReplacementsBySeat.set(ev.seatId, count)
+          if (count >= 2) {
+            // CR 104.4b / CR 704.3: Lich's Mirror controlled-not-owned with a persistent SBA loss condition
+            // (10+ poison, 21+ commander damage, or <7 owned cards outside exile) loops infinitely -> draw.
+            turnState.gameOver = true
+            turnState.gameDrawn = true
+            turnState.winnerSeatId = null
+            events.push({ type: 'game-drawn', reason: 'mandatory-loop' })
+            return {
+              destroyedCards,
+              eliminatedSeatIds,
+              events,
+              gameOver: true,
+              winnerSeatId: null,
+            }
+          }
+        }
+      }
+    }
+    if (lossResult.breakLoop) break sbaLoop
   }
 
   events.push(...applyStaticControlEffects(seats, turnState))

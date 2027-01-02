@@ -256,6 +256,7 @@ export function preprocessAndTrackEvents(seats, turnState, rawEvents) {
     if (!putThisTurn.has(anyKey)) firstAnyCounterEvents.add(event)
     if (putThisTurn.size < 5000) putThisTurn.add(anyKey)
   }
+  delete turnState[Symbol.for('mtg.pendingLifeGainBySeat')]
   turnState.lifeChangedBySeatThisTurn ??= {}
   for (const event of events) {
     if (event.type === 'life-changed' && Number.isSafeInteger(event.seatId)
@@ -266,7 +267,7 @@ export function preprocessAndTrackEvents(seats, turnState, rawEvents) {
       turnState.lifeGainedBySeatThisTurn ??= {}
       if (!((turnState.lifeGainedBySeatThisTurn[event.seatId] ?? 0) > 0)) firstThisTurnEvents.add(event)
       turnState.lifeGainedBySeatThisTurn[event.seatId] =
-        Math.min(100000, (turnState.lifeGainedBySeatThisTurn[event.seatId] ?? 0) + event.delta)
+        (turnState.lifeGainedBySeatThisTurn[event.seatId] ?? 0) + event.delta
     }
   }
   // TH3: a player's first life loss this turn. Each loss is counted in

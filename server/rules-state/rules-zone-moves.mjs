@@ -15,6 +15,7 @@ import { clearLeaveBattlefieldExile, leavesBattlefieldToExile } from '../engine/
 import { randomInt } from '../engine/random.mjs'
 import { cardHasRule, isBattlefieldEntryProhibitedFromZone } from '../card-rules.mjs'
 import { shouldKeepCountersOnMove, unmeldCardInZone } from '../engine/domains/layers-and-text.mjs'
+import { bumpExileGen, stripZoneChangeCounters } from '../engine/zone-generation.mjs'
 import { moveCardToHand } from '../table/card-movement.mjs'
 import { shuffleLibraryForEffect } from '../table/library-actions.mjs'
 import { noteExileLink } from '../engine/exile-and-escape-helpers.mjs'
@@ -117,9 +118,11 @@ export function movePermanentForRules(seats, turnState, stackObject, target, cha
       }
       owner.deckCount = owner.mainDeck.length
     } else if (!isToken) {
+      const exGen = bumpExileGen(target.card)
       if (kind === 'exileCreatureUntilNextEndStep') {
         target.card.returnFromExileAtNextEndStep = true
         target.card.returnFromExileControllerSeatId = options.returnUnderYourControl === true ? stackObject.controllerSeatId : owner.id
+        Object.defineProperty(target.card, 'returnFromExileGen', { value: exGen, enumerable: false, writable: true, configurable: true })
         // RV46S: the cards one spell or ability exiles come back together (engine/delayed-returns.mjs).
         if (typeof stackObject?.id === 'string') target.card.returnFromExileWith = stackObject.id
         if (options.returnTapped === true) target.card.returnFromExileTapped = true

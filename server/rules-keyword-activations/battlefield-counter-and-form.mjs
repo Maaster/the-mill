@@ -217,7 +217,7 @@ function activateStation(ctx) {
   const multiplier = stationChanges.reduce((product, change) => product * (Number.isSafeInteger(change.multiplier) ? change.multiplier : 1), 1)
   const bonus = stationChanges.reduce((sum, change) => sum + (change.bonus ?? 0), 0)
   return finalizeStackActivation(ctx, ability, {
-    instructions: [{ type: 'effectProgram', program: [{ op: 'addCounters', objects: { card: card.id }, counterType: 'charge', amount: Math.max(0, baseVal * multiplier + bonus) }] }],
+    instructions: [{ type: 'effectProgram', program: [{ op: 'addCounters', objects: { source: true }, counterType: 'charge', amount: Math.max(0, baseVal * multiplier + bonus) }] }],
     payment,
     usedFirstReductions,
     onPlaced: () => {

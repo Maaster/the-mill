@@ -290,7 +290,8 @@ export function commitActivationCosts(seats, turnState, request, ctx, response, 
     for (const costCard of graveyardCostCards) {
       seat.graveyardCards.splice(seat.graveyardCards.indexOf(costCard), 1)
       seat.exileCards ??= []
-      if (ability.cost.linkGraveyardCards === true) {
+      if (ability.cost.linkGraveyardCards === true
+        || (sourceZone === 'battlefield' && ability.cost.graveyardTotalManaValue !== undefined)) {
         costCard.exiledWithCardId = card.id
       }
       seat.exileCards.push(costCard)

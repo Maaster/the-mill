@@ -609,8 +609,28 @@ export const OBJECT_FILTER_COMBAT_AND_STATE_MATCHERS = {
     const snapshot = source ? { ...source, type_line: characteristicsFor(ctx, source).typeLine ?? source.type_line } : ctx.stackObject?.cardSnapshot
     return Boolean(snapshot && sharesCreatureType(snapshot, source ? { ...card, type_line: state.getChars().typeLine ?? card.type_line } : card)) === value
   },
-  hasKeyword: (_ctx, _card, _seat, value, state) => !value || hasKeyword(state.getChars(), value),
-  lacksKeyword: (_ctx, _card, _seat, value, state) => !value || !hasKeyword(state.getChars(), value),
+  hasKeyword: (_ctx, _card, _seat, value, state) => {
+    if (!value) return true
+    const chars = state.getChars()
+    if (hasKeyword(chars, value)) return true
+    // CR 702.11e: any effect that looks for a card with hexproof finds a card with "hexproof from [quality]".
+    if (String(value).toLocaleLowerCase('en') === 'hexproof') {
+      return (chars.keywords ?? []).some((kw) => typeof kw === 'string' && /^hexproof from\b/i.test(kw.trim()))
+        || Array.isArray(chars.hexproofFrom) && chars.hexproofFrom.length > 0
+    }
+    return false
+  },
+  lacksKeyword: (_ctx, _card, _seat, value, state) => {
+    if (!value) return true
+    const chars = state.getChars()
+    if (hasKeyword(chars, value)) return false
+    if (String(value).toLocaleLowerCase('en') === 'hexproof') {
+      const hasVariant = (chars.keywords ?? []).some((kw) => typeof kw === 'string' && /^hexproof from\b/i.test(kw.trim()))
+        || Array.isArray(chars.hexproofFrom) && chars.hexproofFrom.length > 0
+      if (hasVariant) return false
+    }
+    return true
+  },
   hasColor: (_ctx, _card, _seat, value, state) => !value || (state.getChars().colors ?? []).some((color) => String(color).toLocaleUpperCase('en') === value),
   hasColorFrom(ctx, _card, _seat, value, state) {
     if (!value) return true

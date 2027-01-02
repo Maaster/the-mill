@@ -21,9 +21,15 @@ function findLinkedExileCards(seats, sourceCardId) {
 // BF1: a card returned from exile is a new object without the counters it had
 // as a permanent (122.2, 400.7). (Its card keeps them until then: abilities
 // paid for by sacrificing or exiling it read them as last known information.)
+const AURA_ATTACHMENT_FIELDS = new Set([
+  'attachedToCardId', 'attachedToSeatId', 'attachedToGraveyardCardId',
+  'p65eAnimateDeadTargetId', 'p65eAnimateDeadTargetExits', 'invalidAuraAttachment',
+])
 function withoutCounters(card) {
   return Object.fromEntries(Object.entries(card).filter(([property, value]) =>
-    property !== 'counters' && !(property.endsWith('Counters') && Number.isSafeInteger(value) && value !== 0)))
+    property !== 'counters'
+    && !AURA_ATTACHMENT_FIELDS.has(property)
+    && !(property.endsWith('Counters') && Number.isSafeInteger(value) && value !== 0)))
 }
 
 export function returnExiledCardToBattlefield(seats, turnState, exileSeat, card, controller, tapped, events, plusOneCounters = 0, transformed = false, options = {}) {
@@ -142,9 +148,11 @@ export function returnLinkedExileCards(
   tapped = false,
   excludeCardId,
   returnAllToController = false,
+  stackObject = undefined,
 ) {
   const linked = findLinkedExileCards(seats, sourceCardId)
-    .filter(({ card }) => card.id !== excludeCardId && (!creatureOnly
+    .filter(({ card }) => (stackObject === undefined || isExiledWithObject(card, stackObject, sourceCardId))
+      && card.id !== excludeCardId && (!creatureOnly
       || card.isToken !== true && /\bCreature\b/i.test(card.type_line ?? '')))
   const selected = selectedCardId === undefined
     ? null

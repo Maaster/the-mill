@@ -301,7 +301,10 @@ export function buildActivatedAbilityStackRequest({
       ? { chosenCardName: chosenCardName.trim() }
       : {}),
     ...(Number.isSafeInteger(xValue) ? { xValue } : {}),
-    ...(grantedEquipment ? { grantedByEquipmentCardId: grantedEquipment.card.id } : {}),
+    ...(grantedEquipment ? {
+      grantedByEquipmentCardId: grantedEquipment.card.id,
+      grantedByEquipmentExits: grantedEquipment.card.battlefieldExits ?? 0,
+    } : {}),
     activatedAbilityIndex: abilityIndex,
     ...(ability.restrictions.exhaust === true ? { exhaustAbility: true } : {}),
     ...(ability.target.multiple === true && typeof ability.target.kind === 'string'

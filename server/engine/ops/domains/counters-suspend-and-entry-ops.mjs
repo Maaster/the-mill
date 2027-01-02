@@ -561,7 +561,8 @@ const p64dNettlevineBlight = defineOp({
       const host = findBattlefieldCard(ctx.seats, ctx.stackObject.sourceCardId)
       if (host && canSacrificePermanentForRules(ctx.seats, host.card.id)) {
         const sacRes = sacrificePermanentForRules(ctx.seats, ctx.turnState, host.card.id)
-        if (Array.isArray(sacRes?.events)) ctx.events.push(...sacRes.events)
+        if (sacRes?.event) ctx.events.push(sacRes.event)
+        else if (Array.isArray(sacRes?.events)) ctx.events.push(...sacRes.events)
       }
     }
     if (typeof auraId !== 'string') return undefined

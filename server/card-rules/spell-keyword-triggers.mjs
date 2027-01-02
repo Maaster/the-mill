@@ -498,13 +498,19 @@ export function collectSpellKeywordTriggers({
     for (const event of events) {
       if (event.type !== 'permanent-entered' || event.cardId !== card.id
         || !Array.isArray(event.convokeTappedCardIds) || event.convokeTappedCardIds.length === 0) continue
+      const useSnapshots = Array.isArray(event.convokeTappedSnapshots) && event.convokeTappedSnapshots.length > 0
       abilities.push({
         eventType: 'permanent-entered',
         filterCardId: card.id,
         sourceCardId: card.id,
         controllerSeatId: seatId,
         label: `${card.name}'s convoke`,
-        instructions: event.convokeTappedCardIds.map((targetCardId) => (addPlusOneCounterProgram({ targetCardId }))),
+        instructions: useSnapshots
+          ? [{
+            type: 'effectProgram',
+            program: [{ op: 'addCounters', objects: { convokedThisSpell: true, where: { types: ['Creature'] } }, counterType: '+1/+1', amount: 1 }],
+          }]
+          : event.convokeTappedCardIds.map((targetCardId) => (addPlusOneCounterProgram({ targetCardId }))),
       })
     }
   }

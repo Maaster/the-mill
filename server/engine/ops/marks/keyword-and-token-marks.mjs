@@ -14,7 +14,7 @@ import {
   createKeywordCopyToken,
   findAvailableBattlefieldPosition,
 } from '../../../rules-permanents.mjs'
-import { clearCardAttachments, countBattlefieldExit, sacrificePermanentForRules } from '../../../rules-state.mjs'
+import { clearCardAttachments, countBattlefieldExit, exilePermanentForRules, sacrificePermanentForRules } from '../../../rules-state.mjs'
 import { getAdditionalPlusOneCounters } from '../../../rules-state/counter-replacements.mjs'
 import { recordExploitPairThisTurn } from '../../domains/turn-event-tracking.mjs'
 import { string } from '../../schema.mjs'
@@ -108,29 +108,12 @@ export const KEYWORD_AND_TOKEN_MARKS = {
     const { seats, turnState } = ctx
     const target = findBattlefieldCard(seats, step.card)
     if (!target || target.card.warpExileTurnNumber !== turnState.turnNumber) return undefined
-    restoreAwakenedLandCharacteristics(target.card)
-    clearCardAttachments(seats, target.card.id)
-    target.seat.battlefieldCards.splice(target.seat.battlefieldCards.indexOf(target.card), 1)
-    countBattlefieldExit(target.card)
-    delete target.card.sagaGrantedLandAbilities
-    turnState.continuousEffects = (turnState.continuousEffects ?? []).filter((effect) => effect.targetCardId !== target.card.id)
-    turnState.replacementEffects = (turnState.replacementEffects ?? []).filter((effect) => effect.targetCardId !== target.card.id && effect.boundCardId !== target.card.id)
-    const ownerSeatId = Number.isSafeInteger(target.card.ownerSeatId) ? target.card.ownerSeatId : target.seat.id
-    const owner = seats.find((item) => item.id === ownerSeatId) ?? target.seat
-    target.card.chargeCounters = 0
-    delete target.card.miningCounters
-    delete target.card.chosenLandName
-    target.card.plusOneCounters = 0
-    target.card.minusOneCounters = 0
-    target.card.damageMarked = 0
-    target.card.rotation = 0
-    target.card.isCaseSolved = false
-    target.card.warpReadyTurnNumber = turnState.turnNumber + 1
     delete target.card.warpExileTurnNumber
-    owner.exileCards ??= []
-    owner.exileCards.push(target.card)
-    owner.exileCount = owner.exileCards.length
-    ctx.events.push({ type: 'card-exiled', cardId: target.card.id, seatId: owner.id, cardName: target.card.name, reason: 'warp' })
+    const exiled = exilePermanentForRules(seats, turnState, target.card.id)
+    if (exiled?.event) ctx.events.push(exiled.event)
+    target.card.warpReadyTurnNumber = turnState.turnNumber + 1
+    const ownerSeatId = Number.isSafeInteger(target.card.ownerSeatId) ? target.card.ownerSeatId : target.seat.id
+    ctx.events.push({ type: 'card-exiled', cardId: target.card.id, seatId: ownerSeatId, cardName: target.card.name, reason: 'warp' })
     return undefined
   },
   // Earthbend: the land named by `card` returns tapped from player

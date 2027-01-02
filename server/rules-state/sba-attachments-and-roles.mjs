@@ -131,6 +131,7 @@ export function checkAttachmentAndRoleStateBasedActions({
   events,
   destroyedCards,
   umbraArmorAuraIds,
+  deferInvalidAuraIds,
 }) {
   let changed = false
     // CR 704.5d: tokens in zones other than the battlefield cease to exist.
@@ -176,6 +177,10 @@ export function checkAttachmentAndRoleStateBasedActions({
     for (const seat of seats) {
       for (const equipment of seat.battlefieldCards ?? []) {
         if (equipment.invalidAuraAttachment === true) {
+          if (deferInvalidAuraIds?.has(equipment.id)) {
+            changed = true
+            continue
+          }
           aurasToPutInGraveyard.push(equipment.id)
           continue
         }
@@ -202,7 +207,15 @@ export function checkAttachmentAndRoleStateBasedActions({
           }
           continue
         }
-        if (typeof equipment.attachedToCardId !== 'string') continue
+        if (typeof equipment.attachedToCardId !== 'string') {
+          if (Boolean(getCardSpell(equipment)?.permanent?.enchantGraveyardCard)
+            && !awaitsEntryCopyChoice(equipment)
+            && equipment.entryProgramPending !== true
+            && turnState?.pendingProcedure?.kind !== 'entryChoice') {
+            aurasToPutInGraveyard.push(equipment.id)
+          }
+          continue
+        }
         const target = findBattlefieldCard(seats, equipment.attachedToCardId)
         const targetCharacteristics = target
           ? deriveCardCharacteristics(target.card, turnState.continuousEffects ?? [], seats, turnState)

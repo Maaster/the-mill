@@ -284,6 +284,7 @@ export function extractKeywordMatches(card, derivedChars, targetList) {
       if (target === 'Landwalk') continue
       if (target === 'Protection') continue
       if (lower === target.toLowerCase()) foundKeywords.add(target)
+      else if (target === 'Hexproof' && /^hexproof from\b/i.test(trimmed)) foundKeywords.add('Hexproof')
     }
     if (wantsLandwalk && /(?:walk)$/i.test(trimmed) && !/^planeswalk$/i.test(trimmed)) {
       foundKeywords.add(trimmed)

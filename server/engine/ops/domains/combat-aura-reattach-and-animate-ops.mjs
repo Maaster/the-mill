@@ -178,7 +178,7 @@ const p64fSimicMoveAura = defineAdaptedOp({
 
     const candidates = (hostFound.seat.battlefieldCards ?? []).filter((perm) => {
       if (perm.id === hostFound.card.id || perm.id === auraFound.card.id) return false
-      return canAuraEnchantCreature(ctx.seats, ctx.turnState, auraFound.card, perm, auraFound.seat.id)
+      return canAuraEnchantCreature(auraFound.card, { card: perm, seat: hostFound.seat }, auraFound.seat.id, ctx.seats, ctx.turnState)
     })
     if (candidates.length === 0) return undefined
 
@@ -387,7 +387,8 @@ const p65eAnimateDeadSacrifice = defineOp({
       return undefined
     }
     const sacRes = sacrificePermanentForRules(ctx.seats, ctx.turnState, entry.card.id)
-    if (sacRes?.events) ctx.events.push(...sacRes.events)
+    if (sacRes?.event) ctx.events.push(sacRes.event)
+    else if (sacRes?.events) ctx.events.push(...sacRes.events)
     return undefined
   },
   describe: () => 'sacrifice creature reanimated by Aura when Aura leaves',

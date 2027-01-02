@@ -174,8 +174,8 @@ export function applyActivationCostChanges({
           if (reduction.controllerOnly === true && owner.id !== actorSeatId) continue
           if (reduction.duringYourTurn === true && turnState.activeSeatId !== owner.id) continue
           if (reduction.sourceZone === 'graveyard' && sourceZone !== 'graveyard') continue
-          if (reduction.sourceZone !== 'graveyard' && reduction.controllerOnly === true && sourceZone !== 'battlefield') {
-            // Allow abilityType 'any' (Zirda) to reduce abilities from any zone, while permanent-type reductions require battlefield.
+          if (reduction.sourceZone !== 'graveyard' && sourceZone !== 'battlefield') {
+            // CR 109.2: permanent-type reductions apply only on the battlefield; abilityType 'any' (Zirda) applies from any zone.
             if (reduction.abilityType !== 'any') continue
           }
           if (reduction.abilityType === 'creature' && !isCreatureByCharacteristics(card, sourceCharacteristics)) continue
@@ -219,13 +219,14 @@ export function applyActivationCostChanges({
       }
     }
     if (matching.length > 0) {
-      const totalReduction = matching.reduce((sum, item) => sum + item.amount, 0)
-      const minTotal = Math.max(0, ...matching.map((item) => item.minimumTotalMana))
-      const totalMana = Object.values(manaCost).reduce((sum, value) => sum + value, 0)
-      const maxReducible = Math.max(0, totalMana - minTotal)
-      const applied = Math.min(totalReduction, maxReducible)
-      manaCost.generic = Math.max(0, (manaCost.generic ?? 0) - applied)
+      // CR 601.2f: apply reductions with minimumTotalMana > 0 (e.g. Heartstone) before unrestricted reductions (e.g. Tezzeret).
+      matching.sort((a, b) => (b.minimumTotalMana ?? 0) - (a.minimumTotalMana ?? 0))
+      let currentTotal = Object.values(manaCost).reduce((sum, value) => sum + value, 0)
       for (const item of matching) {
+        const maxReducible = Math.max(0, currentTotal - Math.max(0, item.minimumTotalMana ?? 0))
+        const applied = Math.min(item.amount, maxReducible, manaCost.generic ?? 0)
+        manaCost.generic = Math.max(0, (manaCost.generic ?? 0) - applied)
+        currentTotal -= applied
         if (item.firstThisTurn) {
           usedFirstReductions.push({ seatId: item.ownerId, sourceCardId: item.sourceCardId })
         }

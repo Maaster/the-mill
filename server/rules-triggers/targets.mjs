@@ -251,6 +251,12 @@ export function applyTriggerModeChoice(stackObject, chosen, seats = null, turnSt
   else if (pairedTriggerDeclarations({ instructions: mode.instructions })) stackObject.targetKind = 'pairedTargets'
   else delete stackObject.targetKind
   delete stackObject.triggerModes
+  // CR 603.3c & CR 700.2b: choosing "Choose no mode" (empty instructions sentinel) removes the modal triggered ability from the stack.
+  if ((!Array.isArray(mode.instructions) || mode.instructions.length === 0) && Array.isArray(turnState?.stack)) {
+    const idx = turnState.stack.indexOf(stackObject)
+    if (idx >= 0) turnState.stack.splice(idx, 1)
+    stackObject.removedNoModeChosen = true
+  }
   return undefined
 }
 

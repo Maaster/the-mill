@@ -208,13 +208,15 @@ export function matchesStructuredProtection(entry, sourceCard, sourceCharacteris
   return false
 }
 
+const isAbilitySourceKind = (kind) => kind === 'ability' || kind === 'activatedAbility' || kind === 'triggeredAbility'
+
 // Generalized hexproof-from quality check (supports colors, card types,
 // 'each color', 'monocolored', and 'activated and triggered abilities').
 export function matchesHexproofFromQuality(quality, sourceCard, sourceCharacteristics, context = {}) {
   if (typeof quality !== 'string' || !sourceCard) return false
   const normalized = quality.toLocaleLowerCase('en').trim()
   if (normalized === 'activated and triggered abilities') {
-    return context.sourceKind === 'ability'
+    return isAbilitySourceKind(context.sourceKind)
   }
   const sourceColors = normalizedSourceColors(sourceCard, sourceCharacteristics)
   if (normalized === 'each color') return sourceColors.size > 0
@@ -236,7 +238,7 @@ export function matchesTargetingRestriction(restriction, seats, turnState, contr
   if (!restriction) return false
   if (restriction.opponentsOnly && controllerSeatId === restriction.controllerSeatId) return false
   if (restriction.only === 'spells' && sourceKind !== 'spell') return false
-  if (restriction.only === 'abilities' && sourceKind !== 'ability') return false
+  if (restriction.only === 'abilities' && !isAbilitySourceKind(sourceKind)) return false
   if (!restriction.sourceFilter) return true
   if (!sourceCard) return false
   const sourceSeat = helpers.findBattlefieldCard(seats, sourceCard.id)?.seat
@@ -253,12 +255,19 @@ export function matchesTargetingRestriction(restriction, seats, turnState, contr
 // Infer whether a targeting source is a spell or an ability when the caller
 // didn't supply `sourceKind` explicitly.
 export function inferTargetingSourceKind(seats, turnState, sourceCard, explicitKind) {
-  if (explicitKind === 'spell' || explicitKind === 'ability') return explicitKind
+  if (explicitKind === 'spell' || explicitKind === 'ability'
+    || explicitKind === 'activatedAbility' || explicitKind === 'triggeredAbility') {
+    return explicitKind
+  }
   if (!sourceCard) return undefined
-  const stackObj = (turnState?.stack ?? []).find((item) => item.sourceCardId === sourceCard.id)
-  if (stackObj) return stackObj.kind === 'spell' ? 'spell' : 'ability'
+  const stackObj = (turnState?.stack ?? []).findLast((item) => item.sourceCardId === sourceCard.id)
+  if (stackObj) {
+    return stackObj.kind === 'spell'
+      ? 'spell'
+      : (stackObj.kind === 'activatedAbility' || stackObj.kind === 'triggeredAbility' ? stackObj.kind : 'ability')
+  }
   if (Array.isArray(seats) && seats.some((seat) => (seat.battlefieldCards ?? []).some((card) => card.id === sourceCard.id))) {
-    return 'ability'
+    return 'activatedAbility'
   }
   return 'spell'
 }

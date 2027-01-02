@@ -97,37 +97,40 @@ export const LINKED_EXILE_MARKS = {
     if (!coffin) return undefined
     const linked = seats.flatMap((seat) => (seat.exileCards ?? [])
       .filter((card) => card.exiledWithCardId === coffin.card.id).map((card) => ({ seat, card })))
-    const creature = linked.find(({ card }) => /\bCreature\b/i.test(card.type_line ?? ''))
-    if (!creature) return undefined
-    const owner = seats.find((seat) => seat.id === creature.card.ownerSeatId) ?? creature.seat
-    creature.seat.exileCards.splice(creature.seat.exileCards.indexOf(creature.card), 1)
-    creature.seat.exileCount = creature.seat.exileCards.length
-    clearExileState(creature.card)
-    creature.card.rotation = 90
-    creature.card.counters ??= {}
-    for (const [counterType, amount] of Object.entries(creature.card.tawnosCoffinCounters ?? {})) {
-      adjustPermanentCounter(creature.card, counterType, amount)
-    }
-    delete creature.card.tawnosCoffinCounters
-    const auraIds = new Set(creature.card.tawnosCoffinAuraCardIds ?? [])
-    delete creature.card.tawnosCoffinAuraCardIds
-    owner.battlefieldCards ??= []
-    owner.battlefieldCards.push(creature.card)
-    owner.battlefieldCount = owner.battlefieldCards.length
-    ctx.events.push({ type: 'permanent-entered', cardId: creature.card.id, seatId: owner.id, ownerSeatId: owner.id,
-      cardName: creature.card.name })
-    for (const entry of linked) {
-      if (!auraIds.has(entry.card.id)) continue
-      entry.seat.exileCards.splice(entry.seat.exileCards.indexOf(entry.card), 1)
-      entry.seat.exileCount = entry.seat.exileCards.length
-      clearExileState(entry.card)
-      entry.card.attachedToCardId = creature.card.id
-      const auraOwner = seats.find((seat) => seat.id === entry.card.ownerSeatId) ?? entry.seat
-      auraOwner.battlefieldCards ??= []
-      auraOwner.battlefieldCards.push(entry.card)
-      auraOwner.battlefieldCount = auraOwner.battlefieldCards.length
-      ctx.events.push({ type: 'permanent-entered', cardId: entry.card.id, seatId: auraOwner.id, ownerSeatId: auraOwner.id,
-        cardName: entry.card.name })
+    const creatures = linked.filter(({ card }) => /\bCreature\b/i.test(card.type_line ?? ''))
+    for (const creature of creatures) {
+      const owner = seats.find((seat) => seat.id === creature.card.ownerSeatId) ?? creature.seat
+      const cIdx = creature.seat.exileCards.indexOf(creature.card)
+      if (cIdx >= 0) creature.seat.exileCards.splice(cIdx, 1)
+      creature.seat.exileCount = creature.seat.exileCards.length
+      clearExileState(creature.card)
+      creature.card.rotation = 90
+      creature.card.counters ??= {}
+      for (const [counterType, amount] of Object.entries(creature.card.tawnosCoffinCounters ?? {})) {
+        adjustPermanentCounter(creature.card, counterType, amount)
+      }
+      delete creature.card.tawnosCoffinCounters
+      const auraIds = new Set(creature.card.tawnosCoffinAuraCardIds ?? [])
+      delete creature.card.tawnosCoffinAuraCardIds
+      owner.battlefieldCards ??= []
+      owner.battlefieldCards.push(creature.card)
+      owner.battlefieldCount = owner.battlefieldCards.length
+      ctx.events.push({ type: 'permanent-entered', cardId: creature.card.id, seatId: owner.id, ownerSeatId: owner.id,
+        cardName: creature.card.name })
+      for (const entry of linked) {
+        if (!auraIds.has(entry.card.id)) continue
+        const aIdx = entry.seat.exileCards.indexOf(entry.card)
+        if (aIdx >= 0) entry.seat.exileCards.splice(aIdx, 1)
+        entry.seat.exileCount = entry.seat.exileCards.length
+        clearExileState(entry.card)
+        entry.card.attachedToCardId = creature.card.id
+        const auraOwner = seats.find((seat) => seat.id === entry.card.ownerSeatId) ?? entry.seat
+        auraOwner.battlefieldCards ??= []
+        auraOwner.battlefieldCards.push(entry.card)
+        auraOwner.battlefieldCount = auraOwner.battlefieldCards.length
+        ctx.events.push({ type: 'permanent-entered', cardId: entry.card.id, seatId: auraOwner.id, ownerSeatId: auraOwner.id,
+          cardName: entry.card.name })
+      }
     }
     return undefined
   },

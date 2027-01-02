@@ -2,6 +2,7 @@
 // Once the object is gone, what the ability needs to know about it comes from its last known information (608.2h).
 
 import { findBattlefieldCard } from '../rules-characteristics.mjs'
+import { getGraveyardGen } from './zone-generation.mjs'
 
 const exitsOf = (card) => Number.isSafeInteger(card?.battlefieldExits) ? card.battlefieldExits : 0
 
@@ -53,9 +54,13 @@ export function sourceCardOrLast(ctx) {
 export function sameGraveyardObject(ctx) {
   if (ctx.stackObject?.sourceLeftGraveyard === true) return false
   const exits = ctx.stackObject?.sourceGraveyardExits
-  if (!Number.isSafeInteger(exits)) return true
   const card = ctx.seats.flatMap((seat) => seat.graveyardCards ?? []).find((item) => item.id === ctx.stackObject.sourceCardId)
-  return !card || exitsOf(card) === exits
+  if (!card) return true
+  if (Number.isSafeInteger(ctx.stackObject?.sourceGraveyardGen) && getGraveyardGen(card) !== ctx.stackObject.sourceGraveyardGen) {
+    return false
+  }
+  if (!Number.isSafeInteger(exits)) return true
+  return exitsOf(card) === exits
 }
 
 // RV45S: whether the source's card is in a graveyard, as that same object.

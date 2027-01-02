@@ -28,7 +28,9 @@ import { crewedThisTurn, noteCrewedBy, noteSaddledBy } from '../../damage-histor
 import { recordPlayerBend } from '../../domains/mana-rules.mjs'
 import { evaluateQuantity } from '../../quantities.mjs'
 import { randomInt } from '../../random.mjs'
+import { liveSourceEntry } from '../../refs.mjs'
 import { sourceMatchesSnapshot } from '../../source-object.mjs'
+import { getGraveyardGen } from '../../zone-generation.mjs'
 import { payableLife } from '../../spell-cast-helpers.mjs'
 import { isLinkedToSourceExile, unlinkExiledCard } from './shared.mjs'
 import { randomUUID } from 'node:crypto'
@@ -209,8 +211,10 @@ export const PROCEDURE_CLONE_AND_CAST_MARKS = {
   graveyardCardExiledWithSource: (ctx, step) => {
     const discarder = ctx.seats.find((seat) => seat.id === step.data?.seatId && !seat.isEliminated)
     const discarded = discarder?.graveyardCards?.find((card) => card.id === step.card)
-    const source = findBattlefieldCard(ctx.seats, ctx.stackObject.sourceCardId)
+    const source = liveSourceEntry(ctx) ?? findBattlefieldCard(ctx.seats, ctx.stackObject.sourceCardId)
     if (!discarder || !discarded || discarded.isToken === true || !source) return undefined
+    const expectedGyGen = ctx.stackObject?.eventCardGyGen
+    if (Number.isSafeInteger(expectedGyGen) && getGraveyardGen(discarded) !== expectedGyGen) return undefined
     discarder.graveyardCards.splice(discarder.graveyardCards.indexOf(discarded), 1)
     discarder.graveyardCount = discarder.graveyardCards.length
     const owner = ctx.seats.find((seat) => seat.id === (discarded.ownerSeatId ?? discarder.id)) ?? discarder
@@ -670,6 +674,7 @@ export const PROCEDURE_CLONE_AND_CAST_MARKS = {
   // Crew: the Vehicle named by `card` (controlled by the ability's
   // controller) becomes crewed by data.crewCardIds.
   vehicleCrewed: (ctx, step) => {
+    if (step.card === ctx.stackObject?.sourceCardId && !liveSourceEntry(ctx)) return undefined
     const vehicle = findBattlefieldCard(ctx.seats, step.card)
     if (!vehicle || vehicle.seat.id !== ctx.stackObject.controllerSeatId) return undefined
     const vChars = deriveCardCharacteristics(vehicle.card, ctx.turnState.continuousEffects ?? [], ctx.seats, ctx.turnState)
@@ -687,6 +692,7 @@ export const PROCEDURE_CLONE_AND_CAST_MARKS = {
   // Saddle: the Mount named by `card` becomes saddled this turn (the
   // event is reported the first time each turn).
   mountSaddled: (ctx, step) => {
+    if (step.card === ctx.stackObject?.sourceCardId && !liveSourceEntry(ctx)) return undefined
     const mount = findBattlefieldCard(ctx.seats, step.card)
     if (!mount) return undefined
     if (mount.card.saddledTurnNumber !== ctx.turnState.turnNumber) {

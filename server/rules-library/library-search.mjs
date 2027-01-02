@@ -382,7 +382,7 @@ export function resolveLandcycling(
     // multi-card optional search still shuffles and returns held libraryTopCards.
     if (pending.hasFoundCards === true || (pending.libraryTopCards?.length ?? 0) > 0) {
       shuffleEvents = shuffleAfterSearch(seat, turnState, random)
-      if (pending.destination === 'libraryTop') {
+      if (pending.destination === 'libraryTop' && !Number.isSafeInteger(pending.oppositionAgentControllerSeatId)) {
         for (const card of pending.libraryTopCards ?? []) seat.mainDeck.splice(libraryTopIndex(seat.mainDeck, pending), 0, card)
         seat.deckCount = seat.mainDeck.length
       }
@@ -632,7 +632,7 @@ export function resolveLandcycling(
     sacrificeEvent.landSearchTriggerSacrifice = true
   }
   const shuffleEvents = shuffleAfterSearch(seat, turnState, random)
-  if (pending.destination === 'libraryTop') {
+  if (pending.destination === 'libraryTop' && !Number.isSafeInteger(pending.oppositionAgentControllerSeatId)) {
     // The cards found (after the shuffle), the first found lowest, the last found on top.
     for (const card of pending.libraryTopCards ?? (selectedCard ? [selectedCard] : [])) seat.mainDeck.splice(libraryTopIndex(seat.mainDeck, pending), 0, card)
     seat.deckCount = seat.mainDeck.length

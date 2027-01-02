@@ -4,6 +4,12 @@ Earlier Phase 5 and Phase 6 batch sections are kept in the legacy archive reposi
 
 <!-- batches:start (generated from docs/batches/ by `npm run docs:batches`; edit those files, not this region) -->
 
+## CR 104.4b Mandatory-Loop Draws, CR 400.7 Zone-Generation Object Identity, & CR 704.3 Multi-Pass SBA Look-Back Scoping
+
+- **CR 104.4b & CR 733.4 Mandatory-Loop Draw Detection:** Repeating loops of mandatory triggered abilities or state-based replacements with no optional stopping action (such as `Worldgorger Dragon` + `Animate Dead` with no alternative graveyard creature card, or an unowned `Lich's Mirror` under 10+ poison counters) automatically end the game in a draw (`turnState.gameDrawn = true`, `winnerSeatId = null`).
+- **CR 400.7Graveyard/Exile Generation & Flicker Identity:** Cards moving into graveyards or exile receive monotonic generation stamps and `battlefieldExits` tracking so triggers, delayed returns, milled-this-turn filters, convoke/fight/equipment references, and linked-exile abilities do not affect a card that left that zone and returned as a new object.
+- **CR 704.3 Multi-Pass SBA Ordering & CR 303.4f/g Non-Cast Graveyard Auras:** Auras attached to permanents destroyed in SBA pass $N$ remain on the battlefield until SBA pass $N+1$ (so permanents that died in pass $N$ do not trigger on pass-$N+1$ Aura departures), and graveyard-enchanting Auras returning without being cast choose a legal graveyard card as they enter or remain in their previous zone if none exists.
+
 ## CR 614.12 Entering Characteristics, Layer 4/6 Land & Saga Ability Loss, & Simultaneous ETB Isolation
 
 - **CR 614.12 Layer 4/6 Entering Replacement Evaluation:** Enters-the-battlefield replacement effects on lands and nonland permanents evaluate the permanent as it would exist on the battlefield under pre-existing continuous effects (`Blood Moon`, `Harbinger of the Seas`, `Magus of the Moon`, `Blood Sun`, `Alpine Moon`, `Dress Down`, `Humility`, `Mycosynth Lattice` + `Solemnity`) and the entering permanent's own static abilities and choices (low-devotion Theros Gods under `Blind Obedience`, `Metallic Mimic` + `Giada, Font of Hope`, `Volrath's Shapeshifter`, `Teferi's Time Twist`), while isolating simultaneously entering permanents (`CR 614.4`).

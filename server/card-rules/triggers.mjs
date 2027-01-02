@@ -107,6 +107,8 @@ function getBattlefieldTriggeredAbilitiesLegacy(seats, events = [], turnState = 
     }
     const lastControllerSeatIds = new Map(events.filter((event) => event.leftBattlefield === true && Number.isSafeInteger(event.seatId))
       .map((event) => [event.cardId, event.seatId]))
+    const enteredControllerSeatIds = new Map(events.filter((event) => event.type === 'permanent-entered' && Number.isSafeInteger(event.seatId))
+      .map((event) => [event.cardId, event.seatId]))
     const sourceTriggers = sources.flatMap(({
       seatId: zoneSeatId,
       card,
@@ -313,7 +315,11 @@ function getBattlefieldTriggeredAbilitiesLegacy(seats, events = [], turnState = 
         .map(([given, ability], index) => [grantedTriggers.has(given) ? `grant ${index}` : JSON.stringify(ability), ability])).values()]
       const abilities = uniqueTriggeredAbilities.length > 0
         ? uniqueTriggeredAbilities.map((ability) => {
-          const abilitySeatId = ability.event?.cardId === 'sourceCard' ? leavingSeatId : zoneSeatId
+          const abilitySeatId = ability.event?.cardId === 'sourceCard'
+            ? (ability.event?.type === 'permanent-entered'
+              ? (enteredControllerSeatIds.get(card.id) ?? zoneSeatId)
+              : leavingSeatId)
+            : zoneSeatId
           const usesSourceTokens = ability.effect?.some((instruction) =>
             isCreateTokensInstruction(instruction) && instruction.count === 'hatchlingCounters') === true
           const createsTokens = ability.effect?.some((instruction) =>

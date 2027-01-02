@@ -13,6 +13,8 @@ import { applyLandEntries } from '../engine/land-entries.mjs'
 import { noteCounterPutters } from '../engine/counter-helpers.mjs'
 import { recordStackResolutionStats } from '../engine/player-stats.mjs'
 import { replacedCounterAmount } from '../rules-state/counter-replacements.mjs'
+import { counterAddedEvent } from '../engine/counter-helpers.mjs'
+import { checkMandatoryLoopAfterResolution } from '../engine/mandatory-loop-detector.mjs'
 import { randomUUID } from 'node:crypto'
 import { randomInt } from '../engine/random.mjs'
 import { isCreateTokensInstruction } from '../../shared/program-inspect.ts'
@@ -101,7 +103,7 @@ export function resolveTopOfStack(seats, turnState, triggerDefinitions = [], opt
       ? { ...baseChecked, playerWhere: undefined }
       : baseChecked
     return isLegalTarget(seats, stateAfterResolution, checkedTarget, stackObject.controllerSeatId,
-      sourceWithAnnouncedX(stackObject.cardSnapshot, stackObject.xValue))
+      sourceWithAnnouncedX(stackObject.cardSnapshot, stackObject.xValue), stackObject.kind)
   })
   // Targets are checked once, when resolution begins; a resumed effect
   // decision keeps the instructions chosen then.
@@ -120,17 +122,7 @@ export function resolveTopOfStack(seats, turnState, triggerDefinitions = [], opt
     && stackObject.morphCast !== true
     && stackObject.disguiseCast !== true
     && (stackObject.instructions ?? []).some((inst) => inst?.asEnters === true || inst?.entersAsCopyChoice === true)
-    && (() => {
-      const probeCard = {
-        ...(stackObject.cardSnapshot ?? {}),
-        id: stackObject.sourceCardId ?? stackObject.cardSnapshot?.id ?? '__entering_probe__',
-        battlefieldTimestamp: stateAfterResolution?.nextEffectTimestamp ?? Number.MAX_SAFE_INTEGER,
-      }
-      const probeSeats = seats.map((s) => (s.id === stackObject.controllerSeatId
-        ? { ...s, battlefieldCards: [...(s.battlefieldCards ?? []), probeCard] }
-        : s))
-      return hasLostAllAbilities(probeCard, probeSeats, stateAfterResolution)
-    })()
+    && enteringPermanentLostEntryAbilities(stackObject.cardSnapshot, stackObject.controllerSeatId, seats, stateAfterResolution)
   const baseInstructionsToResolve = allTargetsIllegal
     ? []
     : targets.length === 0 || targetsAlreadyChecked || (rawAllTargetsIllegal && allowIllegalResolve)
@@ -523,7 +515,19 @@ export function resolveTopOfStack(seats, turnState, triggerDefinitions = [], opt
       }
       if (Array.isArray(stackObject.selfCastEntryCounters)) {
         for (const entry of stackObject.selfCastEntryCounters) {
-          adjustPermanentCounter(result.card, entry.counterType, entry.amount)
+          const placed = replacedCounterAmount(
+            seats, turnState, result.seat, result.card, entry.counterType, entry.amount,
+            { putterSeatId: result.seat.id },
+          ).amount
+          if (placed > 0) {
+            adjustPermanentCounter(result.card, entry.counterType, placed)
+            events.push(counterAddedEvent({
+              cardId: result.card.id,
+              seatId: result.seat.id,
+              counterType: entry.counterType,
+              amount: placed,
+            }, result.seat.id))
+          }
         }
       }
       if (Array.isArray(stackObject.grantedEnterTriggers) && stackObject.grantedEnterTriggers.length > 0 && result.card) {
@@ -603,6 +607,7 @@ export function resolveTopOfStack(seats, turnState, triggerDefinitions = [], opt
         type: 'permanent-entered',
         cardId: result.card.id,
         seatId: result.seat.id,
+        ownerSeatId: Number.isSafeInteger(result.card.ownerSeatId) ? result.card.ownerSeatId : result.seat.id,
         wasCast: stackObject.kind === 'spell',
         ...(stackObject.kind === 'spell' ? { wasCast: true, castManaSpentTotal } : {}),
         ...(stackObject.sourceZone ? { sourceZone: stackObject.sourceZone } : {}),
@@ -860,24 +865,12 @@ export function resolveTopOfStack(seats, turnState, triggerDefinitions = [], opt
   const stateBasedActions = performStateBasedActions(seats, turnState)
   events.push(...stateBasedActions.events)
   recordStackResolutionStats(seats, turnState, stackObject, events)
-  const queuedTriggerCount = stateBasedActions.gameOver
-    ? 0
-    : queueTriggeredAbilities(seats, turnState, events, triggerDefinitions)
-  const activePlayers = clockwiseSeats(
-    seats, turnState.activeSeatId, turnState.turnOrderReversed === true,
-  )
-  if (stateBasedActions.gameOver) {
-    turnState.gameOver = true
-    turnState.winnerSeatId = stateBasedActions.winnerSeatId
-    turnState.step = null
-    turnState.activeSeatId = null
-    turnState.prioritySeatId = null
-    turnState.stack = []
-  } else if (turnState.pendingKeywordChoice
-    || seats.some((seat) => seat.pendingLandcycling)
-    || Number.isSafeInteger(turnState.pendingInspectionSeatId)) {
-    turnState.prioritySeatId = null
-  } else if (turnState.endTurnCleanupPending === true) {
+  const queuedTriggerCount = stateBasedActions.gameOver ? 0 : queueTriggeredAbilities(seats, turnState, events, triggerDefinitions)
+  if (!stateBasedActions.gameOver && !turnState.gameOver) checkMandatoryLoopAfterResolution(seats, turnState, events)
+  const activePlayers = clockwiseSeats(seats, turnState.activeSeatId, turnState.turnOrderReversed === true)
+  if (stateBasedActions.gameOver || turnState.gameDrawn === true) {
+    Object.assign(turnState, { gameOver: true, winnerSeatId: turnState.gameDrawn === true ? null : stateBasedActions.winnerSeatId, step: null, activeSeatId: null, prioritySeatId: null, stack: [] })
+  } else if (turnState.pendingKeywordChoice || seats.some((seat) => seat.pendingLandcycling) || Number.isSafeInteger(turnState.pendingInspectionSeatId) || turnState.endTurnCleanupPending === true) {
     turnState.prioritySeatId = null
   } else if (activePlayers.length > 0) {
     // PRE45 (605.3b, 117.3c): after a mana ability the player who activated it has priority.
@@ -887,12 +880,5 @@ export function resolveTopOfStack(seats, turnState, triggerDefinitions = [], opt
   }
 
   turnState.passedPrioritySeatIds = []
-  return {
-    ok: true,
-    stackObject,
-    events,
-    queuedTriggerCount,
-    stateBasedActions,
-    turnState,
-  }
+  return { ok: true, stackObject, events, queuedTriggerCount, stateBasedActions, turnState }
 }

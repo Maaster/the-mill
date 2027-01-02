@@ -44,6 +44,11 @@ export const STACK_CONTINUATION_FIELDS = [
   'costTappedCreatureCardId',
   'costTappedCreatureExits',
   'costTappedCreaturePower',
+  'convokeTappedSnapshots',
+  'grantedByEquipmentExits',
+  'sourceGraveyardGen',
+  'eventCardGyGen',
+  'eventCardExits',
   'dampingSphereReplacementApplied',
   'eventCard',
   'eventCardId',
@@ -251,6 +256,10 @@ function validStackContinuationFields(object) {
     'activatedAbilityIndex',
     'copyTargetIndex',
     'costTappedCreatureExits',
+    'grantedByEquipmentExits',
+    'sourceGraveyardGen',
+    'eventCardGyGen',
+    'eventCardExits',
     'eventSeatId',
     'eventXValue',
     'eventCounterCount',
@@ -261,6 +270,7 @@ function validStackContinuationFields(object) {
   ]
   const dataFields = [
     'chocoboBirdEntryCounters',
+    'convokeTappedSnapshots',
     'costSpellSnapshot',
     'eventCard',
     'eventCardSnapshot',
@@ -494,6 +504,9 @@ export function putObjectOnStack(
     ...(Array.isArray(object.convokeTappedCardIds)
       ? { convokeTappedCardIds: [...object.convokeTappedCardIds] }
       : {}),
+    ...(Array.isArray(object.convokeTappedSnapshots)
+      ? { convokeTappedSnapshots: structuredClone(object.convokeTappedSnapshots) }
+      : {}),
     ownerSeatId: Number.isSafeInteger(object.ownerSeatId) ? object.ownerSeatId : actorSeatId,
     cardSnapshot: object.cardSnapshot ? structuredClone(object.cardSnapshot) : null,
     ...(typeof object.costExiledSpellId === 'string'
@@ -531,6 +544,12 @@ export function putObjectOnStack(
     ...(typeof object.grantedByEquipmentCardId === 'string'
       ? { grantedByEquipmentCardId: object.grantedByEquipmentCardId }
       : {}),
+    ...(Number.isSafeInteger(object.grantedByEquipmentExits)
+      ? { grantedByEquipmentExits: object.grantedByEquipmentExits }
+      : {}),
+    ...(Number.isSafeInteger(object.sourceGraveyardGen) ? { sourceGraveyardGen: object.sourceGraveyardGen } : {}),
+    ...(Number.isSafeInteger(object.eventCardGyGen) ? { eventCardGyGen: object.eventCardGyGen } : {}),
+    ...(Number.isSafeInteger(object.eventCardExits) ? { eventCardExits: object.eventCardExits } : {}),
     ...(object.exhaustAbility === true ? { exhaustAbility: true } : {}),
     ...(Array.isArray(object.copyInstructionTemplates)
       ? { copyInstructionTemplates: structuredClone(object.copyInstructionTemplates) }

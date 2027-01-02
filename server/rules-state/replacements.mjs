@@ -114,6 +114,10 @@ export function changeLifeTotalForRules(seats, turnState, seatId, delta, events,
   seat.lifeTotal += actualDelta
   if (actualDelta < 0) {
     markSeatLostLifeThisTurn(turnState, seat.id, seats, -actualDelta)
+  } else if (actualDelta > 0 && turnState && Object.isExtensible(turnState)) {
+    const sym = Symbol.for('mtg.pendingLifeGainBySeat')
+    const cur = turnState[sym] ?? (turnState[sym] = {})
+    cur[seat.id] = (cur[seat.id] ?? 0) + actualDelta
   }
   if (Array.isArray(events)) {
     const lifeEvt = { ...eventDetails, type: 'life-changed', seatId: seat.id, delta: actualDelta }
@@ -425,13 +429,13 @@ export function applyReplacementEffects(seats, turnState, event, options = {}) {
     } else if (operation.type === 'lifeGainToLoss') {
       // B28: "that player loses that much life instead" (the gain is replaced; changeLifeTotalForRules applies the loss).
       if (transformed.type !== 'life-gain' || transformed.lifeLossInstead !== undefined || (transformed.amount ?? 0) <= 0) continue
-      transformed.lifeLossInstead = Math.min(100000, Math.max(0, transformed.amount ?? 0))
+      transformed.lifeLossInstead = Math.max(0, transformed.amount ?? 0)
       transformed.amount = 0
       // No longer a life gain: other life-gain replacements don't apply to it.
       transformed.type = 'life-gain-replaced-by-loss'
     } else if (operation.type === 'doubleLifeGain') {
       if (transformed.type !== 'life-gain') continue
-      transformed.amount = Math.min(100000, (transformed.amount ?? 0) * 2)
+      transformed.amount = (transformed.amount ?? 0) * 2
     } else if (operation.type === 'lifeGainToDraw') {
       if (transformed.type !== 'life-gain' || !Number.isSafeInteger(transformed.targetSeatId)) continue
       const targetSeat = seats.find((seat) => seat.id === transformed.targetSeatId && !seat.isEliminated)
