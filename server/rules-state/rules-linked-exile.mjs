@@ -3,6 +3,8 @@
 
 import { setTransformed } from '../faces/transform.mjs'
 import { replacedCounterAmount } from './counter-replacements.mjs'
+import { counterAddedEvent } from '../engine/counter-helpers.mjs'
+import { deriveEnteringCardCharacteristics } from '../engine/entering-characteristics.mjs'
 import { moveCardToHand } from '../table/card-movement.mjs'
 import { isExiledWithObject, linkExiledCard, clearExileState } from '../engine/exile-and-escape-helpers.mjs'
 import { deriveCardCharacteristics, effectSourceEntry, findBattlefieldCard, isCreature } from '../rules-characteristics.mjs'
@@ -33,10 +35,6 @@ export function returnExiledCardToBattlefield(seats, turnState, exileSeat, card,
   if (!bloodthirst.ok) return bloodthirst.error
   controller.battlefieldCards ??= []
   const position = findAvailableBattlefieldPosition(controller)
-  const isCreatureCard = /\bCreature\b/i.test(card.type_line ?? '')
-  const extraPlusOne = isCreatureCard && Number.isSafeInteger(options.plusOneIfCreature) && options.plusOneIfCreature > 0
-    ? options.plusOneIfCreature : 0
-  const totalPlusOne = (plusOneCounters > 0 ? plusOneCounters : 0) + extraPlusOne
   const returnedCard = {
     ...withoutCounters(card),
     ownerSeatId: Number.isSafeInteger(card.ownerSeatId) ? card.ownerSeatId : exileSeat.id,
@@ -52,9 +50,9 @@ export function returnExiledCardToBattlefield(seats, turnState, exileSeat, card,
     enteredTurnNumber: turnState.turnNumber,
     damageMarked: 0,
     deathtouchDamageMarked: false,
-    plusOneCounters: totalPlusOne,
+    plusOneCounters: 0,
     minusOneCounters: 0,
-    showPlusOneCounters: totalPlusOne > 0,
+    showPlusOneCounters: false,
     isRenowned: false,
   }
   // TD3: it enters with its other face up, or (a card that isn't transforming) not at all.
@@ -68,12 +66,23 @@ export function returnExiledCardToBattlefield(seats, turnState, exileSeat, card,
   clearExileState(returnedCard)
   delete returnedCard.mystifyingMazeReturnTurnNumber
   delete returnedCard.mystifyingMazeControllerSeatId
+  const enteringChars = deriveEnteringCardCharacteristics(seats, turnState, returnedCard, controller.id)
+  const isEnteringCreature = isCreature(returnedCard, enteringChars)
+  const extraPlusOne = isEnteringCreature && Number.isSafeInteger(options.plusOneIfCreature) && options.plusOneIfCreature > 0
+    ? options.plusOneIfCreature : 0
+  const rawPlusOne = (plusOneCounters > 0 ? plusOneCounters : 0) + extraPlusOne
+  const placedPlusOne = rawPlusOne > 0
+    ? replacedCounterAmount(seats, turnState, controller, returnedCard, '+1/+1', rawPlusOne, { putterSeatId: controller.id }).amount
+    : 0
+  returnedCard.plusOneCounters = placedPlusOne
+  returnedCard.showPlusOneCounters = placedPlusOne > 0
   const keywordCounterError = initializeKeywordCounters(returnedCard)
   if (keywordCounterError) return keywordCounterError
   // F3 (CR 714.3a, 306.5b, 122.6): Sagas returning from exile enter with a lore counter
   // (and trigger chapter I); Planeswalkers returning from exile enter with starting loyalty.
   const isSaga = /\bSaga\b/i.test(returnedCard.type_line ?? '')
   if (isSaga) returnedCard.loreCounters = replacedCounterAmount(seats, turnState, controller, returnedCard, 'lore', 1).amount
+  let placedLoyalty = 0
   if (/\bPlaneswalker\b/i.test(returnedCard.type_line ?? '')
     && typeof returnedCard.loyalty === 'string' && /^\d+$/.test(returnedCard.loyalty)) {
     const printedLoyalty = Number(returnedCard.loyalty)
@@ -85,11 +94,21 @@ export function returnExiledCardToBattlefield(seats, turnState, exileSeat, card,
       : 0
     returnedCard.numberCounter = placed
     returnedCard.showNumberCounter = true
+    placedLoyalty = placed
   }
   exileSeat.exileCards.splice(exileSeat.exileCards.indexOf(card), 1)
   exileSeat.exileCount = exileSeat.exileCards.length
   controller.battlefieldCards.push(returnedCard)
   applyEntryBloodthirst(returnedCard, bloodthirst.amount, controller, events, seats, turnState)
+  if (placedPlusOne > 0) {
+    events.push(counterAddedEvent({ cardId: returnedCard.id, seatId: controller.id, counterType: '+1/+1', amount: placedPlusOne }, controller.id))
+  }
+  if (isSaga && returnedCard.loreCounters > 0) {
+    events.push(counterAddedEvent({ cardId: returnedCard.id, seatId: controller.id, counterType: 'lore', amount: returnedCard.loreCounters }, controller.id))
+  }
+  if (placedLoyalty > 0) {
+    events.push(counterAddedEvent({ cardId: returnedCard.id, seatId: controller.id, counterType: 'loyalty', amount: placedLoyalty }, controller.id))
+  }
   events.push({
     type: 'permanent-entered',
     cardId: returnedCard.id,

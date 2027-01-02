@@ -44,10 +44,39 @@ export function computeReplacedCounterAmount(seats, turnState, seat, card, count
   if (!Number.isSafeInteger(amount) || amount <= 0 || !seat || !card || getCounterProperty(counterType) === null) {
     return { amount }
   }
+  // CR 614.4 & CR 614.12: exclude other simultaneously entering permanents (`enteringWithIds`)
+  // from modifying how `card` enters, and ensure `card` is virtually on `seat.battlefieldCards`
+  // so pre-existing continuous effects (e.g. Mycosynth Lattice + Solemnity) see its battlefield characteristics.
+  const otherEnteringIds = new Set()
+  if (options?.enteringWithIds) {
+    for (const id of options.enteringWithIds) {
+      if (typeof id === 'string' && id !== card.id) otherEnteringIds.add(id)
+    }
+  }
+  const evalSeats = Array.isArray(seats)
+    ? seats.map((s) => {
+      const cur = s.battlefieldCards ?? []
+      const filtered = otherEnteringIds.size > 0 ? cur.filter((p) => !otherEnteringIds.has(p.id)) : cur
+      const hasSelf = filtered.some((p) => p.id === card.id)
+      if (s.id === seat.id && !hasSelf) return { ...s, battlefieldCards: [...filtered, card] }
+      return filtered !== cur ? { ...s, battlefieldCards: filtered } : s
+    })
+    : seats
+  const evalTurnState = turnState && otherEnteringIds.size > 0
+    ? {
+      ...turnState,
+      ...(Array.isArray(turnState.continuousEffects)
+        ? { continuousEffects: turnState.continuousEffects.filter((e) => !otherEnteringIds.has(e?.sourceCardId)) }
+        : {}),
+      ...(Array.isArray(turnState.replacementEffects)
+        ? { replacementEffects: turnState.replacementEffects.filter((e) => !otherEnteringIds.has(e?.sourceCardId)) }
+        : {}),
+    }
+    : turnState
   // P6.3C: Counter placement restrictions (Blossombind, Darksteel Angel, Melira's Keepers,
   // Rasputin Dreamweaver, Tatterkite) — CR 122.6 / 101.2 ("can't" beats "can").
-  const derived = Array.isArray(seats) && turnState
-    ? deriveCardCharacteristics(card, turnState.continuousEffects ?? [], seats, turnState)
+  const derived = Array.isArray(evalSeats) && evalTurnState
+    ? deriveCardCharacteristics(card, evalTurnState.continuousEffects ?? [], evalSeats, evalTurnState)
     : null
   const currentCount = getCounterAmount(card, counterType)
   if (clampCountersForDerived(derived, currentCount, counterType, amount) <= 0) {
@@ -55,7 +84,7 @@ export function computeReplacedCounterAmount(seats, turnState, seat, card, count
   }
   // `object`: the permanent itself, also while it is entering (not yet among
   // the battlefield cards).
-  const result = applyReplacementEffectsFn(seats, turnState, { type: 'counter-placement', targetCardId: card.id,
+  const result = applyReplacementEffectsFn(evalSeats, evalTurnState, { type: 'counter-placement', targetCardId: card.id,
     targetSeatId: seat.id, counterType, amount, object: { card, seat },
     putterSeatId: Number.isSafeInteger(options?.putterSeatId) ? options.putterSeatId : seat.id,
     ...(options?.notByEffect === true ? { notByEffect: true } : {}) }, options ?? {})
@@ -64,8 +93,9 @@ export function computeReplacedCounterAmount(seats, turnState, seat, card, count
   // P6.4A (Zabaz, the Glimmerwasp): if a modular triggered ability would put +1/+1 counters on a creature you control, +1 more.
   if (options?.fromModularTrigger === true && counterType === '+1/+1' && Number.isSafeInteger(replaced) && replaced > 0
     && /\bCreature\b/i.test(String(derived?.typeLine ?? card.type_line ?? ''))) {
-    const modularBonus = (seat.battlefieldCards ?? []).filter((perm) =>
-      cardHasRule(perm, 'additionalModularPlusOneCounters', seats, turnState) === true).length
+    const evalSeat = evalSeats?.find((s) => s.id === seat.id) ?? seat
+    const modularBonus = (evalSeat.battlefieldCards ?? []).filter((perm) =>
+      cardHasRule(perm, 'additionalModularPlusOneCounters', evalSeats, evalTurnState) === true).length
     replaced += modularBonus
   }
   const bounded = Number.isSafeInteger(replaced) ? Math.max(0, Math.min(999, replaced)) : amount

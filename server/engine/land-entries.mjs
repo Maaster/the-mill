@@ -14,6 +14,7 @@ import { replacedCounterAmount } from '../rules-state/counter-replacements.mjs'
 import { startSeatEngines } from '../rules-state.mjs'
 import { normalizeLand } from './card-definition.mjs'
 import { counterAddedEvent } from './counter-helpers.mjs'
+import { enteringPermanentLostEntryAbilities } from './entering-characteristics.mjs'
 import { matchesObject } from './filters.mjs'
 import { payableLife } from './spell-cast-helpers.mjs'
 import { isPlayedLand } from './damage-history.mjs'
@@ -108,8 +109,10 @@ export function applyLandEntries(seats, turnState, events) {
       || events.some((item) => item?.type === 'land-played' && item.playedByEffect !== true && item.cardId === card.id)) continue
     const definition = getLandRulesDefinition(card)
     if (!definition) continue
+    before ??= seats.map((item) => ({ ...item, battlefieldCards: (item.battlefieldCards ?? []).filter((other) => !together.has(other.id)) }))
+    // CR 614.12 & CR 305.7: pre-existing Blood Moon / Harbinger / Magus / Blood Sun / Alpine Moon suppresses printed land ETB replacements.
+    if (enteringPermanentLostEntryAbilities(before, turnState, card, seat.id, { enteringIds: together })) continue
     if (card.rotation !== 90) {
-      before ??= seats.map((item) => ({ ...item, battlefieldCards: (item.battlefieldCards ?? []).filter((other) => !together.has(other.id)) }))
       const tapped = getLandEntryTapped(before, seat.id, card, undefined, undefined, undefined, undefined, undefined, turnState)
       const choice = tapped === null ? OPEN_CHOICES[definition.entry?.kind] : undefined
       if (choice) handledEntries.set(event, choice)
@@ -139,8 +142,11 @@ const SACRIFICES = {
 
 // T2-B2: Vesuva (`copyLandFromBattlefield`) and Echoing Deeps (`copyLandFromGraveyard`) entering without being played (614.1c, 707.9).
 export function landCopyChoiceSteps(seats, turnState, found, event, bind) {
-  const { card } = found
+  const { card, seat } = found
   if (!isLand(card) || isFaceDown(card) || isPlayedLand(card)) return null
+  if (turnState && enteringPermanentLostEntryAbilities(seats, turnState, card, seat?.id, { enteringIds: new Set([card.id, ...(event.enteredWith ?? [])]) })) {
+    return null
+  }
   const kind = (getLandRulesDefinition(card) ?? getCardLandRulesDefinition(card))?.entry?.kind
   if (kind !== 'copyLandFromBattlefield' && kind !== 'copyLandFromGraveyard') return null
   const name = String(card.name ?? 'This land').slice(0, 120)
@@ -179,6 +185,8 @@ export function markLandEntryAsked(event) {
 export function landEntrySteps(seats, turnState, found, event, bind) {
   const { card, seat } = found
   if (askedLandEntries.has(event) || !handledEntries.has(event) || !isLand(card) || isFaceDown(card) || isPlayedLand(card)) return []
+  const coEnteringIds = [card.id, ...(event.enteredWith ?? [])]
+  if (turnState && enteringPermanentLostEntryAbilities(seats, turnState, card, seat.id, { enteringIds: new Set(coEnteringIds) })) return []
   const definition = getLandRulesDefinition(card)
   if (!definition) return []
   const { onEntry = {} } = normalizeLand(definition)
@@ -186,10 +194,18 @@ export function landEntrySteps(seats, turnState, found, event, bind) {
   const steps = []
   for (const [field, { count, where, label }] of Object.entries(SACRIFICES)) {
     if (onEntry[field] !== true) continue
-    steps.push({ do: 'chooseObjects', chooser: 'you', bind: `${bind}cost`, min: 0, max: count,
-      prompt: `${name}: sacrifice ${label}, or it is put into its owner's graveyard.`, from: { ...where, controller: 'you', canBeSacrificed: true, excludeCard: card.id } },
-    { do: 'if', condition: { compare: { boundCards: `${bind}cost` }, is: 'eq', to: count }, then: [{ op: 'sacrifice', objects: { binding: `${bind}cost` } }],
-      else: [{ op: 'mark', mark: 'landEntryNotPaid', card: card.id }] })
+    const filter = { ...where, controller: 'you', canBeSacrificed: true, excludeCard: coEnteringIds }
+    const eligibleCount = (seat.battlefieldCards ?? []).filter((perm) =>
+      matchesObject({ seats, turnState, bindings: {}, subject: null, stackObject: { controllerSeatId: seat.id, sourceCardId: card.id } }, perm, seat, filter)).length
+    // CR 614.1a & CR 609.3: mandatory sacrifice-replacement lands must sacrifice `count` eligible lands when enough exist,
+    // and cannot sacrifice co-entering lands (CR 614.12).
+    if (eligibleCount < count) {
+      steps.push({ op: 'mark', mark: 'landEntryNotPaid', card: card.id })
+    } else {
+      steps.push({ do: 'chooseObjects', chooser: 'you', bind: `${bind}cost`, min: count, max: count,
+        prompt: `${name}: sacrifice ${label}.`, from: filter },
+      { op: 'sacrifice', objects: { binding: `${bind}cost` } })
+    }
   }
   // Another effect that has it enter tapped makes paying pointless.
   const choice = card.rotation === 90 && (doesOrbOfDreamsApply(seats, card.id) || entersTappedByStatic(seats, turnState, card)

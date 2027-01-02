@@ -421,8 +421,9 @@ export function placeSpellOnStackAndPayCosts(ctx) {
     source.manaSourceType === 'artifact').length
   const treasureManaSpent = spentLandMana.filter((source) =>
     source.fromTreasure === true).length
-  const jadeOrbDragonManaSpent = spentLandMana.some((source) =>
-    source.artifactManaEffect === 'jadeOrbDragon')
+  const jadeOrbDragonManaCount = spentLandMana.filter((source) =>
+    source.artifactManaEffect === 'jadeOrbDragon').length
+  const jadeOrbDragonManaSpent = jadeOrbDragonManaCount > 0
   if (treasureManaSpent > 0) {
     const cappedTreasure = Math.min(999, treasureManaSpent)
     if (response.stackObject) {
@@ -443,6 +444,7 @@ export function placeSpellOnStackAndPayCosts(ctx) {
     }
     if (jadeOrbDragonManaSpent) {
       response.stackObject.cardSnapshot.jadeOrbDragonManaSpent = true
+      response.stackObject.cardSnapshot.jadeOrbDragonManaCount = jadeOrbDragonManaCount
     }
   }
   if (borderpostLand) {

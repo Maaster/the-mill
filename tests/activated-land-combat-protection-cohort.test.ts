@@ -463,8 +463,10 @@ describe('combat-protection activated land cohort', () => {
     seats[0].battlefieldCards.push(declinedMountain)
     state.landPlayUsedThisTurn = false
     state.landPlaysThisTurn = 0
-    const declinedEntry = playBasicLand(seats, state, 1, thirdPost.id, { sacrificeLandCardIds: [] })
-    expect(declinedEntry).toMatchObject({ ok: true, destination: 'graveyard' })
+    expect(playBasicLand(seats, state, 1, thirdPost.id, { sacrificeLandCardIds: [] }).ok).toBe(false)
+    declinedMountain.rotation = 90
+    const noEligibleEntry = playBasicLand(seats, state, 1, thirdPost.id, { sacrificeLandCardIds: [] })
+    expect(noEligibleEntry).toMatchObject({ ok: true, destination: 'graveyard' })
     expect(seats[0].battlefieldCards.map((card) => card.id)).toContain(declinedMountain.id)
 
     const abilitySeats = createSeats()

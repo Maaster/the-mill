@@ -20,6 +20,7 @@ import { replacedCounterAmount } from '../rules-state/counter-replacements.mjs'
 import { resolveRadCounters } from '../rules-state/rules-mill.mjs'
 import {
   cardHasRule,
+  getCardRuleDefinition,
   getCardSpellDefinition,
   getCardTriggers,
   getCopiedTriggers,
@@ -210,7 +211,14 @@ export function applyBeginningOfStepEffects({
   if (nextStep === 'precombatMain') {
     const activeSeat = seats.find((seat) => seat.id === nextState.activeSeatId)
     for (const card of activeSeat?.battlefieldCards ?? []) {
-      if (!/\bSaga\b/i.test(card.type_line ?? '')) continue
+      const derived = deriveCardCharacteristics(card, nextState.continuousEffects ?? [], seats, nextState)
+      const [, subtypeLine = ''] = String(derived.typeLine ?? '').split(/\s+[—-]\s+/, 2)
+      // CR 505.4, CR 703.4f, CR 715.3c: only a Saga with one or more chapter abilities receives a lore counter.
+      if (!/\bSaga\b/i.test(subtypeLine)
+        || derived.abilitiesRemoved === true
+        || derived.rulesTextAbilitiesRemoved === true
+        || derived.landsAbilitiesExceptManaRemoved === true
+        || !(getCardRuleDefinition(card)?.sagaChapters?.length > 0)) continue
       const addedLore = replacedCounterAmount(seats, nextState, activeSeat, card, 'lore', 1, { notByEffect: true }).amount
       const beforeLore = Number.isSafeInteger(card.loreCounters) && card.loreCounters >= 0 ? card.loreCounters : 0
       card.loreCounters = Math.min(999, beforeLore + addedLore)

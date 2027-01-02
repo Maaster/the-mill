@@ -1246,7 +1246,7 @@ describe("c13a-authored-quantities", () => {
         const game = table((_copy, seats) => {
           const giant = seats[1].battlefieldCards.find((card: any) => card.id === 'giant-2')
           if (counters > 0) giant.plusOneCounters = counters - 1
-          if (counters > 0) giant.counters = { shield: 1 }
+          if (counters > 0) giant.counters = { charge: 1 }
         })
         game.seats[0].mainDeck.push(...Array.from({ length: 5 }, (_, index) => ({ ...structuredClone(cards.get('Island')), id: `more-${index}` })))
         expect(game.cast('Parting Thoughts', { targetCardId: 'giant-2' }).ok).toBe(true)

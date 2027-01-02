@@ -6,13 +6,8 @@ import { findBattlefieldCard, getLandRulesDefinition } from '../../../rules-char
 import { applyLandCopyCharacteristics } from '../../../rules-mana.mjs'
 import { findAvailableBattlefieldPosition, putPermanentCardOntoBattlefield } from '../../../rules-permanents.mjs'
 import {
-  adjustPermanentCounterForRules,
-  clearCardAttachments,
-  countBattlefieldExit,
-  markCardDiscardedThisTurn,
-  putPermanentIntoGraveyardForRules,
-  recordEntryCopyChoice,
-  sacrificePermanentForRules,
+  adjustPermanentCounterForRules, clearCardAttachments, countBattlefieldExit, markCardDiscardedThisTurn,
+  putPermanentIntoGraveyardForRules, recordEntryCopyChoice, sacrificePermanentForRules,
 } from '../../../rules-state.mjs'
 import { replacedCounterAmount } from '../../../rules-state/counter-replacements.mjs'
 import { putCardIntoGraveyard, returnCardToGraveyardUnmoved } from '../../../rules-state/graveyard-moves.mjs'
@@ -329,16 +324,14 @@ export const PROCEDURE_MARKS = {
     return undefined
   },
   riotChosen: (ctx, step) => {
-    // DF3: a creature that wasn't cast is already on the battlefield.
     const entered = typeof step.card === 'string' ? findBattlefieldCard(ctx.seats, step.card) : null
     if (entered) {
-      if (step.data?.choice === 'counter') adjustPermanentCounterForRules(entered.seat, entered.card, '+1/+1', 1, ctx.events)
-      else if (step.data?.choice === 'haste') entered.card.riotHasteUntilTurnEnd = true
+      const placed = step.data?.choice === 'counter' ? replacedCounterAmount(ctx.seats, ctx.turnState, entered.seat, entered.card, '+1/+1', 1).amount : 0
+      if (placed > 0) adjustPermanentCounterForRules(entered.seat, entered.card, '+1/+1', placed, ctx.events)
+      else if (['counter', 'haste'].includes(step.data?.choice)) entered.card.riotHasteUntilTurnEnd = true
       return undefined
     }
-    if (ctx.stackObject.cardSnapshot && ['counter', 'haste'].includes(step.data?.choice)) {
-      ctx.stackObject.cardSnapshot.riotChoice = step.data.choice
-    }
+    if (ctx.stackObject.cardSnapshot && ['counter', 'haste'].includes(step.data?.choice)) ctx.stackObject.cardSnapshot.riotChoice = step.data.choice
     return undefined
   },
   // PRE44: the starting chapter (data.chapter) of a Saga with read ahead that entered without being cast (702.155a): it has that many lore
@@ -575,15 +568,15 @@ export const PROCEDURE_MARKS = {
   // The controller reveals the hand card named by `card` (reason
   // data.reason).
   handCardRevealed: (ctx, step) => {
-    // LR6: with data.anyHand, the card may be in another player's hand ("that
-    // player reveals a card at random from their hand"); none is no reveal.
-    const seat = step.data?.anyHand === true
-      ? ctx.seats.find((item) => !item.isEliminated && item.handCards?.some((entry) => entry.id === step.card))
-      : ctx.seats.find((item) => item.id === ctx.stackObject.controllerSeatId && !item.isEliminated)
-    const card = seat?.handCards?.find((item) => item.id === step.card)
-    if (!card && step.data?.anyHand === true) return undefined
-    if (!card) return 'Reveal a creature card from your hand.'
-    ctx.events.push({ type: 'card-revealed', seatId: seat.id, cardId: card.id, name: card.name, reason: step.data?.reason })
+    const coEntering = Array.isArray(step.data?.coEnteringCardIds) ? step.data.coEnteringCardIds : []
+    const boundList = typeof step.cardFrom === 'string' && Array.isArray(ctx.bindings?.[step.cardFrom]) ? ctx.bindings[step.cardFrom] : null
+    const targetIds = boundList?.length ? boundList.map((e) => e?.cardId ?? e?.value).filter((id) => typeof id === 'string') : (typeof step.card === 'string' ? [step.card] : [])
+    for (const targetId of targetIds) {
+      const seat = step.data?.anyHand === true ? ctx.seats.find((s) => !s.isEliminated && s.handCards?.some((c) => c.id === targetId)) : ctx.seats.find((s) => s.id === ctx.stackObject.controllerSeatId && !s.isEliminated)
+      const card = seat?.handCards?.find((c) => c.id === targetId) ?? (coEntering.includes(targetId) ? seat?.battlefieldCards?.find((c) => c.id === targetId) : undefined)
+      if (!card) { if (step.data?.anyHand === true) continue; return 'Reveal a creature card from your hand.' }
+      ctx.events.push({ type: 'card-revealed', seatId: seat.id, cardId: card.id, name: card.name, reason: step.data?.reason })
+    }
     return undefined
   },
   // Coin of Fate: of the two creature cards exiled with data.sourceCardId,

@@ -29,6 +29,7 @@ export const state = {
   characteristicDefinitionOf: null,
   cardHasRuleLookup: null,
   cardRuleStaticsLookup: null,
+  landRulesDefinitionOf: null,
   // S3F: set by card-rules.mjs (the player statics read the battlefield): the static that forbids this source's activation, if any.
   activationLockOf: null,
   evaluatingBasePtQuantity: false,
@@ -52,6 +53,10 @@ export function registerCardHasRuleLookup(lookup) {
 
 export function registerCardRuleStaticsLookup(lookup) {
   state.cardRuleStaticsLookup = lookup
+}
+
+export function registerLandRulesDefinitionLookup(lookup) {
+  state.landRulesDefinitionOf = lookup
 }
 
 export function registerActivationLockLookup(lookup) {
@@ -272,7 +277,10 @@ export function getLandRulesDefinition(card) {
   if (Array.isArray(card?.landRulesDefinitions)) {
     return card.landRulesDefinitions[card.isTransformed === true ? 1 : 0] ?? null
   }
-  return card?.landRulesDefinition ?? null
+  if (card && Object.prototype.hasOwnProperty.call(card, 'landRulesDefinition')) {
+    return card.landRulesDefinition ?? null
+  }
+  return card ? (state.landRulesDefinitionOf?.(card) ?? null) : null
 }
 
 export function numericValue(value) {

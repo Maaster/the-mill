@@ -30,29 +30,37 @@ function getIntrinsicLandManaColors(card, seats, turnState) {
     .map(([, color]) => color)
 }
 
-function hasActiveAnyColorLandGrant(card, seats) {
+function hasActiveAnyColorLandGrant(card, seats, turnState) {
   if (!Array.isArray(seats) || !card?.id) return false
   const controller = seats.find((seat) =>
     seat.battlefieldCards?.some((permanent) => permanent.id === card.id))
   if (!controller) return false
   const lands = controller.battlefieldCards.filter((permanent) =>
-    /\bLand\b/i.test(getActiveCardFace(permanent)?.type_line?.split(/\s+[—-]\s+/, 2)[0] ?? ''))
+    !permanent.isPhasedOut
+    && /\bLand\b/i.test(deriveCardCharacteristics(permanent, turnState?.continuousEffects ?? [], seats, turnState ?? {}).typeLine.split(/\s+[—-]\s+/, 2)[0] ?? ''))
   const sourceGrantsAnyColor = controller.battlefieldCards.some((permanent) =>
-    (permanent.oracle_text ?? '').includes(
+    !permanent.isFlipped
+    && !permanent.isPhasedOut
+    && (permanent.oracle_text ?? '').includes(
       'Lands you control have "{T}: Add one mana of any color."',
-    ))
+    )
+    && abilityLoss(permanent, seats, turnState) === null)
   return sourceGrantsAnyColor || lands.length >= 6 && lands.some((permanent) =>
-    landHasRule(getLandRulesDefinition(permanent), 'grantsAnyColorManaToControlledLandsAtSix'))
+    landHasRule(getLandRulesDefinition(permanent), 'grantsAnyColorManaToControlledLandsAtSix')
+    && abilityLoss(permanent, seats, turnState) === null)
 }
 
-function hasActiveResonatingLuteGrant(card, seats) {
+function hasActiveResonatingLuteGrant(card, seats, turnState) {
   if (!Array.isArray(seats) || !card?.id) return false
   const controller = seats.find((seat) =>
     seat.battlefieldCards?.some((permanent) => permanent.id === card.id))
   return controller?.battlefieldCards.some((permanent) =>
-    (permanent.oracle_text ?? '').includes(
+    !permanent.isFlipped
+    && !permanent.isPhasedOut
+    && (permanent.oracle_text ?? '').includes(
       'Lands you control have "{T}: Add two mana of any one color. Spend this mana only to cast instant and sorcery spells."',
-    )) ?? false
+    )
+    && abilityLoss(permanent, seats, turnState) === null) ?? false
 }
 
 function landPlayConditionSatisfied(card, seats, turnState, condition) {
@@ -95,12 +103,14 @@ export function isNonManaAbilityProhibitedByChosenLandName(seats, sourceCard) {
 }
 
 export function getStaticAbilityActivationRestriction(seats, sourceCard, isManaAbility = false, turnState = {},
-  actorSeatId = undefined, { skipAbilityLoss = false, isLoyaltyAbility = false } = {}) {
+  actorSeatId = undefined, { skipAbilityLoss = false, skipRulesTextAbilityLoss = false, isLoyaltyAbility = false } = {}) {
   if (!sourceCard || !Array.isArray(seats)) return null
   const source = deriveCardCharacteristics(sourceCard, turnState.continuousEffects ?? [], seats, turnState)
   // A battlefield permanent that lost all its abilities has none to activate,
   // mana abilities included, except abilities granted by later effects in layer 6.
-  if (!skipAbilityLoss && (source.abilitiesRemoved === true || (source.rulesTextAbilitiesRemoved === true && !isManaAbility))
+  // CR 305.7: `rulesTextAbilitiesRemoved` only removes printed rules-text abilities, not abilities granted by other effects (e.g. Urza's Saga chapters).
+  if (!skipAbilityLoss
+    && (source.abilitiesRemoved === true || (source.rulesTextAbilitiesRemoved === true && !isManaAbility && !skipRulesTextAbilityLoss))
     && findBattlefieldCard(seats, sourceCard.id)) {
     return 'That permanent has lost all its abilities.'
   }
@@ -201,7 +211,21 @@ export function getLandManaOptions(card, seats = [], turnState, includeResonatin
   const loss = abilityLoss(card, seats, turnState)
   if (loss === 'all') return []
   if (card?.isForestLandFaceDown === true) return ['green']
-  if (loss === 'rulesText') return getIntrinsicLandManaColors(card, seats, turnState)
+  if (loss === 'rulesText') {
+    const intrinsic = getIntrinsicLandManaColors(card, seats, turnState)
+    const anyColorGrant = hasActiveAnyColorLandGrant(card, seats, turnState)
+    const resonatingLuteGrant = includeResonatingLuteGrant && hasActiveResonatingLuteGrant(card, seats, turnState)
+    const graveyardManaGrant = getActiveRiftstonePortalManaGrant(card, seats).map((s) => LAND_MANA_COLORS.get(s)).filter(Boolean)
+    const sagaColorless = card?.sagaGrantedLandAbilities?.includes('mana') ? ['colorless'] : []
+    const chosenNameColorless = hasActiveChosenNameColorlessGrant(card, seats) ? ['colorless'] : []
+    return [...new Set([
+      ...intrinsic,
+      ...sagaColorless,
+      ...graveyardManaGrant,
+      ...chosenNameColorless,
+      ...(anyColorGrant || resonatingLuteGrant ? ['white', 'blue', 'black', 'red', 'green'] : []),
+    ])]
+  }
   const face = getActiveCardFace(card)
   if (typeof face?.type_line !== 'string' || card.isFlipped === true
     || !/\bLand\b/i.test(face.type_line.split(/\s+[—-]\s+/, 2)[0])) return []
@@ -210,15 +234,15 @@ export function getLandManaOptions(card, seats = [], turnState, includeResonatin
     && !card.sagaGrantedLandAbilities?.includes(definition.requiresSagaGrant)) return []
   if (definition?.producesCircledColors === true) {
     const circled = getCircledManaColorNames(card)
-    const anyColorGrant = hasActiveAnyColorLandGrant(card, seats)
-    const resonatingLuteGrant = includeResonatingLuteGrant && hasActiveResonatingLuteGrant(card, seats)
+    const anyColorGrant = hasActiveAnyColorLandGrant(card, seats, turnState)
+    const resonatingLuteGrant = includeResonatingLuteGrant && hasActiveResonatingLuteGrant(card, seats, turnState)
     const graveyardManaGrant = getActiveRiftstonePortalManaGrant(card, seats).map((s) => LAND_MANA_COLORS.get(s)).filter(Boolean)
     const intrinsicColors = getIntrinsicLandManaColors(card, seats, turnState)
     return [...new Set([...circled, ...graveyardManaGrant, ...intrinsicColors, ...(anyColorGrant || resonatingLuteGrant ? ['white', 'blue', 'black', 'red', 'green'] : [])])]
   }
-  const anyColorGrant = hasActiveAnyColorLandGrant(card, seats)
+  const anyColorGrant = hasActiveAnyColorLandGrant(card, seats, turnState)
   const resonatingLuteGrant = includeResonatingLuteGrant
-    && hasActiveResonatingLuteGrant(card, seats)
+    && hasActiveResonatingLuteGrant(card, seats, turnState)
   const graveyardManaGrant = getActiveRiftstonePortalManaGrant(card, seats)
   const parsedMana = definition?.productions?.flatMap((production) =>
     landPlayConditionSatisfied(card, seats, turnState, production.landPlayCondition)
@@ -282,7 +306,23 @@ export function getLandManaAbilityOptions(card, seats = [], turnState) {
   if (loss === 'all') return []
   if (card?.isForestLandFaceDown === true) return [{ colors: ['green'] }]
   if (loss === 'rulesText') {
-    return getIntrinsicLandManaColors(card, seats, turnState).map((color) => ({ colors: [color] }))
+    const baseColors = [...new Set([
+      ...getIntrinsicLandManaColors(card, seats, turnState),
+      ...(card?.sagaGrantedLandAbilities?.includes('mana') ? ['colorless'] : []),
+      ...getActiveRiftstonePortalManaGrant(card, seats).map((s) => LAND_MANA_COLORS.get(s)).filter(Boolean),
+      ...(hasActiveChosenNameColorlessGrant(card, seats) ? ['colorless'] : []),
+      ...(hasActiveAnyColorLandGrant(card, seats, turnState) ? ['white', 'blue', 'black', 'red', 'green'] : []),
+    ])]
+    const opts = baseColors.map((color) => ({ colors: [color] }))
+    if (hasActiveResonatingLuteGrant(card, seats, turnState)) {
+      opts.push({
+        colors: ['white', 'blue', 'black', 'red', 'green'],
+        manaChoice: 'color',
+        amount: 2,
+        spellRestriction: 'instant-or-sorcery',
+      })
+    }
+    return opts
   }
   const definition = normalizeLand(getLandRulesDefinition(card))
   if (!definition) {
@@ -299,8 +339,8 @@ export function getLandManaAbilityOptions(card, seats = [], turnState) {
     && !card.sagaGrantedLandAbilities?.includes(definition.requiresSagaGrant)) return []
   if (definition?.producesCircledColors === true) {
     const circled = getCircledManaColorNames(card)
-    const anyColorGrant = hasActiveAnyColorLandGrant(card, seats)
-    const resonatingLuteGrant = hasActiveResonatingLuteGrant(card, seats)
+    const anyColorGrant = hasActiveAnyColorLandGrant(card, seats, turnState)
+    const resonatingLuteGrant = hasActiveResonatingLuteGrant(card, seats, turnState)
     const graveyardManaGrant = getActiveRiftstonePortalManaGrant(card, seats).map((s) => LAND_MANA_COLORS.get(s)).filter(Boolean)
     const intrinsicColors = getIntrinsicLandManaColors(card, seats, turnState)
     const allColors = [...new Set([...circled, ...graveyardManaGrant, ...intrinsicColors, ...(anyColorGrant || resonatingLuteGrant ? ['white', 'blue', 'black', 'red', 'green'] : [])])]
@@ -665,7 +705,7 @@ export function getLandManaAbilityOptions(card, seats = [], turnState) {
     options = getLandManaOptions(card, seats, turnState, false)
       .map((color) => ({ colors: [color] }))
   }
-  const grantedOptions = hasActiveAnyColorLandGrant(card, seats)
+  const grantedOptions = hasActiveAnyColorLandGrant(card, seats, turnState)
     ? ['white', 'blue', 'black', 'red', 'green']
       .filter((color) => !options.some((option) =>
         option.colors.length === 1 && option.colors[0] === color))
@@ -695,7 +735,7 @@ export function getLandManaAbilityOptions(card, seats = [], turnState) {
     ...caveColorOptions,
     ...graveyardManaOptions,
     ...intrinsicOptions,
-    ...(hasActiveResonatingLuteGrant(card, seats)
+    ...(hasActiveResonatingLuteGrant(card, seats, turnState)
       ? [{
         colors: ['white', 'blue', 'black', 'red', 'green'],
         manaChoice: 'color',

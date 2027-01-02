@@ -5,6 +5,7 @@ import {
 import { describeActivatedAbilityLabel } from '../card-rules/summaries.mjs'
 import { exilePlaySeatIds } from '../rules-casting/client-cast.mjs'
 import { describeCostPart } from '../engine/cost-labels.mjs'
+import { enteringPermanentLostEntryAbilities } from '../engine/entering-characteristics.mjs'
 import { withClientDivideAmounts } from '../rules-targeting/target-inference.mjs'
 import { getManaPayment } from '../rules-mana.mjs'
 import { withTaxedManaAbilityCosts } from '../engine/activation-cost-helpers.mjs'
@@ -40,7 +41,21 @@ export function getSupportedLandRulesMetadata(card, turnState, zone = 'battlefie
   const activatedCardDefinition = getCardActivatedAbilityDefinition(card, seats, { turnState })
   const basicLandManaColor = getBasicLandManaColor(card)
   if (!definition && !basicLandManaColor && !activatedCardDefinition) return {}
-  const landEntryChoice = definition?.entry?.kind === 'payLifeOrTapped'
+  const ownerSeatId = Number.isSafeInteger(card?.ownerSeatId)
+    ? card.ownerSeatId
+    : seats.find((seat) =>
+      (seat.handCards ?? []).some((c) => c.id === card?.id)
+      || (seat.graveyardCards ?? []).some((c) => c.id === card?.id)
+      || (seat.exileCards ?? []).some((c) => c.id === card?.id)
+      || (seat.battlefieldCards ?? []).some((c) => c.id === card?.id))?.id ?? null
+  const entrySuppressed = zone !== 'battlefield'
+    && turnState
+    && Array.isArray(seats)
+    && seats.length > 0
+    && Number.isSafeInteger(ownerSeatId)
+    && enteringPermanentLostEntryAbilities(seats, turnState, landRulesCard, ownerSeatId)
+  const landEntryChoice = entrySuppressed ? undefined
+    : definition?.entry?.kind === 'payLifeOrTapped'
     && definition.chooseBasicLandTypeOnEntry === true
     ? { kind: 'chooseBasicLandTypePayLife', payLife: definition.entry.amount }
     : definition?.entry?.kind === 'payLifeOrTapped'

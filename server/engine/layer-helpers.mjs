@@ -35,13 +35,13 @@ export function applySupertypeChange(derived, operation) {
   return false
 }
 
-// CR 305.7: setting one or more basic land types removes all existing basic land
-// types and rules-text abilities, granting only the new basic land types' mana abilities.
+// CR 305.7 & CR 205.3i: setting one or more basic land types removes all existing
+// land types (basic and nonbasic) and rules-text abilities, keeping non-land subtypes (such as Saga).
 export function applyBasicLandSubtypes(derived, subtypes) {
   if (!Array.isArray(subtypes) || subtypes.length === 0 || !/\bLand\b/i.test(derived.typeLine)) return false
   const [cardTypes, subtypeLine = ''] = derived.typeLine.split(/\s+[—-]\s+/, 2)
   const kept = subtypeLine.split(/\s+/).filter((subtype) =>
-    subtype && !BASIC_LAND_TYPE_SET.has(subtype.toLocaleLowerCase('en')))
+    subtype && !ALL_LAND_TYPE_SET.has(subtype.toLocaleLowerCase('en')))
   for (const subtype of subtypes) {
     if (typeof subtype === 'string' && BASIC_LAND_TYPE_SET.has(subtype.trim().toLocaleLowerCase('en'))) {
       kept.push(subtype.trim())

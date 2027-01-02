@@ -186,10 +186,19 @@ function getBattlefieldTriggeredAbilitiesLegacy(seats, events = [], turnState = 
         })()
         : []
       const grantedTriggers = new Set([...effectGrantedTriggers, ...staticGrantedTriggers])
-      const ownAbilitiesLost = leftWithoutOwnAbilities(card, events, turnState) || bloodSunSuppressesLand
+      const isCurrentBattlefieldObject = sourceZone === undefined && battlefieldCardIds.has(card.id)
+      const ownAbilitiesLost = (!isCurrentBattlefieldObject && leftWithoutOwnAbilities(card, events, turnState))
+        || bloodSunSuppressesLand
       const printedTriggers = Array.isArray(definition?.triggeredAbilities) || Array.isArray(card.copiedTriggeredAbilities)
         || staticGrantedTriggers.length > 0 || shapeshifterCopiedTriggers.length > 0
-        ? [...[...getCardTriggers(card), ...copiedTriggers, ...shapeshifterCopiedTriggers].filter((ability) => !ownAbilitiesLost || worksFromNewZone(ability)),
+        ? [...[...getCardTriggers(card), ...copiedTriggers, ...shapeshifterCopiedTriggers].filter((ability) => {
+          if (ownAbilitiesLost && !worksFromNewZone(ability)) return false
+          if (isCurrentBattlefieldObject
+            && ability.event?.type !== 'permanent-entered'
+            && leftWithoutOwnAbilities(card, events, turnState)
+            && !worksFromNewZone(ability)) return false
+          return true
+        }),
           ...effectGrantedTriggers, ...staticGrantedTriggers]
           .filter((ability) => ability.wardTrigger !== true
             || !(sourceZone === undefined

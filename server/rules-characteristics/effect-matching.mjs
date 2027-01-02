@@ -484,7 +484,7 @@ export function createEffectApplies(ctx) {
     if (effect.requiredSourceChosenColor) {
       const source = findBattlefieldCard(seats, effect.sourceCardId)
       if (!source?.card.chosenManaColor
-        || !derived.colors.includes(source.card.chosenManaColor)) return false
+        || !colorsInclude(derived.colors, source.card.chosenManaColor)) return false
     }
     if (effect.requiredSourceChosenCreatureType) {
       const source = findBattlefieldCard(seats, effect.sourceCardId)

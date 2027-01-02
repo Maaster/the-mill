@@ -103,8 +103,20 @@ export function validateLandManaActivation(
       || requestedManaOptionIndex < 0 || requestedManaOptionIndex >= manaAbilityOptions.length)) {
     return { ok: false, error: 'Choose a mana option that land can produce.' }
   }
+  const hasExtraActivationCost = (option) => Boolean(
+    option.lifeCost || option.manaCost || option.manaCostAlternatives || option.energyCost || option.damage
+    || option.sacrificeSource || option.sacrificeCreatureForMana || option.sacrificeSubtypeForMana
+    || option.tapCreatureForMana || option.exileGraveyardCardCount !== undefined
+    || option.removeChargeCounter || option.removeDepletionCounter || option.removeMiningCounter || option.rhysticPayment,
+  )
+  const freeColorOptionIndex = typeof requestedManaColor === 'string'
+    ? manaAbilityOptions.findIndex((option) =>
+      option.colors.includes(requestedManaColor) && !hasExtraActivationCost(option))
+    : -1
   const colorOptionIndex = typeof requestedManaColor === 'string'
-    ? manaAbilityOptions.findIndex((option) => option.colors.includes(requestedManaColor))
+    ? (freeColorOptionIndex >= 0
+      ? freeColorOptionIndex
+      : manaAbilityOptions.findIndex((option) => option.colors.includes(requestedManaColor)))
     : -1
   if (typeof requestedManaColor === 'string' && colorOptionIndex < 0) {
     return { ok: false, error: 'Choose a mana color that land can produce.' }
@@ -116,7 +128,7 @@ export function validateLandManaActivation(
   const manaOption = manaAbilityOptions[manaOptionIndex]
   if (requestedManaColor !== undefined && requestedManaOptionIndex !== undefined
     && !['controlledPermanentColor', 'color'].includes(manaOption.manaChoice)
-    && colorOptionIndex !== requestedManaOptionIndex) {
+    && !manaOption.colors.includes(requestedManaColor)) {
     return { ok: false, error: 'Choose one mana option for this land.' }
   }
   if (manaOption.manaChoice === 'controlledPermanentColor') {
@@ -191,7 +203,8 @@ export function validateLandManaActivation(
     seats,
     turnState,
   )
-  if (manaOption.requiresNoSummoningSickness === true
+  if ((manaOption.requiresNoSummoningSickness === true
+    || (manaOption.tapCost !== false && isCreature(card, cardCharacteristics)))
     && card.enteredTurnNumber === turnState.turnNumber
     && !cardCharacteristics.keywords.some((keyword) =>
       typeof keyword === 'string' && keyword.toLocaleLowerCase('en') === 'haste')) {

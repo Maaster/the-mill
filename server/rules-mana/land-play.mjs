@@ -13,6 +13,7 @@ import { markSeatLostLifeThisTurn, startSeatEngines } from '../rules-state.mjs'
 import { getCounterAmount } from '../rules-state/rules-counters.mjs'
 import { replacedCounterAmount } from '../rules-state/counter-replacements.mjs'
 import { doesOrbOfDreamsApply, entersTappedByStatic, getCardSpell, getPlayerStatics } from '../card-rules.mjs'
+import { enteringPermanentLostEntryAbilities } from '../engine/entering-characteristics.mjs'
 import { entersTappedByPlayerEffect, entersUntappedByStatic } from '../engine/land-entries.mjs'
 import { placePrintedEntryCounters } from '../engine/entry-counters.mjs'
 import { getLandManaOptionsForGame } from './mana-payment.mjs'
@@ -132,12 +133,17 @@ export function playBasicLand(seats, turnState, actorSeatId, cardId, position = 
     sourceCards,
     sourceIndex,
     card,
-    landDefinition,
+    landDefinition: rawLandDefinition,
     topOfLibraryLandGrant,
     staticGraveyardLandGrant,
     cardGraveyardLandEntersTapped,
     landImpulseEntersTapped,
   } = resolved
+  const entryAbilitiesLost = !beginWithLuckCounter
+    && enteringPermanentLostEntryAbilities(seats, turnState, card, actorSeatId)
+  const landDefinition = entryAbilitiesLost && rawLandDefinition
+    ? { ...rawLandDefinition, entry: { kind: 'untapped' }, onEntry: {} }
+    : rawLandDefinition
 
   const manaOptions = getLandManaOptionsForGame(card, seats)
   if (landDefinition?.onEntry.chooseColor === true
@@ -233,7 +239,7 @@ export function playBasicLand(seats, turnState, actorSeatId, cardId, position = 
   if (hasUsedAllLandPlays(turnState, seats, actorSeatId)) {
     return { ok: false, error: 'You have already played a land this turn.' }
   }
-  const hasSupportedRule = Boolean(landDefinition || getBasicLandManaColor(card))
+  const hasSupportedRule = Boolean(rawLandDefinition || getBasicLandManaColor(card))
   const revealCardId = position.revealCardId
   const landEntryTapped = getLandEntryTapped(
     seats,
@@ -344,7 +350,6 @@ export function playBasicLand(seats, turnState, actorSeatId, cardId, position = 
       position.chosenBasicLandType,
     ])].join(' ')}`
   }
-  placePrintedEntryCounters(seats, turnState, seat, enteredCard)
   delete enteredCard.sagaGrantedLandAbilities
   const copyLandZone = landDefinition?.entry?.kind === 'copyLandFromBattlefield'
     ? 'battlefieldCards'
@@ -359,6 +364,7 @@ export function playBasicLand(seats, turnState, actorSeatId, cardId, position = 
     applyLandCopyCharacteristics(enteredCard, copyLandCard, landDefinition?.entry?.kind === 'copyLandFromGraveyard')
   }
   const entryCounterEvents = []
+  placePrintedEntryCounters(seats, turnState, seat, enteredCard, entryCounterEvents)
   if (sourceZone === 'landImpulse' || sourceZone === 'ubaMask') {
     entryCounterEvents.push({
       type: 'land-played',
@@ -388,7 +394,10 @@ export function playBasicLand(seats, turnState, actorSeatId, cardId, position = 
     || entersTappedByPlayerEffect(seats, turnState, enteredCard) || landImpulseEntersTapped || cardGraveyardLandEntersTapped)) {
     enteredCard.rotation = 90
   }
-  if (normalizeLand(enteredCard.landRulesDefinition ?? landDefinition)?.onEntry.startsEngines === true) {
+  const effectiveNormalizedLand = entryAbilitiesLost
+    ? null
+    : normalizeLand(enteredCard.landRulesDefinition ?? landDefinition)
+  if (effectiveNormalizedLand?.onEntry.startsEngines === true) {
     startSeatEngines(seat)
   }
   if (lifePaid > 0) {

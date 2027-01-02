@@ -1,11 +1,12 @@
-import { landHasRule, normalizeTrigger } from '../engine/card-definition.mjs'
+import { landHasRule, normalizeLand, normalizeTrigger } from '../engine/card-definition.mjs'
 import {
   createTokensProgram,
   optionalManaPaymentProgram,
   sacrificeProgram,
   searchLibraryProgram,
 } from '../engine/common-programs.mjs'
-import { deriveCardCharacteristics, findBattlefieldCard, isCreature } from '../rules-characteristics.mjs'
+import { deriveCardCharacteristics, findBattlefieldCard, getLandRulesDefinition, hasLostAllAbilities, isCreature } from '../rules-characteristics.mjs'
+import { getCounterAmount } from '../rules-state/rules-counters.mjs'
 import { controllerDrawInstruction, textTriggersOf } from './surfaces.mjs'
 
 export function getArtifactMovementTriggers(card, controllerSeatId, sourceZone, events) {
@@ -109,12 +110,20 @@ export function collectLandAndEntryTriggers({
   sourceZone,
   turnState,
 }) {
+  const landDef = normalizeLand(getLandRulesDefinition(card))
+  const landAbilitiesRaw = landDef?.triggers ?? landDef?.triggeredAbilities ?? []
   if (sourceZone === 'graveyard'
-    || (definition && !(card.landRulesDefinition?.triggeredAbilities?.length > 0)
+    || (definition && !(landAbilitiesRaw.length > 0)
       && !textTriggersOf(card).artifactEnter)) {
     return
   }
-  const landTrigger = normalizeTrigger(card.landRulesDefinition?.triggeredAbility)
+  const landChars = sourceZone === undefined
+    ? deriveCardCharacteristics(card, turnState?.continuousEffects ?? [], seats, turnState)
+    : null
+  const landLostAbilities = sourceZone === undefined
+    && (hasLostAllAbilities(card, seats, turnState) || landChars?.landsAbilitiesExceptManaRemoved === true)
+  if (landLostAbilities) return
+  const landTrigger = normalizeTrigger(landDef?.triggeredAbility)
   if (landTrigger
     && /\bLand\b/i.test(card.type_line ?? '')
     && events.some((event) =>
@@ -125,7 +134,7 @@ export function collectLandAndEntryTriggers({
         || event.enteredTapped === false
         || event.enteredTapped === undefined && (card.rotation ?? 0) === 0)
       && (landTrigger.requires.tappedSource !== true || card.rotation === 90))) {
-    const triggerControllerSeatId = landHasRule(card.landRulesDefinition, 'rainbowValeEndStepTransfer')
+    const triggerControllerSeatId = landHasRule(landDef, 'rainbowValeEndStepTransfer')
       && Number.isSafeInteger(card.rainbowValeControlTransferControllerSeatId)
       ? card.rainbowValeControlTransferControllerSeatId
       : seatId
@@ -141,10 +150,28 @@ export function collectLandAndEntryTriggers({
           : instruction),
     })
   }
-  for (const landAbility of (card.landRulesDefinition?.triggeredAbilities ?? []).map((trigger) => normalizeTrigger(trigger))) {
+  for (const landAbility of landAbilitiesRaw.map((trigger) => normalizeTrigger(trigger))) {
     const sourceIsCreature = landAbility.requires.creatureSource !== true
-      || isCreature(card, deriveCardCharacteristics(card, turnState.continuousEffects ?? [], seats, turnState))
-    if (!sourceIsCreature || !events.some((event) => {
+      || isCreature(card, landChars ?? deriveCardCharacteristics(card, turnState.continuousEffects ?? [], seats, turnState))
+    if (!sourceIsCreature) continue
+    // CR 603.8: "When Dark Depths has no ice counters on it..." is a state-triggered ability:
+    // it triggers whenever the permanent is on the battlefield with 0 of that counter and no instance is already on the stack.
+    if (sourceZone === undefined
+      && landAbility.event.type === 'counter-removed'
+      && landAbility.event.counterRemaining === 0
+      && typeof landAbility.event.counterType === 'string') {
+      if (getCounterAmount(card, landAbility.event.counterType) === 0) {
+        abilities.push({
+          ...landAbility,
+          event: { type: 'state-check' },
+          sourceCardId: card.id,
+          sourceCardSnapshot: card,
+          controllerSeatId: seatId,
+        })
+      }
+      continue
+    }
+    if (!events.some((event) => {
       if (event.type !== landAbility.event.type) return false
       if (landAbility.event.counterType
         && event.counterType?.toLocaleLowerCase('en')

@@ -123,22 +123,23 @@ export function evaluateCondition(ctx, condition) {
     return (entry?.colors ?? []).some((color) => String(color).toUpperCase() === condition.spellHasColor.color)
   }
   if (condition.castFrom !== undefined) {
-    const zone = ctx.stackObject?.kind === 'spell' && ctx.stackObject.spellCopy !== true ? ctx.stackObject.castFromZone : undefined
+    const spell = ctx.stackObject
+    const zone = spell?.kind === 'spell' && spell.spellCopy !== true ? spell.castFromZone : undefined
+    const fromOwnHand = zone === 'hand'
+      && (!Number.isSafeInteger(spell?.castOriginSeatId) || spell.castOriginSeatId === spell.controllerSeatId)
     // O9A: from exile: a foretold card, or a permission that casts from exile (the zone recorded with the cast, R1B).
     if (condition.castFrom === 'exile') {
-      const spell = ctx.stackObject
       return spell?.kind === 'spell' && spell.spellCopy !== true
         && (spell.castOriginZone === 'exile' || spell.sourceZone === 'foretell' || spell.sourceZone === 'exile')
     }
     if (condition.castFrom === 'escape') {
-      const spell = ctx.stackObject
       return spell?.kind === 'spell' && spell.spellCopy !== true && spell.sourceZone === 'escape'
     }
     if (condition.castFrom === 'mayhem') {
-      const spell = ctx.stackObject
       return spell?.kind === 'spell' && spell.spellCopy !== true && spell.sourceZone === 'mayhem'
     }
-    return condition.castFrom === 'notHand' ? zone !== undefined && zone !== 'hand' : zone === condition.castFrom
+    if (condition.castFrom === 'hand') return fromOwnHand
+    return condition.castFrom === 'notHand' ? zone !== undefined && !fromOwnHand : zone === condition.castFrom
   }
   if (condition.wasForetold !== undefined) {
     return ctx.stackObject?.kind === 'spell' && ctx.stackObject.spellCopy !== true && ctx.stackObject.sourceZone === 'foretell'

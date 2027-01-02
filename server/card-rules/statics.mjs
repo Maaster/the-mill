@@ -521,22 +521,28 @@ export function doesOrbOfDreamsApply(seats, enteringCardId) {
     && cardHasRule(card, 'permanentsEnterTapped') === true))
 }
 
+import { buildEnteringBattlefieldContext } from '../engine/entering-characteristics.mjs'
 // "<Permanents> enter tapped" statics (ET1): whether one applies to `card`, a
 // permanent just put onto the battlefield. They apply when they already exist
-// as it enters: not from a permanent entering at the same time (614.12).
+// as it enters: not from a permanent entering at the same time, and taking the
+// entering permanent's own static continuous effects into account (CR 614.12).
 export function entersTappedByStatic(seats, turnState, card, enteringIds = new Set([card.id])) {
-  const effects = (turnState?.continuousEffects ?? []).filter((effect) =>
+  const controllerSeatId = seats.find((seat) => (seat.battlefieldCards ?? []).some((entry) => entry.id === card.id))?.id
+  const enteringCtx = buildEnteringBattlefieldContext(seats, turnState, card, controllerSeatId, {
+    enteringIds,
+    includeOwnStatics: true,
+  })
+  const effects = enteringCtx.effects.filter((effect) =>
     effect.operation?.type !== 'entersTapped'
     || !enteringIds.has(effect.sourceCardId)
     // A5D: a permanent's own conditional "enters tapped if ..." applies to itself as it enters.
     || effect.targetSelector === 'sourcePermanent' && effect.sourceCardId === card.id)
-  const controllerSeatId = seats.find((seat) => (seat.battlefieldCards ?? []).some((entry) => entry.id === card.id))?.id
   const ownEntersTapped = (storedSurfaces(card).rule?.continuousEffects ?? [])
     .filter((effect) => effect.operation?.type === 'entersTapped' && effect.targetSelector === 'sourcePermanent')
     .map((effect, index) => ({ ...effect, id: `own-enters-tapped:${card.id}:${index}`, sourceCardId: card.id, controllerSeatId, duration: 'whileSourceOnBattlefield' }))
   const combined = ownEntersTapped.length ? [...effects, ...ownEntersTapped] : effects
   return combined.some((effect) => effect.operation?.type === 'entersTapped')
-    && deriveCardCharacteristics(card, combined, seats, turnState).entersTapped === true
+    && deriveCardCharacteristics(card, combined, enteringCtx.seats, enteringCtx.turnState).entersTapped === true
 }
 
 export function getBattlefieldReplacementEffects(seats, turnState = null) {

@@ -208,7 +208,7 @@ export function putPermanentCardOntoBattlefield(seats, turnState, seat, card, ev
   card.battlefieldTimestamp = entryTs
   turnState.nextEffectTimestamp = entryTs + 1
   delete card.sagaGrantedLandAbilities
-  const chapter = placePrintedEntryCounters(seats, turnState, seat, card)
+  const chapter = placePrintedEntryCounters(seats, turnState, seat, card, events)
   card.x = position.x
   card.y = position.y
   seat.battlefieldCards ??= []
@@ -232,6 +232,7 @@ export function putPermanentCardOntoBattlefield(seats, turnState, seat, card, ev
     scryfallUri: card.scryfall_uri,
     typeLine: card.type_line,
     ...(fromZone === 'exile' ? { enteredFromZone: 'exile' } : {}),
+    ...(typeof fromZone === 'string' ? { [Symbol.for('mtg.enteredFromZone')]: fromZone } : {}),
     ...chapter,
     keywords: card.keywords ?? [],
     keywordValues: card.keywordValues,

@@ -465,7 +465,7 @@ describe('token creation, vehicle/prepared actions, and land manipulation lands'
     expect(resolvePendingKeywordChoice([seat], state, seat.id, { value: 'Island' }).ok).toBe(true)
     expect(state.stack).toHaveLength(0)
     expect(deriveCardCharacteristics(target, state.continuousEffects, [seat], state).typeLine)
-      .toBe('Land — Desert Island')
+      .toBe('Land — Island')
     expect(getLandManaOptions(target, [seat], state)).toContain('blue')
   })
 })

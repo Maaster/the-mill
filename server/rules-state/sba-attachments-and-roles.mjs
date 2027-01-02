@@ -17,6 +17,7 @@ import { canAuraEnchantPlayer } from '../engine/auras.mjs'
 import { getCardSpell } from '../card-rules.mjs'
 import { STATED_EFFECT_DURATIONS, replacementBoundToCard } from './effect-schemas.mjs'
 import {
+  awaitsEntryCopyChoice,
   clearCardAttachments,
   destroyUmbraArmorAura,
   countBattlefieldExit,
@@ -180,8 +181,12 @@ export function checkAttachmentAndRoleStateBasedActions({
         }
         // AP1: an Aura attached to a player who left the game, who has protection
         // from everything, or (Enchant opponent) who is now its controller (704.5m).
+        // CR 614.12 / 707.9: wait until an entering clone's copy choice is made (e.g. Mirrormade returned by Lynde).
         if (Number.isSafeInteger(equipment.attachedToSeatId) && typeof equipment.attachedToCardId !== 'string') {
-          if (!canAuraEnchantPlayer(seats, turnState, equipment, equipment.attachedToSeatId, seat.id)) aurasToPutInGraveyard.push(equipment.id)
+          if (!awaitsEntryCopyChoice(equipment)
+            && !canAuraEnchantPlayer(seats, turnState, equipment, equipment.attachedToSeatId, seat.id)) {
+            aurasToPutInGraveyard.push(equipment.id)
+          }
           continue
         }
         // P6.3E / P6.5E: Aura enchanting a card in a graveyard (704.5m — Spellweaver Volute, Animate Dead, Dance of the Dead).

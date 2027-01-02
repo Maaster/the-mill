@@ -7,7 +7,7 @@ import { emblemAsCardSnapshot, findSeatEmblem, getLoyaltyCostDelta, isGraveyardA
 import { getEnchantedPermanentControllerSeatId, getWitheringWispsMaxActivations, getWitheringWispsUsedCount } from '../engine/domains/trigger-and-counter-statics.mjs'
 import { hasEnchantedTapAbilityLock, isSenTripletsLockedPlayer } from '../engine/domains/choices-and-players.mjs'
 import { hasCantActivateGraveyardAbilities, isAbeyanceLocked } from '../engine/domains/zone-statics-and-locks.mjs'
-import { deriveCardCharacteristics, findBattlefieldCard, getLandRulesDefinition, hasCreatureSubtype, isCreature, isNonManaAbilityProhibitedByChosenLandName, getStaticAbilityActivationRestriction, hasLostAllAbilities } from '../rules-characteristics.mjs'
+import { abilityLoss, deriveCardCharacteristics, findBattlefieldCard, getLandRulesDefinition, hasCreatureSubtype, isCreature, isNonManaAbilityProhibitedByChosenLandName, getStaticAbilityActivationRestriction, hasLostAllAbilities } from '../rules-characteristics.mjs'
 import { cardHasRule, getCardRuleDefinition, getCardSpell, getCardActivatedAbilities, getCardActivatedAbilityDefinition, getCardLandRulesDefinition } from '../card-rules.mjs'
 import { getCounterAmount, getCounterProperty } from '../rules-state/rules-counters.mjs'
 import { activationRestrictionFailure } from '../engine/activation-cost-helpers.mjs'
@@ -139,7 +139,10 @@ function validateActivationEligibility(seats, turnState, actorSeatId, card, abil
     return { error: 'That permanent has no abilities while its suppressor remains tapped.' }
   }
   const isStaticGranted = typeof ability?.grantedByStaticCardId === 'string'
-  if (!isStaticGranted && findBattlefieldCard(seats, card.id) && hasLostAllAbilities(card, seats, turnState)) {
+  const isSagaGranted = Boolean(ability?.restrictions?.sagaGrant
+    && card?.sagaGrantedLandAbilities?.includes(ability.restrictions.sagaGrant))
+  const loss = findBattlefieldCard(seats, card.id) ? abilityLoss(card, seats, turnState) : null
+  if (!isStaticGranted && (loss === 'all' || (loss === 'rulesText' && !isSagaGranted))) {
     return { error: 'That permanent has lost all its abilities.' }
   }
   const untilNextTurn = card.activatedAbilitiesDisabledUntilNextTurn
@@ -187,7 +190,11 @@ function validateActivationEligibility(seats, turnState, actorSeatId, card, abil
     || ability?.effect?.length > 0
       && ability.effect.every((instruction) => instruction.mana !== undefined)
   const staticActivationRestriction = getStaticAbilityActivationRestriction(
-    seats, card, isManaAbility, turnState, actorSeatId, { skipAbilityLoss: isStaticGranted, isLoyaltyAbility: ability?.cost?.loyalty !== undefined },
+    seats, card, isManaAbility, turnState, actorSeatId, {
+      skipAbilityLoss: isStaticGranted,
+      skipRulesTextAbilityLoss: isSagaGranted,
+      isLoyaltyAbility: ability?.cost?.loyalty !== undefined,
+    },
   )
   if (staticActivationRestriction) return { error: staticActivationRestriction }
   const p63dProhibition = isP63dAbilityActivationProhibited(card, { ...ability, manaAbility: isManaAbility }, actorSeatId, seats, turnState, {

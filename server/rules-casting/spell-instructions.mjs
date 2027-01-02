@@ -92,7 +92,11 @@ export function buildCastSpellInstructions(ctx) {
         }
         const single = { ...instruction, targets: instruction.targets
           .map(({ minTargets: _min, maxTargets: _max, divideAmount: _amount, xTargets: _x, onePerController: _onePer, sameController: _same, ...declared }) => declared) }
-        return counted.map((chosen) => resolveInstructionTemplate(single, actorSeatId, undefined, {}, chosen.cardId, undefined))
+        const modalBatchId = counted.length > 1 ? `modal-counted-${position}-${Math.random().toString(36).slice(2, 8)}` : undefined
+        return counted.map((chosen) => ({
+          ...resolveInstructionTemplate(single, actorSeatId, undefined, {}, chosen.cardId, undefined),
+          ...(modalBatchId ? { simultaneousBatchId: modalBatchId } : {}),
+        }))
       })
     }
     const second = modeTargets[position]?.second

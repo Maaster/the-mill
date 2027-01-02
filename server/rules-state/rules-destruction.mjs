@@ -13,6 +13,7 @@ import { hasDyingAloneWatcher } from '../engine/domains/combat-statics.mjs'
 import { setFirestormPhoenixPlayLock } from '../engine/domains/zone-and-target-rules.mjs'
 import { noteDestroyEventMeta } from '../engine/domains/trigger-and-counter-statics.mjs'
 import { recordNoncreatureDestroyedByOpponent } from '../engine/domains/cost-and-static-modifiers.mjs'
+import { adjustPermanentCounter, getCounterAmount } from './rules-counters.mjs'
 import {
   deriveCardCharacteristics,
   hasKeyword,
@@ -46,6 +47,20 @@ function destroyHeldCreature(seats, turnState, target, options, events) {
   const characteristics = heldCharacteristics(turnState, target.card.id)
     ?? deriveCardCharacteristics(target.card, turnState.continuousEffects ?? [], seats, turnState)
   if (!isCreature(target.card, characteristics) || hasKeyword(characteristics, 'Indestructible')) return undefined
+  // CR 122.1c: a shield counter on a permanent replaces destruction as the result of an effect by removing one shield counter.
+  const shieldCount = getCounterAmount(target.card, 'shield')
+  if (shieldCount > 0) {
+    adjustPermanentCounter(target.card, 'shield', -1)
+    events.push({
+      type: 'counter-removed',
+      cardId: target.card.id,
+      seatId: target.seat.id,
+      counterType: 'shield',
+      amount: 1,
+      remaining: shieldCount - 1,
+    })
+    return undefined
+  }
   if (characteristics.replaceDestroyRemovePlusOneAndHeal === true
     && Number.isSafeInteger(target.card.plusOneCounters) && target.card.plusOneCounters > 0) {
     const removed = target.card.plusOneCounters

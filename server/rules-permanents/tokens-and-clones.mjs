@@ -3,6 +3,7 @@ import { deriveCardCharacteristics, findBattlefieldCard } from '../rules-charact
 import { noteCopyDefinedStats } from '../card-rules/card-copy.mjs'
 import { applyTokenCopyExceptions } from '../engine/copy-exceptions.mjs'
 import { getCardActivatedAbilityDefinition, getCardTriggers, getCopiedTriggers } from '../card-rules.mjs'
+import { placePrintedEntryCounters } from '../engine/entry-counters.mjs'
 import { randomUUID } from 'node:crypto'
 import { getRuntimeArray, sacrificePermanentForRules } from '../rules-state.mjs'
 import { createTokensForRules, createWorldwalkerMapsForRules, replaceTokenCreation } from '../rules-state/rules-tokens.mjs'
@@ -132,6 +133,9 @@ export function createCopyToken(
   }
   controller.battlefieldCards.push(copiedToken)
   controller.battlefieldCount = controller.battlefieldCards.length
+  if (/\bBattle\b/i.test(String(copiedToken.type_line ?? '').split('//', 1)[0])) {
+    placePrintedEntryCounters(seats, turnState, controller, copiedToken, events)
+  }
   events.push(
     {
       type: 'permanent-entered',
@@ -514,6 +518,9 @@ export function createCardCopyTokenForRules(seats, turnState, controller, card, 
   controller.battlefieldCards ??= []
   controller.battlefieldCards.push(token)
   controller.battlefieldCount = controller.battlefieldCards.length
+  if (/\bBattle\b/i.test(String(token.type_line ?? '').split('//', 1)[0])) {
+    placePrintedEntryCounters(seats, turnState, controller, token, events)
+  }
   events.push({ type: 'permanent-entered', cardId: token.id, seatId: controller.id, cardName: token.name,
     typeLine: token.type_line },
   { type: 'token-created', cardId: token.id, seatId: controller.id, tokenName: token.name })

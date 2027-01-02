@@ -215,11 +215,15 @@ export const OBJECT_FILTER_COMBAT_AND_STATE_MATCHERS = {
       ? state.getChars().colors : card.colors
     return Boolean(letter) && (colors ?? []).includes(letter)
   },
-  sourceChosenCreatureType(ctx, card, _seat, value) {
+  sourceChosenCreatureType(ctx, card, _seat, value, state) {
     if (value !== true) return true
     const chosen = ctx.seats.flatMap((entry) => entry.battlefieldCards ?? [])
       .find((entry) => entry.id === ctx.stackObject.sourceCardId)?.chosenCreatureType
-    return typeof chosen === 'string' && sharesCreatureType(card, { type_line: `Creature — ${chosen}` })
+    if (typeof chosen !== 'string' || chosen.length === 0) return false
+    const onBattlefield = ctx.seats.some((entry) => (entry.battlefieldCards ?? []).some((permanent) => permanent.id === card.id))
+    return onBattlefield
+      ? hasCreatureSubtype(card, chosen, state.getChars())
+      : sharesCreatureType(card, { type_line: `Creature — ${chosen}` })
   },
   enterableFromGraveyard: (ctx, card, _seat, value) => value !== true || !isBattlefieldEntryProhibitedFromZone(ctx.seats, card, 'graveyard', ctx.turnState),
   enterableFromLibrary: (ctx, card, _seat, value) => value !== true || !isBattlefieldEntryProhibitedFromZone(ctx.seats, card, 'library', ctx.turnState),

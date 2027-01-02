@@ -67,9 +67,10 @@ export function getCardsAboveInGraveyard(seats, cardId) {
   return null
 }
 
-export function getTopGraveyardCreatureForShapeshifter(card, seats) {
+export function getTopGraveyardCreatureForShapeshifter(card, seats, fallbackControllerSeatId = null) {
   if (!card || !Array.isArray(seats)) return null
   const controller = seats.find((seat) => (seat.battlefieldCards ?? []).some((perm) => perm.id === card.id))
+    ?? (Number.isSafeInteger(fallbackControllerSeatId) ? seats.find((seat) => seat.id === fallbackControllerSeatId) : null)
   if (!controller) return null
   const gy = controller.graveyardCards ?? []
   if (gy.length === 0) return null

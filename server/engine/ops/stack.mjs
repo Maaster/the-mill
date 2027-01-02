@@ -6,7 +6,7 @@ import { findBattlefieldCard, hasLostAllAbilities } from '../../rules-characteri
 import { createReflexiveTrigger } from '../delayed.mjs'
 import { hasGuileCounterReplacement } from '../domains/cost-and-static-modifiers.mjs'
 import { noteSpellCountered } from '../turn-history.mjs'
-import { applyEntryCounterList } from '../entry-counters.mjs'
+import { applyEntryCounterList, applyStaticEntryCounters } from '../entry-counters.mjs'
 import { matchesObject } from '../filters.mjs'
 import { randomUUID } from 'node:crypto'
 import { adjustPermanentCounterForRules, getRuntimeArray, recordLastKnownSpell } from '../../rules-state.mjs'
@@ -462,6 +462,13 @@ export const recordEntryChoice = defineOp({
       const entryCounters = getCardSpell(target)?.permanent.entryCounters
       if (found && Array.isArray(entryCounters)) applyEntryCounterList(ctx.seats, ctx.turnState, found.seat, target, entryCounters, enteringWithIds)
     }
+    // CR 614.12a: re-evaluate static entry counters (e.g. Giada, Font of Hope + Metallic Mimic choosing Angel on non-cast entry).
+    if (stackObject.kind !== 'spell' && step.field === 'chosenCreatureType') {
+      const found = findBattlefieldCard(ctx.seats, target.id)
+      if (found) {
+        ctx.events.push(...applyStaticEntryCounters(ctx.seats, ctx.turnState, found.seat, target))
+      }
+    }
     if (step.setColor && stackObject.kind !== 'spell' && typeof value === 'string') {
       getRuntimeArray(ctx.turnState, 'continuousEffects').push({ id: randomUUID(),
         targetCardId: target.id, duration: 'permanent', layer: 'color',
@@ -535,7 +542,10 @@ export const stackSpellGainsKeywords = defineOp({
     if (!item) return undefined
     for (const keyword of step.keywords) {
       if (keyword === 'Rebound') {
-        if (item.castFromZone === 'hand') item.reboundOnResolve = true
+        if (item.castFromZone === 'hand'
+          && (!Number.isSafeInteger(item.castOriginSeatId) || item.castOriginSeatId === item.controllerSeatId)) {
+          item.reboundOnResolve = true
+        }
       } else if (keyword === 'HasteUntilEndOfTurn') {
         item.landManaGrantedHasteUntilEndOfTurn = true
       } else if (keyword === 'Bloodthirst3') {

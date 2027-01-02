@@ -153,6 +153,8 @@ export function untargetedRemainder(instruction, fields = instruction ? openTarg
   return { ...rest, ...(kept.length > 0 ? { targets: kept } : {}), program }
 }
 
+let nextPerTargetBatchSeq = 1
+
 // An instruction that runs once per chosen target, when several are chosen:
 // its untargeted first and last steps happen once ({ before, each, after }).
 export function splitPerTargetInstruction(instruction) {
@@ -170,8 +172,9 @@ export function splitPerTargetInstruction(instruction) {
   const { targets: _targets, ...rest } = instruction
   for (const field of fields) delete rest[field]
   const untargeted = (program) => program.length > 0 ? [{ ...rest, program }] : []
+  const simultaneousBatchId = `per-target-${nextPerTargetBatchSeq++}`
   return { before: untargeted(instruction.program.slice(0, first)),
-    each: { ...instruction, program: instruction.program.slice(first, last + 1) },
+    each: { ...instruction, simultaneousBatchId, program: instruction.program.slice(first, last + 1) },
     after: untargeted(instruction.program.slice(last + 1)) }
 }
 

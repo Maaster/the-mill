@@ -15,12 +15,13 @@ import {
 import { getBellBorcaNotedPower } from '../engine/domains/turn-event-tracking.mjs'
 import { getTopGraveyardCreatureForShapeshifter } from '../engine/domains/zone-and-target-rules.mjs'
 import {
+  ALL_LAND_TYPE_SET,
   applyAllLandTypes,
   applyBasicLandSubtypes,
   applyLoseAllLandTypes,
   applySupertypeChange,
 } from '../engine/layer-helpers.mjs'
-import { NONCREATURE_SUBTYPES, noncreatureSubtypeFitsCardTypes, printedColors } from '../engine/object-characteristics.mjs'
+import { NONCREATURE_SUBTYPES, noncreatureSubtypeFitsCardTypes, printedColors, subtypeFamilyOf } from '../engine/object-characteristics.mjs'
 import { hasPlayerEffect } from '../rules-state/player-effects.mjs'
 import { ringBearerSeatId } from '../rules-state/ring-tempts.mjs'
 import { getCounterAmount } from '../rules-state/rules-counters.mjs'
@@ -526,13 +527,12 @@ export function applyCopyTextTypeColorEffect(ctx, effect, operation) {
     && typeof operation.subtype === 'string'
     && /\bLand\b/i.test(derived.typeLine)) {
     const [cardTypes, subtypeLine = ''] = derived.typeLine.split(/\s+[—-]\s+/, 2)
-    const basicLandTypes = new Set(['plains', 'island', 'swamp', 'mountain', 'forest'])
     const subtypes = subtypeLine.split(/\s+/).filter((subtype) =>
-      subtype && !basicLandTypes.has(subtype.toLocaleLowerCase('en')))
+      subtype && !ALL_LAND_TYPE_SET.has(subtype.toLocaleLowerCase('en')))
     subtypes.push(operation.subtype.trim())
     derived.typeLine = `${cardTypes} — ${[...new Set(subtypes)].join(' ')}`
     // 305.7: the land loses the abilities from its rules text (its printed
-    // keywords among them) and has only its land types' mana abilities.
+    // keywords among them) and old land types, and has only its land types' mana abilities.
     derived.keywords = []
     derived.rulesTextAbilitiesRemoved = true
     return true
@@ -566,15 +566,19 @@ export function applyCopyTextTypeColorEffect(ctx, effect, operation) {
     const [cardTypes = ''] = derived.typeLine.split(/\s+[—-]\s+/, 1)
     const supertypes = cardTypes.split(/\s+/).filter((type) => ['Basic', 'Legendary', 'Snow', 'World', 'Ongoing'].includes(type))
     const named = Array.isArray(operation.subtypes) ? operation.subtypes : []
-    // DF8: "becomes an artifact creature" keeps the subtypes that still fit
-    // its new types (205.3d): its noncreature subtypes (Vehicle, Equipment),
-    // and its creature types while it stays a creature unless a creature
-    // type is named ("becomes a 4/4 Angel artifact creature").
-    const kept = operation.keepFittingSubtypes === true
-      ? (derived.typeLine.split(/\s+[—-]\s+/, 2)[1] ?? '').split(/\s+/).filter((subtype) => subtype
-        && (NONCREATURE_SUBTYPES.has(subtype)
+    // CR 205.1a & CR 205.3d: setting card types retains subtypes correlated with a
+    // retained card type unless `operation.subtypes` sets a subtype from that family
+    // (or `keepFittingSubtypes: false` explicitly clears all subtypes).
+    const replacedFamilies = new Set(named.map((type) => subtypeFamilyOf(type)))
+    const kept = operation.keepFittingSubtypes !== false
+      ? (derived.typeLine.split(/\s+[—-]\s+/, 2)[1] ?? '').split(/\s+/).filter((subtype) => {
+        if (!subtype) return false
+        const family = subtypeFamilyOf(subtype)
+        if (replacedFamilies.has(family)) return false
+        return NONCREATURE_SUBTYPES.has(subtype)
           ? noncreatureSubtypeFitsCardTypes(subtype, operation.cardTypes)
-          : operation.cardTypes.includes('Creature') && !named.some((type) => !NONCREATURE_SUBTYPES.has(type))))
+          : operation.cardTypes.includes('Creature') || operation.cardTypes.includes('Kindred') || operation.cardTypes.includes('Tribal')
+      })
       : []
     const subtypes = [...new Set([...kept, ...named])]
     derived.typeLine = `${[...supertypes, ...operation.cardTypes].join(' ')}${subtypes.length ? ` — ${subtypes.join(' ')}` : ''}`

@@ -149,32 +149,38 @@ export function applySourceCopyEntryCounters(seats, turnState, controller, card,
 
 // "As this creature enters, remove all counters from all permanents. This creature enters with
 // a <counterType> counter on it for each counter removed this way" (Thief of Blood).
-export function applyRemoveAllBattlefieldCountersOnEntry(seats, turnState, controller, card, counterType = '+1/+1') {
+export function applyRemoveAllBattlefieldCountersOnEntry(seats, turnState, controller, card, counterType = '+1/+1', enteringIds = null) {
   if (!controller || !card) return []
+  const skipIds = new Set([card.id, ...(enteringIds ?? [])])
   const events = []
   let totalRemoved = 0
   for (const seat of seats) {
     for (const permanent of seat.battlefieldCards ?? []) {
-      if (permanent.id === card.id) continue
+      if (skipIds.has(permanent.id)) continue
       for (const kind of getPermanentCounterTypes(permanent)) {
         const count = getCounterAmount(permanent, kind)
         if (count <= 0) continue
         if (kind === 'loyalty') {
           permanent.numberCounter = 0
           totalRemoved += count
-          events.push({ type: 'counter-removed', cardId: permanent.id, seatId: seat.id, counterType: 'loyalty', amount: count })
+          const evt = { type: 'counter-removed', cardId: permanent.id, seatId: seat.id, counterType: 'loyalty', amount: count, remaining: 0 }
+          noteCounterRemover(evt, controller.id)
+          events.push(evt)
         } else {
           const removed = Math.abs(adjustPermanentCounter(permanent, kind, -count))
           if (removed > 0) {
             totalRemoved += removed
-            events.push({ type: 'counter-removed', cardId: permanent.id, seatId: seat.id, counterType: kind, amount: removed })
+            const remaining = getCounterAmount(permanent, kind)
+            const evt = { type: 'counter-removed', cardId: permanent.id, seatId: seat.id, counterType: kind, amount: removed, remaining }
+            noteCounterRemover(evt, controller.id)
+            events.push(evt)
           }
         }
       }
     }
   }
   if (totalRemoved > 0) {
-    const { amount } = replacedCounterAmount(seats, turnState, controller, card, counterType, totalRemoved)
+    const { amount } = replacedCounterAmount(seats, turnState, controller, card, counterType, totalRemoved, { enteringWithIds: skipIds })
     if (amount > 0) {
       const added = adjustPermanentCounter(card, counterType, amount)
       if (added > 0) {

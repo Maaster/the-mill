@@ -5,9 +5,11 @@ import { applyP63eEntryReplacements } from '../engine/domains/zone-and-target-ru
 import { applyP64fEntryReplacements } from '../engine/domains/choices-and-players.mjs'
 import { shuffleCards } from '../table/library-actions.mjs'
 import { applyRemoveAllBattlefieldCountersOnEntry } from '../engine/counter-helpers.mjs'
+import { enteringPermanentLostEntryAbilities } from '../engine/entering-characteristics.mjs'
 import {
   deriveCardCharacteristics,
   findBattlefieldCard,
+  getKeywordValue,
   isCreature,
 } from '../rules-characteristics.mjs'
 import {
@@ -64,10 +66,11 @@ export function applyPermanentsEnterTapped(seats, events, turnState = null) {
       continue
     }
     if (entered.rotation === 90) continue
-    // Its own "enters tapped", however it entered (a face-down permanent has no text).
+    // Its own "enters tapped", however it entered (a face-down permanent or one that loses abilities under CR 614.12 has none).
     const faceDown = entered.isMorphedFaceDown === true || entered.isDisguisedFaceDown === true
       || entered.isCloakedFaceDown === true || entered.isManifestedFaceDown === true
-    const entersTapped = !faceDown && getCardSpell(entered)?.permanent.entersTapped === true
+    const selfEntryLost = turnState !== null && enteringPermanentLostEntryAbilities(seats, turnState, entered, undefined, { enteringIds })
+    const entersTapped = !faceDown && !selfEntryLost && getCardSpell(entered)?.permanent.entersTapped === true
       || turnState !== null && (entersTappedByStatic(seats, turnState, entered, enteringIds)
         || entersTappedByPlayerEffect(seats, turnState, entered))
     if (!entersTapped && !doesOrbOfDreamsApply(seats, event.cardId)) continue
@@ -124,6 +127,7 @@ export function applyPermanentsEnterTapped(seats, events, turnState = null) {
 // entry (returned from a graveyard, put onto the battlefield) gets the fixed
 // amounts here. X is 0 when it wasn't cast (EC1).
 function applyEntryCountersOnOtherEntries(seats, events, turnState = null) {
+  const allEnteringIds = new Set(events.filter((e) => e.type === 'permanent-entered' && typeof e.cardId === 'string').map((e) => e.cardId))
   for (const event of events) {
     if (event.type !== 'permanent-entered' || event.wasCast === true || typeof event.cardId !== 'string'
       || event.entryCountersApplied === true) continue
@@ -132,13 +136,25 @@ function applyEntryCountersOnOtherEntries(seats, events, turnState = null) {
     // RV44: a token copy enters with them too (707.2).
     if (!entered || entered.isMorphedFaceDown === true || entered.isManifestedFaceDown === true
       || entered.isDisguisedFaceDown === true || entered.isCloakedFaceDown === true) continue
+    if (turnState && enteringPermanentLostEntryAbilities(seats, turnState, entered, controller.id, { enteringIds: allEnteringIds })) {
+      event.entryCountersApplied = true
+      continue
+    }
     const spellPermanent = getCardSpell(entered)?.permanent
     if (spellPermanent?.entryRemoveAllCounters?.counterType) {
       event.entryCountersApplied = true
-      applyRemoveAllBattlefieldCountersOnEntry(seats, turnState, controller, entered, spellPermanent.entryRemoveAllCounters.counterType)
+      events.push(...applyRemoveAllBattlefieldCountersOnEntry(
+        seats, turnState, controller, entered, spellPermanent.entryRemoveAllCounters.counterType, allEnteringIds,
+      ))
     }
-    const entryCounters = spellPermanent?.entryCounters
-    if (!Array.isArray(entryCounters) || entryCounters.length === 0) continue
+    const modularAmount = spellPermanent?.modular ?? getKeywordValue(entered, 'Modular') ?? 0
+    const entryCounters = [
+      ...(Array.isArray(spellPermanent?.entryCounters) ? spellPermanent.entryCounters : []),
+      ...(Number.isSafeInteger(modularAmount) && modularAmount > 0
+        ? [{ counterType: '+1/+1', amount: modularAmount }]
+        : []),
+    ]
+    if (entryCounters.length === 0) continue
     event.entryCountersApplied = true
     // RV36: "As this enters, choose an opponent. It enters with a counter for each creature that player controls": the choice comes first
     // (the entry choice asks for it; recordEntryChoice then applies the counters).

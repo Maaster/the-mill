@@ -10,7 +10,7 @@ import { noteEnteredTogether } from '../server/engine/entry-counters.mjs'
 import { resolvePlayers } from '../server/engine/refs.mjs'
 import { deriveCardCharacteristics } from '../server/rules-characteristics.mjs'
 import { getCounterAmount } from '../server/rules-state/rules-counters.mjs'
-import { activateKeywordAbility, activateLandAbility, castSpell, playBasicLand } from '../server/rules-engine.mjs'
+import { activateKeywordAbility, activateLandAbility, castSpell, playBasicLand, resolvePendingKeywordChoice } from '../server/rules-engine.mjs'
 import { abilityHasTargetGroups } from '../server/rules-stack.mjs'
 import { expireEndOfTurnEffects, performStateBasedActions } from '../server/rules-state.mjs'
 import { getPendingRulesChoiceForSeat } from '../server/table-view.mjs'
@@ -982,6 +982,7 @@ describe("rv45-hideaway", () => {
       expect(game.state.stack).toHaveLength(1)
       game.drain(['Divination'])
       expect(game.zone(1, 'exileCards')).toEqual(['Divination'])
+      game.find('isle').rotation = 0
       activate(game, 'isle')
       expect(game.choice()?.decision?.options.map((option: any) => option.id)).toEqual(['Divination'])
     })
@@ -1053,15 +1054,19 @@ describe("rv45-land-entries", () => {
       expect(cavern.choice()?.decision).toMatchObject({ type: 'chooseName', chooserSeatId: 1 })
     })
 
-    it('Lotus Vale costs two untapped lands, or goes to the graveyard', () => {
-      const lands = (game: any) => { game.put(1, 'Forest', 'f1'); game.put(1, 'Forest', 'f2') }
-      const paid = eureka('Lotus Vale', lands)
-      paid.answer(1, { values: ['f1', 'f2'], cardIds: ['f1', 'f2'] })
-      expect(paid.zone(1, 'battlefieldCards')).toEqual(['x'])
-      const declined = eureka('Lotus Vale', lands)
-      declined.answer(1, { values: [], cardIds: [] })
-      expect(declined.zone(1, 'battlefieldCards')).toEqual(['f1', 'f2'])
-      expect(declined.zone(1, 'graveyardCards')).toContain('x')
+    it('Lotus Vale costs two untapped lands, or goes to the graveyard when fewer exist', () => {
+      const twoLands = (game: any) => { game.put(1, 'Forest', 'f1'); game.put(1, 'Forest', 'f2') }
+      const autoPaid = eureka('Lotus Vale', twoLands)
+      expect(autoPaid.zone(1, 'battlefieldCards')).toEqual(['x'])
+      expect(autoPaid.zone(1, 'graveyardCards')).toEqual(expect.arrayContaining(['f1', 'f2']))
+      const threeLands = (game: any) => { game.put(1, 'Forest', 'f1'); game.put(1, 'Forest', 'f2'); game.put(1, 'Forest', 'f3') }
+      const prompted = eureka('Lotus Vale', threeLands)
+      expect(resolvePendingKeywordChoice(prompted.seats, prompted.state, 1, { values: [], cardIds: [] }, getBattlefieldTriggeredAbilities).ok).toBe(false)
+      prompted.answer(1, { values: ['f1', 'f2'], cardIds: ['f1', 'f2'] })
+      expect(prompted.zone(1, 'battlefieldCards')).toEqual(['f3', 'x'])
+      const insufficient = eureka('Lotus Vale', (game: any) => { game.put(1, 'Forest', 'f1') })
+      expect(insufficient.zone(1, 'battlefieldCards')).toEqual(['f1'])
+      expect(insufficient.zone(1, 'graveyardCards')).toContain('x')
     })
 
     it('enters with its counters, doubled by Doubling Season (614.1c, 616.1)', () => {

@@ -25,12 +25,17 @@ import {
 } from '../rules-state.mjs'
 import { getBlockingPendingInteractionError } from '../rules-state/pending-interaction.mjs'
 import {
+  cardHasRule,
   getCardRuleDefinition,
   getCardSpell,
   applyPermanentsEnterTapped,
   refreshBattlefieldRuleEffects,
 } from '../card-rules.mjs'
 import { moveResolvedCreatureToBattlefield, returnAugmentCardToHand } from '../rules-permanents.mjs'
+import { resolveGatherSpecimensSeat } from '../rules-permanents/etb-counters-and-choices.mjs'
+import { enteringPermanentLostEntryAbilities } from '../engine/entering-characteristics.mjs'
+import { getTopGraveyardCreatureForShapeshifter } from '../engine/domains/zone-and-target-rules.mjs'
+import { getKeywordValue } from '../rules-characteristics.mjs'
 import { moveResolvedSpellToGraveyard } from '../rules-casting/rules-spell-zones.mjs'
 import { clockwiseSeats, queueTriggeredAbilities, startNextTriggeredTargetChoice } from '../rules-stack.mjs'
 import { legalTargetGroupInstruction, clearIllegalTargetSlots, keepsWithLegalTargets } from '../engine/target-groups.mjs'
@@ -219,15 +224,57 @@ export function resolveTopOfStack(seats, turnState, triggerDefinitions = [], opt
       cardName: stackObject.cardSnapshot?.name,
     })
   }
+  // CR 616.1b & CR 614.12: entry control-modifying replacements (Gather Specimens) apply before
+  // copy-on-entry (Clone) and other as-enters replacement choices (Voice of All, Riot), so the new controller makes those choices.
+  if (stackObject.kind === 'spell'
+    && stackObject.permanentType === 'creature'
+    && !(stackObject.cardSnapshot?.bestowPaid === true && !allTargetsIllegal)
+    && !Number.isSafeInteger(stackObject.enterUnderSeatId)) {
+    const intended = seats.find((seat) => seat.id === stackObject.controllerSeatId && !seat.isEliminated)
+    const gatherSeat = resolveGatherSpecimensSeat(seats, turnState, intended, true)
+    if (gatherSeat && gatherSeat.id !== stackObject.controllerSeatId) {
+      stackObject.enterUnderSeatId = gatherSeat.id
+    }
+  }
+  const originalControllerSeatId = stackObject.controllerSeatId
+  if (Number.isSafeInteger(stackObject.enterUnderSeatId) && stackObject.kind === 'spell') {
+    stackObject.controllerSeatId = stackObject.enterUnderSeatId
+  }
+  const simultaneousStepByBatchId = new Map()
   for (const [instructionIndex, instruction] of instructionsToResolve.entries()) {
+    // CR 702.136a & CR 101.2 / 608.2d: under Solemnity, +1/+1 counters cannot be placed on the entering creature,
+    // so Riot cannot offer the impossible counter choice and automatically grants haste.
+    if (stackObject.kind === 'spell'
+      && instruction?.label === 'Riot'
+      && stackObject.cardSnapshot) {
+      const riotCtrl = seats.find((seat) => seat.id === stackObject.controllerSeatId)
+      if (riotCtrl && replacedCounterAmount(seats, turnState, riotCtrl, stackObject.cardSnapshot, '+1/+1', 1).amount <= 0) {
+        stackObject.cardSnapshot.riotChoice = 'haste'
+        continue
+      }
+    }
     // A program whose targets each count only while legal (Crooked Scales).
     if (!targetsAlreadyChecked && targets.length > 0) clearIllegalTargetSlots(instruction, chosenTargetIdentities, legalTargetIdentities)
+    const eventsBeforeInstruction = events.length
     const error = executeRuleInstruction(seats, turnState, stackObject, instruction, events,
       { resumable: true })
+    if (typeof instruction?.simultaneousBatchId === 'string' && events.length > eventsBeforeInstruction) {
+      let sharedStep = simultaneousStepByBatchId.get(instruction.simultaneousBatchId)
+      for (let idx = eventsBeforeInstruction; idx < events.length; idx += 1) {
+        const evt = events[idx]
+        if (evt?.type !== 'permanent-entered') continue
+        if (!sharedStep) {
+          sharedStep = evt.enteredInStep ?? {}
+          simultaneousStepByBatchId.set(instruction.simultaneousBatchId, sharedStep)
+        }
+        Object.defineProperty(evt, 'enteredInStep', { value: sharedStep, enumerable: false, configurable: true })
+      }
+    }
     // The rest of a program halted by a legacy pending choice (engine/index.mjs).
     const resumeAfterHalt = stackObject.resumeAfterHalt
     delete stackObject.resumeAfterHalt
     if (error) {
+      stackObject.controllerSeatId = originalControllerSeatId
       stack.push(stackObject)
       return { ok: false, error }
     }
@@ -235,6 +282,7 @@ export function resolveTopOfStack(seats, turnState, triggerDefinitions = [], opt
       ...instructionsToResolve.slice(instructionIndex + 1)]
     const pendingLibrarySeat = seats.find((seat) => seat.pendingLandcycling)
     if (pendingLibrarySeat) {
+      stackObject.controllerSeatId = originalControllerSeatId
       stackObject.instructions = remainingInstructions()
       if (typeof instruction.createTokenName === 'string') {
         stackObject.instructions = stackObject.instructions.filter((item) =>
@@ -246,6 +294,7 @@ export function resolveTopOfStack(seats, turnState, triggerDefinitions = [], opt
       return { ok: true, pendingLibrarySearch: true, events, turnState }
     }
     if (Number.isSafeInteger(turnState.pendingInspectionSeatId)) {
+      stackObject.controllerSeatId = originalControllerSeatId
       stackObject.instructions = remainingInstructions()
       if (targets.length > 0) stackObject.targetsCheckedThisResolution = true
       stackObject.pendingResolutionEvents = events
@@ -259,6 +308,7 @@ export function resolveTopOfStack(seats, turnState, triggerDefinitions = [], opt
     }
     if (turnState.pendingKeywordChoice?.stackObjectId === stackObject.id
       && turnState.pendingKeywordChoice.kind === EFFECT_DECISION_KIND) {
+      stackObject.controllerSeatId = originalControllerSeatId
       // Keep the waiting instruction first; it resumes its stored program.
       stackObject.instructions = instructionsToResolve.slice(instructionsToResolve.indexOf(instruction))
       if (targets.length > 0) stackObject.targetsCheckedThisResolution = true
@@ -268,6 +318,7 @@ export function resolveTopOfStack(seats, turnState, triggerDefinitions = [], opt
       return { ok: true, pendingKeywordChoice: true, turnState }
     }
     if (turnState.pendingKeywordChoice?.stackObjectId === stackObject.id) {
+      stackObject.controllerSeatId = originalControllerSeatId
       stackObject.instructions = instructionsToResolve.slice(instructionIndex + 1)
       stackObject.pendingResolutionEvents = events
       stack.push(stackObject)
@@ -283,6 +334,7 @@ export function resolveTopOfStack(seats, turnState, triggerDefinitions = [], opt
       break
     }
   }
+  stackObject.controllerSeatId = originalControllerSeatId
   events.unshift({ type: 'stack-object-resolved', stackObjectId: stackObject.id, kind: stackObject.kind })
   const finalChapterEvent = !allTargetsIllegal ? sagaFinalChapterResolvedEvent(seats, stackObject) : null
   if (finalChapterEvent) events.push(finalChapterEvent)
@@ -327,16 +379,27 @@ export function resolveTopOfStack(seats, turnState, triggerDefinitions = [], opt
       }
       const devouredCardIds = stackObject.cardSnapshot?.devouredCardIds ?? []
       const entryRules = getCardSpell(stackObject.cardSnapshot)
+      const effectiveEntrySeatId = Number.isSafeInteger(stackObject.enterUnderSeatId)
+        ? stackObject.enterUnderSeatId
+        : stackObject.controllerSeatId
+      const selfEntryLost = stackObject.morphCast !== true
+        && stackObject.disguiseCast !== true
+        && enteringPermanentLostEntryAbilities(seats, turnState, stackObject.cardSnapshot, effectiveEntrySeatId)
       if (/\bSaga\b/i.test(stackObject.cardSnapshot?.type_line ?? '')) {
-        const baseLore = Number.isSafeInteger(stackObject.cardSnapshot.readAheadChapter)
-          ? stackObject.cardSnapshot.readAheadChapter
-          : 1
-        const sagaController = seats.find((seat) => seat.id === stackObject.controllerSeatId)
-        stackObject.cardSnapshot.loreCounters = sagaController && baseLore > 0
-          ? replacedCounterAmount(seats, turnState, sagaController, stackObject.cardSnapshot, 'lore', baseLore).amount
-          : baseLore
-        delete stackObject.cardSnapshot.readAheadChapter
-        if (stackObject.cardSnapshot.loreCounters > 0) stackObject.cardSnapshot.sagaChapterUnqueued = true
+        if (selfEntryLost) {
+          stackObject.cardSnapshot.loreCounters = 0
+          delete stackObject.cardSnapshot.readAheadChapter
+        } else {
+          const baseLore = Number.isSafeInteger(stackObject.cardSnapshot.readAheadChapter)
+            ? stackObject.cardSnapshot.readAheadChapter
+            : 1
+          const sagaController = seats.find((seat) => seat.id === effectiveEntrySeatId)
+          stackObject.cardSnapshot.loreCounters = sagaController && baseLore > 0
+            ? replacedCounterAmount(seats, turnState, sagaController, stackObject.cardSnapshot, 'lore', baseLore).amount
+            : baseLore
+          delete stackObject.cardSnapshot.readAheadChapter
+          if (stackObject.cardSnapshot.loreCounters > 0) stackObject.cardSnapshot.sagaChapterUnqueued = true
+        }
       }
       const dralnuKickerBonus = (entryRules?.permanent?.entryFlyingAndCountersFromDiscardedKickerMv === true
         && (stackObject.kicked === true || (stackObject.paidOptionalCosts ?? []).includes('kicker'))
@@ -391,20 +454,37 @@ export function resolveTopOfStack(seats, turnState, triggerDefinitions = [], opt
         && seats.some((s) => !s.isEliminated && s.id !== stackObject.controllerSeatId
           && (turnState?.damagedSeatIdsThisTurn ?? []).includes(s.id))
         ? stackObject.grantedBloodthirstAmount : 0
+      const shapeshifterTopCreature = !selfEntryLost
+        && cardHasRule(stackObject.cardSnapshot, 'copiesTopGraveyardCreatureText')
+        ? getTopGraveyardCreatureForShapeshifter(
+          { ...stackObject.cardSnapshot, ownerSeatId: stackObject.ownerSeatId },
+          seats,
+          effectiveEntrySeatId,
+        )
+        : null
+      const shapeshifterEntryRules = shapeshifterTopCreature ? getCardSpell(shapeshifterTopCreature) : null
+      const modularCounters = selfEntryLost
+        ? 0
+        : (entryRules?.permanent.modular
+          ?? getKeywordValue(stackObject.cardSnapshot, 'Modular')
+          ?? shapeshifterEntryRules?.permanent.modular
+          ?? (shapeshifterTopCreature ? getKeywordValue(shapeshifterTopCreature, 'Modular') : null)
+          ?? 0)
       stackObject.entryPlusOneCounters = Math.min(999,
         (Number.isSafeInteger(stackObject.entryPlusOneCounters) ? stackObject.entryPlusOneCounters : 0)
-        + (entryRules?.permanent.modular ?? 0)
-        + (entryRules?.permanent.graft ?? 0)
-        + devourCounterCount(getDevourSpec(stackObject.cardSnapshot), devouredCardIds.length)
-        + (stackObject.cardSnapshot?.riotChoice === 'counter' ? 1 : 0)
-        + (stackObject.cardSnapshot?.tributePaid === true ? entryRules?.permanent.tribute ?? 0 : 0)
-        + (entryRules?.permanent.ravenous === true
-          ? stackObject.cardSnapshot?.ravenousXValue ?? 0
-          : 0)
-        + (stackObject.permanentType === 'creature'
-          ? stackObject.sunburstColors ?? 0
-          : 0)
-        + entryRollCounters
+        + (selfEntryLost ? 0 : (
+          modularCounters
+          + (entryRules?.permanent.graft ?? 0)
+          + devourCounterCount(getDevourSpec(stackObject.cardSnapshot), devouredCardIds.length)
+          + (stackObject.cardSnapshot?.riotChoice === 'counter' ? 1 : 0)
+          + (stackObject.cardSnapshot?.tributePaid === true ? entryRules?.permanent.tribute ?? 0 : 0)
+          + (entryRules?.permanent.ravenous === true
+            ? stackObject.cardSnapshot?.ravenousXValue ?? 0
+            : 0)
+          + (stackObject.permanentType === 'creature'
+            ? stackObject.sunburstColors ?? 0
+            : 0)
+          + entryRollCounters))
         + grantedBloodthirstBonus
         + (Number.isSafeInteger(stackObject.chocoboBirdEntryCounters)
           ? stackObject.chocoboBirdEntryCounters

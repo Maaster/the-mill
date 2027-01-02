@@ -1,5 +1,6 @@
 import { deriveCardCharacteristics, getBasicLandManaColor, getLandRulesDefinition } from '../rules-characteristics.mjs'
 import { landHasRule } from '../engine/card-definition.mjs'
+import { enteringPermanentLostEntryAbilities } from '../engine/entering-characteristics.mjs'
 import { entersUntappedByStatic } from '../engine/land-entries.mjs'
 import { applyShelteredValleyEntryReplacement, sacrificePermanentForRules } from '../rules-state.mjs'
 import { adjustPermanentCounter, getCounterProperty } from '../rules-state/rules-counters.mjs'
@@ -106,6 +107,11 @@ export function getLandEntryTapped(
   const definition = getLandRulesDefinition(card)
     ?? (getBasicLandManaColor(card) ? { entry: { kind: 'untapped' } } : null)
   if (!definition || !isLand(card)) return null
+  // CR 614.12 & CR 305.7: pre-existing continuous effects (Blood Moon, Harbinger of the Seas,
+  // Magus of the Moon, Blood Sun, Alpine Moon) remove a land's printed ETB replacement effects.
+  if (turnState && enteringPermanentLostEntryAbilities(seats, turnState, card, actorSeatId)) {
+    return false
+  }
   const entry = definition.entry
   if (entry?.kind === 'mayEnterTappedForRadCounters') {
     return enterTappedForRadCounters === true
@@ -272,6 +278,9 @@ const LAND_ENTRY_SACRIFICE_RULES = [
 export function resolveLandEntrySacrifices(seats, turnState, seat, actorSeatId, card, landDefinition, selectedIds) {
   const replacementSacrifices = []
   let replacementSendsLandToGraveyard = false
+  if (turnState && enteringPermanentLostEntryAbilities(seats, turnState, card, actorSeatId)) {
+    return { ok: true, replacementSacrifices, replacementSendsLandToGraveyard }
+  }
   const shelteredValleyReplacement = applyShelteredValleyEntryReplacement(seats, turnState, actorSeatId, card)
   if (!shelteredValleyReplacement.ok) return shelteredValleyReplacement
   replacementSacrifices.push(...shelteredValleyReplacement.sacrifices)
@@ -289,6 +298,10 @@ export function resolveLandEntrySacrifices(seats, turnState, seat, actorSeatId, 
       }
       replacementSendsLandToGraveyard = true
     } else if (selectedIds.length === 0) {
+      // CR 614.1a & CR 609.3: mandatory sacrifice-replacement lands cannot be declined when enough eligible lands exist.
+      if (eligible.length >= rule.count) {
+        return { ok: false, error: rule.promptError(card.name) }
+      }
       replacementSendsLandToGraveyard = true
     } else if (selectedIds.length !== rule.count
       || new Set(selectedIds).size !== rule.count
@@ -308,6 +321,9 @@ export function resolveLandEntrySacrifices(seats, turnState, seat, actorSeatId, 
 }
 
 export function applyLandEntryCounters(seats, turnState, seat, actorSeatId, enteredCard, landDefinition, position, modularCounters, entryCounterEvents) {
+  if (turnState && enteringPermanentLostEntryAbilities(seats, turnState, enteredCard, actorSeatId)) {
+    return
+  }
   if (landDefinition?.entry?.kind === 'mayEnterTappedForRadCounters'
     && position.enterTappedForRadCounters === true) {
     const radAmount = replacedPlayerCounterAmount(seats, turnState, seat, 'rad', landDefinition.entry.amount)

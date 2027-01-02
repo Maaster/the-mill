@@ -27,6 +27,7 @@ export {
   registerCardRuleStaticsLookup,
   registerCharacteristicDefinitions,
   registerEngineStatics,
+  registerLandRulesDefinitionLookup,
   restoreAwakenedLandCharacteristics,
   sharesCreatureType,
 } from './rules-characteristics/shared.mjs'

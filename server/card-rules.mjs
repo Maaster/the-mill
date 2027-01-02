@@ -5,8 +5,9 @@ import {
   registerCardHasRuleLookup,
   registerCardRuleStaticsLookup,
   registerCharacteristicDefinitions,
+  registerLandRulesDefinitionLookup,
 } from './rules-characteristics.mjs'
-import { cardHasRule, getCardRuleStaticsRaw, storedSurfaces } from './card-rules/surfaces.mjs'
+import { cardHasRule, getCardLandRulesDefinition, getCardRuleStaticsRaw, storedSurfaces } from './card-rules/surfaces.mjs'
 import { getPlayerStatics } from './card-rules/statics.mjs'
 
 export { MAX_SPEED } from './rules-state.mjs'
@@ -88,6 +89,7 @@ export { getBattlefieldTriggeredAbilities } from './card-rules/triggers.mjs'
 registerCharacteristicDefinitions((card) => storedSurfaces(card).rule)
 registerCardHasRuleLookup((card, rule, seats, turnState) => cardHasRule(card, rule, seats, turnState))
 registerCardRuleStaticsLookup(getCardRuleStaticsRaw)
+registerLandRulesDefinitionLookup(getCardLandRulesDefinition)
 registerBendWatcherCheck((seats) => Array.isArray(seats) && seats.some((seat) =>
   (seat.battlefieldCards ?? []).some((card) =>
     (storedSurfaces(card).rule?.triggeredAbilities ?? []).some((t) => t?.eventType === 'player-bent'))))

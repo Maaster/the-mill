@@ -179,7 +179,9 @@ export function buildCastSpellStackRequest(ctx, builtInstructions) {
     ...(paysFlashCleanupSacrifice ? { sacrificeAtNextCleanup: true } : {}),
     ...(Number.isSafeInteger(staticGraveyardCast?.grantDiesExileAndGainLife) && staticGraveyardCast.grantDiesExileAndGainLife > 0
       ? { diesExileAndGainLife: staticGraveyardCast.grantDiesExileAndGainLife } : {}),
-    ...(castZone === 'hand' && (definition.traits.rebound === true && cardHasKeyword('Rebound') || staticGrantedSpellKeywords.includes('Rebound'))
+    ...(castZone === 'hand'
+      && (!Number.isSafeInteger(spellCastOrigin?.seatId) || spellCastOrigin.seatId === actorSeatId)
+      && (definition.traits.rebound === true && cardHasKeyword('Rebound') || staticGrantedSpellKeywords.includes('Rebound'))
       ? { reboundOnResolve: true }
       : {}),
     ...(impendingPaid ? { impendingPaid: true, impendingAmount: definition.castOptions.impendingAmount } : {}),

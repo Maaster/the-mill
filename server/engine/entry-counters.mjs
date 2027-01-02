@@ -4,6 +4,7 @@
 // source that enters at the same time. The number is counted as it enters, from
 // the static's source.
 import { counterAddedEvent, applySourceCopyEntryCounters, applyTurnEntryCounterGrants } from './counter-helpers.mjs'
+import { buildEnteringBattlefieldContext, enteringPermanentLostEntryAbilities } from './entering-characteristics.mjs'
 import { replacedCounterAmount } from '../rules-state/counter-replacements.mjs'
 import { deriveCardCharacteristics, evaluateSourceQuantity, findBattlefieldCard, hasLostAllAbilities } from '../rules-characteristics.mjs'
 import { adjustPermanentCounter } from '../rules-state/rules-counters.mjs'
@@ -15,16 +16,37 @@ import { randomUUID } from 'node:crypto'
 const isFaceDown = (card) => ['isMorphedFaceDown', 'isDisguisedFaceDown', 'isCloakedFaceDown', 'isManifestedFaceDown']
   .some((field) => card[field] === true)
 
-// A Saga enters with a lore counter (714.3a), a planeswalker with its printed loyalty (306.5b): counters that are put on it (122.6, so
-// Doubling Season and Solemnity apply). Returns the chapter its entry event reports.
-export function placePrintedEntryCounters(seats, turnState, seat, card) {
-  const typeLine = card.type_line ?? ''
-  if (/\bPlaneswalker\b/i.test(typeLine) && typeof card.loyalty === 'string' && /^\d+$/.test(card.loyalty)) {
-    card.numberCounter = replacedCounterAmount(seats, turnState, seat, card, 'loyalty', Number(card.loyalty)).amount
+// A Saga enters with a lore counter (714.3a), a planeswalker with its printed loyalty (306.5b),
+// and a Battle with defense counters equal to its printed defense (310.4b): counters that are put on it
+// (122.6, so Doubling Season, Bioessence Hydra, and Solemnity apply). Returns the chapter its entry event reports.
+export function placePrintedEntryCounters(seats, turnState, seat, card, events = null, enteringOpts = {}) {
+  const frontTypeLine = String(card.type_line ?? '').split('//', 1)[0]
+  const enteringWithIds = enteringOpts?.enteringIds ?? null
+  if (/\bPlaneswalker\b/i.test(frontTypeLine) && typeof card.loyalty === 'string' && /^\d+$/.test(card.loyalty)) {
+    const placed = replacedCounterAmount(seats, turnState, seat, card, 'loyalty', Number(card.loyalty), { enteringWithIds }).amount
+    card.numberCounter = placed
     card.showNumberCounter = true
+    if (Array.isArray(events) && placed > 0) {
+      events.push(counterAddedEvent({ cardId: card.id, seatId: seat.id, counterType: 'loyalty', amount: placed }, seat.id))
+    }
   }
-  if (!/\bSaga\b/i.test(typeLine)) return {}
-  card.loreCounters = replacedCounterAmount(seats, turnState, seat, card, 'lore', 1).amount
+  const printedDefense = card.defense ?? card.card_faces?.[0]?.defense
+  if (/\bBattle\b/i.test(frontTypeLine) && /^\d+$/.test(String(printedDefense ?? ''))) {
+    const placedDefense = replacedCounterAmount(seats, turnState, seat, card, 'defense', Number(printedDefense), { enteringWithIds }).amount
+    card.defenseCounters = placedDefense
+    if (Array.isArray(events) && placedDefense > 0) {
+      events.push(counterAddedEvent({ cardId: card.id, seatId: seat.id, counterType: 'defense', amount: placedDefense }, seat.id))
+    }
+  }
+  if (!/\bSaga\b/i.test(frontTypeLine)) return {}
+  if (enteringPermanentLostEntryAbilities(seats, turnState, card, seat?.id, enteringOpts)) {
+    card.loreCounters = 0
+    return {}
+  }
+  card.loreCounters = replacedCounterAmount(seats, turnState, seat, card, 'lore', 1, { enteringWithIds }).amount
+  if (Array.isArray(events) && card.loreCounters > 0) {
+    events.push(counterAddedEvent({ cardId: card.id, seatId: seat.id, counterType: 'lore', amount: card.loreCounters }, seat.id))
+  }
   return card.loreCounters > 0 ? { chapterNumber: card.loreCounters } : {}
 }
 
@@ -60,7 +82,11 @@ const seatsWithout = (seats, cardIds) => seatsBeforeSimultaneousEntry(seats, car
 // Puts the counters on `card`, a permanent just put onto the battlefield under
 // `controller`'s control, and returns the events.
 export function applyStaticEntryCounters(seats, turnState, controller, card, enteringIds = new Set([card.id]), stackObject = null) {
-  const effects = (turnState?.continuousEffects ?? []).filter((effect) =>
+  const enteringCtx = buildEnteringBattlefieldContext(seats, turnState, card, controller.id, {
+    enteringIds,
+    includeOwnStatics: true,
+  })
+  const effects = enteringCtx.effects.filter((effect) =>
     effect.operation?.type !== 'entersWithCounters' || !enteringIds.has(effect.sourceCardId))
   const events = []
   // P6.3D: Master Chef Background (commander enters with +1/+1, other creatures controlled by its controller enter with +1/+1).
@@ -70,14 +96,14 @@ export function applyStaticEntryCounters(seats, turnState, controller, card, ent
     hasLostAllAbilities,
   })
   if (masterChefBonus > 0) {
-    const { amount: placed } = replacedCounterAmount(seats, turnState, controller, card, '+1/+1', masterChefBonus)
+    const { amount: placed } = replacedCounterAmount(seats, turnState, controller, card, '+1/+1', masterChefBonus, { enteringWithIds: enteringIds })
     const added = adjustPermanentCounter(card, '+1/+1', placed)
     if (added > 0) {
       events.push(counterAddedEvent({ cardId: card.id, seatId: controller.id, counterType: '+1/+1', amount: added }, controller.id))
     }
   }
   // P6.4C: Master Biomancer, static grantModular (Blaster), static grantBloodthirst (Twins of Discord), Savage Summoning.
-  const enteredChars = deriveCardCharacteristics(card, effects, seats, turnState)
+  const enteredChars = deriveCardCharacteristics(card, effects, enteringCtx.seats, enteringCtx.turnState)
   const isEnteringCreature = /\bCreature\b/i.test((enteredChars.typeLine ?? card.type_line ?? '').split('//', 1)[0])
   if (isEnteringCreature) {
     let biomancerCounters = 0
@@ -144,8 +170,13 @@ export function applyStaticEntryCounters(seats, turnState, controller, card, ent
     }
   }
   if (!effects.some((effect) => effect.operation?.type === 'entersWithCounters')) return events
-  // Counted without the permanents that are entering ("for each Angel you already control").
-  for (const entry of deriveCardCharacteristics(card, effects, seats, turnState).entersWithCounters ?? []) {
+  // Counted without the permanents that are entering ("for each Angel you already control"),
+  // while projecting the entering permanent's own static abilities & entry choices (CR 614.12 / 614.12a, e.g. Metallic Mimic).
+  card.__appliedStaticEntrySources ??= new Set()
+  const selfExits = card.battlefieldExits ?? 0
+  for (const entry of deriveCardCharacteristics(card, effects, enteringCtx.seats, enteringCtx.turnState).entersWithCounters ?? []) {
+    const sourceKey = `${selfExits}:${entry.sourceCardId ?? ''}:${entry.sourceCardExits ?? ''}:${entry.counterType ?? ''}`
+    if (card.__appliedStaticEntrySources.has(sourceKey)) continue
     const source = entry.sourceZone === 'graveyard'
       ? seats.find((seat) => seat.id === entry.controllerSeatId)?.graveyardCards?.find((item) => item.id === entry.sourceCardId)
       : findBattlefieldCard(seats, entry.sourceCardId)?.card
@@ -155,6 +186,7 @@ export function applyStaticEntryCounters(seats, turnState, controller, card, ent
       && stackObject.castOriginZone === 'hand' && stackObject.castOriginSeatId === controller.id) {
       continue
     }
+    card.__appliedStaticEntrySources.add(sourceKey)
     if (entry.copySourceKinds === true) {
       events.push(...applySourceCopyEntryCounters(seats, turnState, controller, card, source))
       continue
@@ -167,7 +199,7 @@ export function applyStaticEntryCounters(seats, turnState, controller, card, ent
         : Math.min(999, evaluateSourceQuantity(entry.count, before, turnState, entry.controllerSeatId, entry.sourceCardId, source))
     if (!Number.isSafeInteger(placed) || placed <= 0) continue
     // MY6: counter-placement replacements apply to the counters it enters with (122.6).
-    const { amount } = replacedCounterAmount(seats, turnState, controller, card, entry.counterType, placed)
+    const { amount } = replacedCounterAmount(seats, turnState, controller, card, entry.counterType, placed, { enteringWithIds: enteringIds })
     let added = 0
     if (entry.counterType === 'loyalty') {
       const current = Number.isSafeInteger(card.numberCounter) ? card.numberCounter : Number.parseInt(card.loyalty ?? '0', 10)
@@ -212,7 +244,9 @@ export function enteredWithFromGraveyard(events, event) {
 // A permanent that makes a choice as it enters ("choose an opponent") gets its counters after the choice (RV36): the count can read it.
 // `enteringWithIds`: the other permanents that enter at the same time, which a count doesn't see (614.12, RV45S).
 export function applyEntryCounterList(seats, turnState, controller, entered, entryCounters, enteringWithIds = [], enteringFromGraveyardIds = []) {
-  const before = seatsBeforeSimultaneousEntry(seats, new Set(enteringWithIds), new Set(enteringFromGraveyardIds))
+  const enteringSet = new Set(enteringWithIds)
+  if (enteringPermanentLostEntryAbilities(seats, turnState, entered, controller?.id, { enteringIds: enteringSet })) return
+  const before = seatsBeforeSimultaneousEntry(seats, enteringSet, new Set(enteringFromGraveyardIds))
   for (const { counterType, amount: fixed, count, ifCostPaid, ifAttackedThisTurn, ifCastFrom, unlessCastOtherSpellColor } of entryCounters) {
     // KW5: a counted entry counter's number, as it enters.
     const amount = count === undefined ? fixed
@@ -226,7 +260,7 @@ export function applyEntryCounterList(seats, turnState, controller, entered, ent
     if (unlessCastOtherSpellColor !== undefined && (turnState?.spellsCastThisTurn ?? []).some((spell) => spell.seatId === controller.id
       && spell.cardId !== entered.id && (spell.colors ?? []).includes(unlessCastOtherSpellColor))) continue
     if (typeof counterType === 'string' && Number.isSafeInteger(amount) && amount > 0) {
-      const { amount: placed } = replacedCounterAmount(seats, turnState, controller, entered, counterType, amount)
+      const { amount: placed } = replacedCounterAmount(seats, turnState, controller, entered, counterType, amount, { enteringWithIds: enteringSet })
       if (placed > 0) adjustPermanentCounter(entered, counterType, placed)
     }
   }

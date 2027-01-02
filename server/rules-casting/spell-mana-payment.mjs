@@ -177,62 +177,66 @@ export function planSpellManaPayment(ctx) {
     extraManaValue: definition.cost.x === true && Number.isSafeInteger(choices.xValue) ? choices.xValue * (definition.cost.xMultiplier ?? 1) : 0,
   })
   const spellCastCharacteristics = deriveCardCharacteristics(spellCast, turnState.continuousEffects ?? [], seats, turnState)
-  const spellManaKinds = ((c, ch, spellTypeLine = ch.typeLine ?? '', subtypeLine = spellTypeLine.split(/\s+[—-]\s+/, 2)[1] ?? '') => [
-    ...(['airbend', 'cascade', 'discover', 'foretell', 'landImpulse', 'madness', 'warp']
-      .includes(sourceZone) || castZone === 'exile' ? ['exile'] : []),
-    ...(sourceZone === 'graveyard' && definition.castOptions.flashback ? ['flashback-from-graveyard'] : []),
-    ...(/\b(?:Instant|Sorcery)\b/i.test(spellTypeLine.split(/\s+[—-]\s+/, 1)[0]) ? ['instant-or-sorcery'] : []),
-    ...(definition.cost.x === true && definition.cost.xMultiplier !== 0 ? ['x-cost'] : []),
-    ...((turnState.spellCastCountsBySeatThisTurn?.[actorSeatId] ?? 0) === 1 ? ['second-spell'] : []),
-    ...(kicked ? ['kicked'] : []),
-    ...(/\bDragon\b/i.test(subtypeLine) ? ['dragon-spell-or-ability'] : []),
-    ...(/\bDragon\b/i.test(subtypeLine) && /\bCreature\b/i.test(spellTypeLine) ? ['dragon-creature'] : []),
-    ...(/\bCreature\b/i.test(spellTypeLine) ? ['creature', 'creature-spell'] : []),
-    ...(/\bNinja\b|\bTurtle\b/i.test(subtypeLine) ? ['ninja-or-turtle'] : []),
-    ...(ch.colors.length > 1 ? ['multicolored'] : []),
-    ...(/\bArtifact\b/i.test(spellTypeLine) ? ['artifact', 'powerstone', 'artifact-spell'] : []),
-    ...(/\bLegendary\b/i.test(spellTypeLine) ? ['legendary'] : []),
-    ...(/\bLegendary\b/i.test(spellTypeLine) && /\bCreature\b/i.test(spellTypeLine) ? ['legendary-creature'] : []),
-    ...(/\bHero\b/i.test(subtypeLine) ? ['hero'] : []),
-    ...(/\bMount\b/i.test(subtypeLine) ? ['mount'] : []),
-    ...(/\bMyr\b/i.test(subtypeLine) ? ['myr'] : []),
-    ...(/\bVillain\b/i.test(subtypeLine) ? ['villain'] : []),
-    ...(/\bPilot\b|\bVehicle\b/i.test(subtypeLine) ? ['pilot-or-vehicle'] : []),
-    ...(/\bDragon\b/i.test(subtypeLine) || /\bOmen\b/i.test(spellTypeLine) ? ['dragon-or-omen'] : []),
-    ...(/\bKnight\b/i.test(subtypeLine) || /\bEquipment\b/i.test(spellTypeLine) ? ['knight-or-equipment'] : []),
-    ...(/\bAssassin\b/i.test(subtypeLine)
-      || ch.keywords.some((keyword) => keyword.toLocaleLowerCase('en') === 'freerunning')
-      ? ['assassin-or-freerunning']
-      : []),
-    ...(ch.keywords.some((keyword) => keyword.toLocaleLowerCase('en') === 'devoid') ? ['devoid'] : []),
-    ...(/\bEldrazi\b/i.test(subtypeLine) && ch.colors.length === 0 ? ['colorless-eldrazi'] : []),
-    ...(/\bTime\s+Lord\b|\bAlien\b/i.test(subtypeLine) ? ['time-lord-or-alien'] : []),
-    ...(ch.colors.length === 0 ? ['colorless'] : []),
-    ...((manaCost?.colorless ?? 0) > 0 ? ['cost-with-colorless-mana'] : []),
-    ...(/\bCreature\b/i.test(spellTypeLine) && /\bPhyrexian\b/i.test(subtypeLine) ? ['phyrexian-creature'] : []),
-    ...(/\bLesson\b|\bShrine\b/i.test(subtypeLine) ? ['lesson-or-shrine'] : []),
-    ...(/\bPlaneswalker\b/i.test(spellTypeLine) ? ['planeswalker'] : []),
-    ...(/\b(?:Instant|Sorcery)\b/i.test(spellTypeLine) || /\b(?:Demon|Spirit)\b/i.test(subtypeLine)
-      ? ['instant-sorcery-demon-spirit']
-      : []),
-    ...(['Cleric', 'Rogue', 'Warrior', 'Wizard'].some((subtype) => typeLineHasSubtype(spellTypeLine, subtype))
-      ? ['cleric-rogue-warrior-wizard']
-      : []),
-    ...(/\bCreature\b/i.test(spellTypeLine) ? [] : ['noncreature-spell']),
-    ...((castZone === 'graveyard' || graveyardCastZones.has(castZone))
-      && (!Number.isSafeInteger(c.ownerSeatId) || c.ownerSeatId === actorSeatId) ? ['graveyard-cast'] : []),
-    ...(Number.isSafeInteger(c.ownerSeatId) && c.ownerSeatId !== actorSeatId ? ['not-owned-spell'] : []),
-    ...(/\bCreature\b/i.test(spellTypeLine) && (definition.cost.x === true && definition.cost.xMultiplier !== 0 || (c.cmc ?? 0) >= 4)
-      ? ['creature-4-or-x'] : []),
-    ...(morphed || disguised ? ['face-down-spell', 'face-down-creature-spell'] : []),
-    ...(/\bEnchantment\b/i.test(spellTypeLine) ? ['enchantment-spell'] : []),
-    ...spellSpendKinds({ castZone, manaValue: c.cmc, hasX: definition.cost.x === true && definition.cost.xMultiplier !== 0,
-      typeLine: spellTypeLine, isCommander: isSeatCommanderCard(seat, c), keywords: ch.keywords ?? c.keywords ?? [],
-      hasNoAbilities: !hasPrintedAbilities(c) && (ch.keywords ?? c.keywords ?? []).length === 0,
-      colorCount: (ch.colors ?? c.colors ?? []).length }),
-    ...(typeof c.id === 'string' && c.id ? [`linkedCard:${c.id}`] : []),
-    ...(/\bCreature\b/i.test(spellTypeLine) ? ['creature-or-creature-ability'] : []),
-  ])(spellCast, spellCastCharacteristics)
+  const spellManaKinds = ((c, ch, spellTypeLine = ch.typeLine ?? '', subtypeLine = spellTypeLine.split(/\s+[—-]\s+/, 2)[1] ?? '') => {
+    const allCreatureSubtypes = ch.allCreatureTypes === true && /\b(?:Creature|Kindred|Tribal)\b/i.test(spellTypeLine)
+    const hasCtype = (re) => allCreatureSubtypes || re.test(subtypeLine)
+    return [
+      ...(['airbend', 'cascade', 'discover', 'foretell', 'landImpulse', 'madness', 'warp']
+        .includes(sourceZone) || castZone === 'exile' ? ['exile'] : []),
+      ...(sourceZone === 'graveyard' && definition.castOptions.flashback ? ['flashback-from-graveyard'] : []),
+      ...(/\b(?:Instant|Sorcery)\b/i.test(spellTypeLine.split(/\s+[—-]\s+/, 1)[0]) ? ['instant-or-sorcery'] : []),
+      ...(definition.cost.x === true && definition.cost.xMultiplier !== 0 ? ['x-cost'] : []),
+      ...((turnState.spellCastCountsBySeatThisTurn?.[actorSeatId] ?? 0) === 1 ? ['second-spell'] : []),
+      ...(kicked ? ['kicked'] : []),
+      ...(hasCtype(/\bDragon\b/i) ? ['dragon-spell-or-ability'] : []),
+      ...(hasCtype(/\bDragon\b/i) && /\bCreature\b/i.test(spellTypeLine) ? ['dragon-creature'] : []),
+      ...(/\bCreature\b/i.test(spellTypeLine) ? ['creature', 'creature-spell'] : []),
+      ...(hasCtype(/\bNinja\b|\bTurtle\b/i) ? ['ninja-or-turtle'] : []),
+      ...(ch.colors.length > 1 ? ['multicolored'] : []),
+      ...(/\bArtifact\b/i.test(spellTypeLine) ? ['artifact', 'powerstone', 'artifact-spell'] : []),
+      ...(/\bLegendary\b/i.test(spellTypeLine) ? ['legendary'] : []),
+      ...(/\bLegendary\b/i.test(spellTypeLine) && /\bCreature\b/i.test(spellTypeLine) ? ['legendary-creature'] : []),
+      ...(hasCtype(/\bHero\b/i) ? ['hero'] : []),
+      ...(hasCtype(/\bMount\b/i) ? ['mount'] : []),
+      ...(hasCtype(/\bMyr\b/i) ? ['myr'] : []),
+      ...(hasCtype(/\bVillain\b/i) ? ['villain'] : []),
+      ...(hasCtype(/\bPilot\b/i) || /\bVehicle\b/i.test(subtypeLine) ? ['pilot-or-vehicle'] : []),
+      ...(hasCtype(/\bDragon\b/i) || /\bOmen\b/i.test(spellTypeLine) ? ['dragon-or-omen'] : []),
+      ...(hasCtype(/\bKnight\b/i) || /\bEquipment\b/i.test(spellTypeLine) ? ['knight-or-equipment'] : []),
+      ...(hasCtype(/\bAssassin\b/i)
+        || ch.keywords.some((keyword) => keyword.toLocaleLowerCase('en') === 'freerunning')
+        ? ['assassin-or-freerunning']
+        : []),
+      ...(ch.keywords.some((keyword) => keyword.toLocaleLowerCase('en') === 'devoid') ? ['devoid'] : []),
+      ...(hasCtype(/\bEldrazi\b/i) && ch.colors.length === 0 ? ['colorless-eldrazi'] : []),
+      ...(hasCtype(/\bTime\s+Lord\b|\bAlien\b/i) ? ['time-lord-or-alien'] : []),
+      ...(ch.colors.length === 0 ? ['colorless'] : []),
+      ...((manaCost?.colorless ?? 0) > 0 ? ['cost-with-colorless-mana'] : []),
+      ...(/\bCreature\b/i.test(spellTypeLine) && hasCtype(/\bPhyrexian\b/i) ? ['phyrexian-creature'] : []),
+      ...(/\bLesson\b|\bShrine\b/i.test(subtypeLine) ? ['lesson-or-shrine'] : []),
+      ...(/\bPlaneswalker\b/i.test(spellTypeLine) ? ['planeswalker'] : []),
+      ...(/\b(?:Instant|Sorcery)\b/i.test(spellTypeLine) || hasCtype(/\b(?:Demon|Spirit)\b/i)
+        ? ['instant-sorcery-demon-spirit']
+        : []),
+      ...(allCreatureSubtypes || ['Cleric', 'Rogue', 'Warrior', 'Wizard'].some((subtype) => typeLineHasSubtype(spellTypeLine, subtype))
+        ? ['cleric-rogue-warrior-wizard']
+        : []),
+      ...(/\bCreature\b/i.test(spellTypeLine) ? [] : ['noncreature-spell']),
+      ...((castZone === 'graveyard' || graveyardCastZones.has(castZone))
+        && (!Number.isSafeInteger(c.ownerSeatId) || c.ownerSeatId === actorSeatId) ? ['graveyard-cast'] : []),
+      ...(Number.isSafeInteger(c.ownerSeatId) && c.ownerSeatId !== actorSeatId ? ['not-owned-spell'] : []),
+      ...(/\bCreature\b/i.test(spellTypeLine) && (definition.cost.x === true && definition.cost.xMultiplier !== 0 || (c.cmc ?? 0) >= 4)
+        ? ['creature-4-or-x'] : []),
+      ...(morphed || disguised ? ['face-down-spell', 'face-down-creature-spell'] : []),
+      ...(/\bEnchantment\b/i.test(spellTypeLine) ? ['enchantment-spell'] : []),
+      ...spellSpendKinds({ castZone, manaValue: c.cmc, hasX: definition.cost.x === true && definition.cost.xMultiplier !== 0,
+        typeLine: spellTypeLine, isCommander: isSeatCommanderCard(seat, c), keywords: ch.keywords ?? c.keywords ?? [],
+        hasNoAbilities: !hasPrintedAbilities(c) && (ch.keywords ?? c.keywords ?? []).length === 0,
+        colorCount: (ch.colors ?? c.colors ?? []).length }),
+      ...(typeof c.id === 'string' && c.id ? [`linkedCard:${c.id}`] : []),
+      ...(/\bCreature\b/i.test(spellTypeLine) ? ['creature-or-creature-ability'] : []),
+    ]
+  })(spellCast, spellCastCharacteristics)
   const matchesTypedRestriction = (restriction, c = spellCast, ch = spellCastCharacteristics,
     spellTypeLine = ch.typeLine ?? '') => {
     if (restriction === 'spells') return true

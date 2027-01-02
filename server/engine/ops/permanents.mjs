@@ -7,6 +7,7 @@ import { removePermanentFromCombat } from '../combat-restrictions.mjs'
 import { randomUUID } from 'node:crypto'
 import { deriveCardCharacteristics, findBattlefieldCard, hasKeyword, isCreature } from '../../rules-characteristics.mjs'
 import { destroyCreatureForRules, destroyForRules } from '../../rules-state/rules-destruction.mjs'
+import { getCounterAmount } from '../../rules-state/rules-counters.mjs'
 import { getCardRuleDefinition, cardHasRule } from '../../card-rules.mjs'
 import { opponentsProhibitDiscardOrSacrifice } from '../domains/planeswalkers-and-loyalty.mjs'
 import { opponentsProhibitSacrificeOnly } from '../domains/choices-and-players.mjs'
@@ -143,7 +144,7 @@ export const destroy = defineOp({
       if (step.creaturesOnly === true && !isCreat) continue
       if (hasKeyword(ch, 'Indestructible')) continue
       if (findUmbraArmorAura(ctx.seats, ctx.turnState, target.card.id)) continue
-      if (!isCreat && Number.isSafeInteger(target.card.shieldCounters) && target.card.shieldCounters > 0) continue
+      if (getCounterAmount(target.card, 'shield') > 0) continue
       if (step.cantBeRegenerated !== true && !hasKeyword(ch, "Can't be regenerated")
         && ((Number.isSafeInteger(target.card.regenerationShields) && target.card.regenerationShields > 0)
           || target.card.regenerationShield === true)) continue

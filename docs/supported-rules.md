@@ -4,6 +4,12 @@ Earlier Phase 5 and Phase 6 batch sections are kept in the legacy archive reposi
 
 <!-- batches:start (generated from docs/batches/ by `npm run docs:batches`; edit those files, not this region) -->
 
+## CR 614.12 Entering Characteristics, Layer 4/6 Land & Saga Ability Loss, & Simultaneous ETB Isolation
+
+- **CR 614.12 Layer 4/6 Entering Replacement Evaluation:** Enters-the-battlefield replacement effects on lands and nonland permanents evaluate the permanent as it would exist on the battlefield under pre-existing continuous effects (`Blood Moon`, `Harbinger of the Seas`, `Magus of the Moon`, `Blood Sun`, `Alpine Moon`, `Dress Down`, `Humility`, `Mycosynth Lattice` + `Solemnity`) and the entering permanent's own static abilities and choices (low-devotion Theros Gods under `Blind Obedience`, `Metallic Mimic` + `Giada, Font of Hope`, `Volrath's Shapeshifter`, `Teferi's Time Twist`), while isolating simultaneously entering permanents (`CR 614.4`).
+- **CR 305.7 vs CR 205.1a Land Subtypes, Saga Chapter Loss (CR 715.3c / 715.4), & CR 603.8 Dark Depths State Trigger:** Basic-land-subtype-setting effects remove prior nonbasic land subtypes (`Urza's`, `Mine`, `Tower`, `Power-Plant`) and printed rules-text abilities while preserving external Layer-6 grants (`Chromatic Lantern`, `Urza's Saga` granted chapter abilities) and suppressing Saga lore-counter turn-based actions while chapter abilities are absent; `Dark Depths` triggers via a CR 603.8 state-triggered ability whenever it is on the battlefield with its abilities and zero ice counters.
+- **Battle Defense Counters (CR 310.4b), Effect-Based Creature Shield Replacement (CR 122.1c), & Controller-Scoped Cast-From-Hand Checks (CR 109.5 / 702.88a):** Battles and Battle token copies enter with `defenseCounters` equal to printed defense, shield counters replace effect-based creature destruction, and `"cast from your hand"` / Rebound require the spell's origin hand to belong to its controller.
+
 ## CR 704.6c Commander Combat Damage Loss, Saga Paired Any-Target Triggers, & CR 702.122a Crew Validation
 
 - **Commander Combat Damage & 21-Damage State-Based Loss (CR 704.6c / CR 903.10a):** Unprevented combat damage dealt to a player by a commander permanent is tracked per commander across the game (`commanderDamage` and `commanderDamageByCardId`), and a player dealt 21 or more combat damage by the same commander loses the game as a state-based action.

@@ -156,7 +156,13 @@ export function checkPermanentStateBasedActions({
     // the others sacrifice in their last chapter (card-rules).
     for (const seat of seats) {
       for (const card of [...(seat.battlefieldCards ?? [])]) {
-        if (!/\bSaga\b/i.test(card.type_line ?? '')) continue
+        const derived = deriveCardCharacteristics(card, turnState.continuousEffects ?? [], seats, turnState)
+        const [, subtypeLine = ''] = String(derived.typeLine ?? '').split(/\s+[—-]\s+/, 2)
+        // CR 704.5s & CR 715.4: a Saga with zero chapter abilities (e.g. under Blood Moon) is not sacrificed.
+        if (!/\bSaga\b/i.test(subtypeLine)
+          || derived.abilitiesRemoved === true
+          || derived.rulesTextAbilitiesRemoved === true
+          || derived.landsAbilitiesExceptManaRemoved === true) continue
         const chapters = getCardRuleDefinition(card)?.sagaChapters
         if (!Array.isArray(chapters) || !chapters.some((entry) => entry.stateBasedSacrifice === true)) continue
         const finalChapter = Math.max(...chapters.map((entry) => entry.chapter))

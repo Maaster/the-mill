@@ -16,6 +16,7 @@ import { notYetEntered } from '../engine/damage-history.mjs'
 import { canAuraEnchantCreature } from '../rules-permanents.mjs'
 import { findBattlefieldCard, hasLostAllAbilities } from '../rules-characteristics.mjs'
 import { awaitsEntryCopyChoice, recordEntryCopyChoice } from '../rules-state.mjs'
+import { replacedCounterAmount } from '../rules-state/counter-replacements.mjs'
 import { cardHasRule, getCardRuleDefinition, getCardSpell } from '../card-rules.mjs'
 
 const askedEntries = new WeakSet()
@@ -128,7 +129,7 @@ export function initInlineEntryChoiceBuilder() {
 
 // RV42: the steps of an as-enters program for a permanent already on the battlefield: its bindings get names of their own,
 // its counters go on that permanent, and the permanent itself isn't among the objects it chooses from.
-export function entryProgramSteps(steps, cardId, prefix, enteredWith = [], sourceName = '') {
+export function entryProgramSteps(steps, cardId, prefix, enteredWith = [], sourceName = '', coEnteringFromHandIds = []) {
   const names = new Set()
   const collect = (value) => {
     if (Array.isArray(value)) value.forEach(collect)
@@ -144,7 +145,7 @@ export function entryProgramSteps(steps, cardId, prefix, enteredWith = [], sourc
     if (!value || typeof value !== 'object') return value
     const next = Object.fromEntries(Object.entries(value).map(([key, entry]) => [key,
       ['op', 'do', 'mark', 'counterType', 'field', 'value', 'label', 'prompt'].includes(key) && typeof entry === 'string'
-        ? (sourceName && entry.includes('{source}') ? entry.replaceAll('{source}', sourceName) : entry)
+        ? (sourceName && entry.includes('{source}') ? sourceName && entry.replaceAll('{source}', sourceName) : entry)
         : rewrite(entry)]))
     if (next.op === 'addEntryCounters') return { op: 'addCounters', objects: { card: cardId }, counterType: '+1/+1', amount: next.amount }
     // B22: a number recorded as it enters goes on that permanent.
@@ -158,7 +159,22 @@ export function entryProgramSteps(steps, cardId, prefix, enteredWith = [], sourc
       || next.op === 'p64dChooseColorFromList' || next.op === 'p64dChooseCraftSharedCardType' || next.op === 'p64dTransformAttachPlayer') {
       return { ...next, card: cardId }
     }
+    if (next.op === 'mark' && next.mark === 'handCardRevealed' && coEnteringFromHandIds.length > 0) {
+      return { ...next, data: { ...(next.data ?? {}), coEnteringCardIds: coEnteringFromHandIds } }
+    }
     if (next.do === 'chooseObjects' && next.from && next.from.cards === undefined) next.from = { ...next.from, excludeCard: [cardId, ...enteredWith] }
+    if (next.do === 'chooseObjects' && Array.isArray(next.from?.cards?.zones) && coEnteringFromHandIds.length > 0
+      && next.from.cards.zones.some((z) => z?.zone === 'hand')) {
+      const extraZones = next.from.cards.zones
+        .filter((z) => z?.zone === 'hand')
+        .map((z) => ({
+          zone: 'battlefield',
+          where: { ...(z.where ?? {}), cardIds: coEnteringFromHandIds },
+          ...(z.label !== undefined ? { label: z.label } : {}),
+          ...(z.labelSuffix !== undefined ? { labelSuffix: z.labelSuffix } : {}),
+        }))
+      next.from = { ...next.from, cards: { ...next.from.cards, zones: [...next.from.cards.zones, ...extraZones] } }
+    }
     return next
   }
   return rewrite(steps)
@@ -214,6 +230,7 @@ export function startEntryChoices(seats, turnState, events) {
     const copy = foundCast?.card
     if (copy?.entersAsAuraCopy === true) {
       delete copy.entersAsAuraCopy
+      event.enteredAsAuraCopy = true
       if (typeof copy.attachedToCardId !== 'string' && !Number.isSafeInteger(copy.attachedToSeatId)) {
         entered.push(event)
         continue
@@ -250,13 +267,23 @@ export function startEntryChoices(seats, turnState, events) {
         && (found.card.battlefieldExits > 0 || found.card[step.field] === undefined)))
     // DF3: Riot of a creature that wasn't cast (702.136a), plus P6.3B granted Riot instances (702.136b / 614.12).
     const printedRiot = !selfLostAbilities && event.wasCast !== true && getCardSpell(found.card)?.permanent?.riot === true ? 1 : 0
-    const riotCount = printedRiot + (selfLostAbilities ? 0 : grantedRiotCount(seats, turnState, found.card, found.seat))
+    const rawRiotCount = printedRiot + (selfLostAbilities ? 0 : grantedRiotCount(seats, turnState, found.card, found.seat))
+    const canReceiveRiotCounter = rawRiotCount > 0
+      && replacedCounterAmount(seats, turnState, found.seat, found.card, '+1/+1', 1).amount > 0
+    if (rawRiotCount > 0 && !canReceiveRiotCounter) {
+      // CR 702.136a & CR 101.2 / 608.2d: when +1/+1 counters can't be put on the permanent (e.g. Solemnity),
+      // it cannot enter with the counter and automatically gains haste.
+      found.card.riotHasteUntilTurnEnd = true
+    }
+    const riotCount = canReceiveRiotCounter ? rawRiotCount : 0
     // P6.3B: Devour on a token or non-cast entering permanent (702.82a).
     const nonCastDevour = !selfLostAbilities && event.wasCast !== true ? getDevourSpec(found.card) : null
-    // AP1: an Aura with "Enchant player" that entered without being cast and
-    // isn't attached: its controller chooses a player it can enchant (303.4f);
+    // AP1: an Aura with "Enchant player" that entered without being cast (or entered as a copy of a player-enchanting Aura)
+    // and isn't attached: its controller chooses a player it can enchant (303.4f);
     // with none, the state-based actions put it into its owner's graveyard.
-    const playerAura = event.wasCast !== true && playerEnchantKind(found.card) !== null && !Number.isSafeInteger(found.card.attachedToSeatId)
+    const playerAura = (event.wasCast !== true || event.enteredAsAuraCopy === true)
+      && playerEnchantKind(found.card) !== null
+      && !Number.isSafeInteger(found.card.attachedToSeatId)
       && typeof found.card.attachedToCardId !== 'string'
     const enchantablePlayers = playerAura ? seats.filter((seat) =>
       canAuraEnchantPlayer(seats, turnState, found.card, seat.id, found.seat.id)).map((seat) => seat.id) : []
@@ -318,7 +345,15 @@ export function startEntryChoices(seats, turnState, events) {
       { op: 'attach', equipment: { card: found.card.id }, to: { binding: bind } })
     }
     label ??= found.card.name
-    for (const entryProgram of effectiveEntryPrograms) program.push(...entryProgramSteps(entryProgram.program, found.card.id, `entry${program.length}`, event.enteredWith, found.card.name))
+    const fromHand = (ev) => ev.sourceZone === 'hand' || ev.enteredFromZone === 'hand' || ev[Symbol.for('mtg.enteredFromZone')] === 'hand'
+    const coEnteringFromHandIds = fromHand(event)
+      ? entered
+        .filter((other) => fromHand(other) && typeof other.cardId === 'string' && other.cardId !== found.card.id)
+        .map((other) => other.cardId)
+      : []
+    for (const entryProgram of effectiveEntryPrograms) {
+      program.push(...entryProgramSteps(entryProgram.program, found.card.id, `entry${program.length}`, event.enteredWith, found.card.name, coEnteringFromHandIds))
+    }
     for (const [index, choice] of effectiveChoices.entries()) {
       const steps = JSON.parse(JSON.stringify(choice.program).replaceAll('{source}', JSON.stringify(found.card.name).slice(1, -1)))
       const rename = `entry${program.length}x${index}`

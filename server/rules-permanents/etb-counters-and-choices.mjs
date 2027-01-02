@@ -9,6 +9,8 @@ import {
   isCreature,
 } from '../rules-characteristics.mjs'
 import { counterAddedEvent, applyRemoveAllBattlefieldCountersOnEntry, applyTurnEntryCounterGrants } from '../engine/counter-helpers.mjs'
+import { getTopGraveyardCreatureForShapeshifter } from '../engine/domains/zone-and-target-rules.mjs'
+import { deriveEnteringCardCharacteristics, enteringPermanentLostEntryAbilities } from '../engine/entering-characteristics.mjs'
 import { applyStaticEntryCounters } from '../engine/entry-counters.mjs'
 import { getDevourSpec, isValidDevourSacrifice } from '../engine/domains/combat-runtime.mjs'
 import { entersTappedByPlayerEffect, entersUntappedByStatic } from '../engine/land-entries.mjs'
@@ -191,8 +193,11 @@ export function moveResolvedCreatureToBattlefield(seats, stackObject, turnState,
     return { ok: false, error: 'That permanent is already on the battlefield.' }
   }
   const entryRules = getCardSpell(stackObject.cardSnapshot)
+  const selfEntryLost = stackObject.morphCast !== true
+    && stackObject.disguiseCast !== true
+    && enteringPermanentLostEntryAbilities(seats, turnState, stackObject.cardSnapshot, controller.id)
 
-  const bloodthirst = isCreaturePermanent
+  const bloodthirst = isCreaturePermanent && !selfEntryLost
     ? bloodthirstCounterAmount(stackObject.cardSnapshot, controller.id, seats, turnState)
     : { ok: true, amount: 0 }
   if (!bloodthirst.ok) return bloodthirst
@@ -233,8 +238,8 @@ export function moveResolvedCreatureToBattlefield(seats, stackObject, turnState,
       ? stackObject.cardSnapshot.ownerSeatId
       : stackObject.ownerSeatId,
     isFlipped: false,
-    // FD1: a face-down spell has no text (708.2): its own "enters tapped" doesn't apply.
-    rotation: entryRules?.permanent.entersTapped === true && stackObject.morphCast !== true && stackObject.disguiseCast !== true
+    // FD1: a face-down spell has no text (708.2), and CR 614.12 suppresses self-ETB tapped under Humility / Dress Down.
+    rotation: !selfEntryLost && entryRules?.permanent.entersTapped === true && stackObject.morphCast !== true && stackObject.disguiseCast !== true
       || stackObject.cardSnapshot?.entersTapped === true
       || doesOrbOfDreamsApply(seats, stackObject.cardSnapshot.id)
       || isCreaturePermanent && seats.some((seat) => (seat.battlefieldCards ?? []).some((permanent) =>
@@ -253,9 +258,9 @@ export function moveResolvedCreatureToBattlefield(seats, stackObject, turnState,
     })(),
     // L8: the creatures this one devoured, as their type lines ("draw a card for each creature it devoured").
     ...(devouredCards.length ? { devouredTypeLines: devouredCards.map((devoured) => devoured.type_line ?? '') } : {}),
-    chargeCounters: entryRules?.permanent.chargeCountersFromX === true
+    chargeCounters: !selfEntryLost && entryRules?.permanent.chargeCountersFromX === true
       ? Math.min(999, Math.max(0, stackObject.xValue ?? stackObject.cardSnapshot.spellXValue ?? 0))
-      : entryRules?.permanent.chargeCountersFromLifeTotal === true
+      : !selfEntryLost && entryRules?.permanent.chargeCountersFromLifeTotal === true
         ? Math.min(999, Math.max(0, controller.lifeTotal))
         : 0,
     isCaseSolved: false,
@@ -311,7 +316,8 @@ export function moveResolvedCreatureToBattlefield(seats, stackObject, turnState,
   if (stackObject.permanentType === 'planeswalker'
     && ((typeof card.loyalty === 'string' && /^\d+$/.test(card.loyalty))
       || (Number.isSafeInteger(card.loyalty) && card.loyalty >= 0))) {
-    const printedLoyalty = Number(card.loyalty)
+    const printedLoyalty = Number(card.printedLoyalty ?? card.loyalty)
+    card.printedLoyalty ??= String(printedLoyalty)
     const compleatedReduction = stackObject.cardSnapshot.keywords?.some((keyword) =>
       typeof keyword === 'string' && keyword.toLocaleLowerCase('en') === 'compleated')
       ? 2 * (stackObject.compleatedLifeSymbolsPaid ?? 0)
@@ -320,9 +326,33 @@ export function moveResolvedCreatureToBattlefield(seats, stackObject, turnState,
     const placedLoyalty = startingLoyalty > 0
       ? replacedCounterAmount(seats, turnState, controller, card, 'loyalty', startingLoyalty).amount
       : 0
-    card.loyalty = String(startingLoyalty)
+    card.loyalty = String(placedLoyalty)
     card.numberCounter = placedLoyalty
     card.showNumberCounter = true
+    if (placedLoyalty > 0) {
+      events.push(counterAddedEvent({
+        cardId: card.id,
+        seatId: controller.id,
+        counterType: 'loyalty',
+        amount: placedLoyalty,
+      }, controller.id))
+    }
+  }
+  const printedDefense = card.defense ?? card.card_faces?.[0]?.defense
+  if (stackObject.permanentType === 'battle' && /^\d+$/.test(String(printedDefense ?? ''))) {
+    const baseDefense = Number(printedDefense)
+    const placedDefense = baseDefense > 0
+      ? replacedCounterAmount(seats, turnState, controller, card, 'defense', baseDefense).amount
+      : 0
+    card.defenseCounters = placedDefense
+    if (placedDefense > 0) {
+      events.push(counterAddedEvent({
+        cardId: card.id,
+        seatId: controller.id,
+        counterType: 'defense',
+        amount: placedDefense,
+      }, controller.id))
+    }
   }
   if (stackObject.morphCast === true) {
     card.isFlipped = true
@@ -334,6 +364,7 @@ export function moveResolvedCreatureToBattlefield(seats, stackObject, turnState,
   }
   delete card.morphCast
   delete card.disguiseCast
+  const riotCounterRequested = stackObject.cardSnapshot?.riotChoice === 'counter'
   if (stackObject.cardSnapshot?.riotChoice === 'haste') card.riotHasteUntilTurnEnd = true
   delete card.riotChoice
   if (stackObject.blitzPaid) {
@@ -390,10 +421,14 @@ export function moveResolvedCreatureToBattlefield(seats, stackObject, turnState,
       * (controller.battlefieldCards ?? []).filter((permanent) =>
         cardHasRule(permanent, 'creaturesEnterWithCountersPerArtifactManaSpent', seats, turnState) === true).length
     : 0
+  const enteringDerived = deriveEnteringCardCharacteristics(seats, turnState, card, controller.id)
+  const rawJadeOrbCount = Number.isSafeInteger(stackObject.cardSnapshot.jadeOrbDragonManaCount)
+    ? stackObject.cardSnapshot.jadeOrbDragonManaCount
+    : (stackObject.cardSnapshot.jadeOrbDragonManaSpent === true ? 1 : 0)
   const jadeOrbDragonEntryCounter = isCreaturePermanent
-    && stackObject.cardSnapshot.jadeOrbDragonManaSpent === true
-    && /\bDragon\b/i.test(card.type_line ?? '')
-    ? 1
+    && rawJadeOrbCount > 0
+    && hasCreatureSubtype(card, 'Dragon', enteringDerived)
+    ? rawJadeOrbCount
     : 0
   const chorusEntryCounters = Number.isSafeInteger(stackObject.chorusAdditionalCounters) && stackObject.chorusAdditionalCounters > 0
     ? stackObject.chorusAdditionalCounters
@@ -403,6 +438,9 @@ export function moveResolvedCreatureToBattlefield(seats, stackObject, turnState,
   const totalEntryCounterAmount = Math.min(999,
     entryPlusOneCounterTotal + (entryPlusOneCounterTotal > 0
       ? getAdditionalPlusOneCounters(controller, card, entryPlusOneCounterTotal, seats, turnState) : 0))
+  if (riotCounterRequested && totalEntryCounterAmount <= 0) {
+    card.riotHasteUntilTurnEnd = true
+  }
   if (totalEntryCounterAmount > 0) {
     card.plusOneCounters = totalEntryCounterAmount
     card.showPlusOneCounters = true
@@ -435,8 +473,16 @@ export function moveResolvedCreatureToBattlefield(seats, stackObject, turnState,
       amount: card.chargeCounters,
     }, controller.id))
   }
-  const entryCounters = [
+  const shapeshifterTopCreature = !selfEntryLost
+    && cardHasRule(card, 'copiesTopGraveyardCreatureText')
+    ? getTopGraveyardCreatureForShapeshifter(card, seats, controller.id)
+    : null
+  const shapeshifterEntryCounters = shapeshifterTopCreature
+    ? (getCardSpell(shapeshifterTopCreature)?.permanent.entryCounters ?? [])
+    : []
+  const entryCounters = selfEntryLost ? [] : [
     ...(Array.isArray(entryRules?.permanent.entryCounters) ? entryRules.permanent.entryCounters : []),
+    ...shapeshifterEntryCounters,
     ...(entryRules?.permanent.entryCounterFromChosenTypeCreatureCount
       && typeof card.chosenCreatureType === 'string'
       ? [{
@@ -506,8 +552,11 @@ export function moveResolvedCreatureToBattlefield(seats, stackObject, turnState,
       && !(listed.orCastCheck === true && stackObject.spellCopy !== true && stackObject.cardSnapshot?.castCheckMet === true)) continue
     // KC3: raid, "if you attacked this turn" (its controller as it enters).
     // EW1 / B13: "if you cast it from your hand", "if you didn't cast it from your hand", "escapes with".
-    if (entryCounter.ifCastFrom === 'hand' && !(stackObject.castFromZone === 'hand' && stackObject.spellCopy !== true)
-      || entryCounter.ifCastFrom === 'notHand' && (stackObject.castFromZone === 'hand' && stackObject.spellCopy !== true)
+    const castFromYourHand = stackObject.castFromZone === 'hand'
+      && stackObject.spellCopy !== true
+      && (!Number.isSafeInteger(stackObject.castOriginSeatId) || stackObject.castOriginSeatId === stackObject.controllerSeatId)
+    if (entryCounter.ifCastFrom === 'hand' && !castFromYourHand
+      || entryCounter.ifCastFrom === 'notHand' && castFromYourHand
       || entryCounter.ifCastFrom === 'escape' && stackObject.sourceZone !== 'escape'
       // B24: "It escapes with N counters instead" (the other counters only when it didn't escape).
       || entryCounter.ifCastFrom === 'notEscape' && stackObject.sourceZone === 'escape'
@@ -603,7 +652,7 @@ export function moveResolvedCreatureToBattlefield(seats, stackObject, turnState,
   if (stackObject.kind === 'spell') {
     events.push(...applyStaticEntryCounters(seats, turnState, controller, card, undefined, stackObject))
     events.push(...applyTurnEntryCounterGrants(seats, turnState, controller, card, stackObject))
-    if (entryRules?.permanent.entryRemoveAllCounters?.counterType) {
+    if (!selfEntryLost && entryRules?.permanent.entryRemoveAllCounters?.counterType) {
       events.push(...applyRemoveAllBattlefieldCountersOnEntry(seats, turnState, controller, card,
         entryRules.permanent.entryRemoveAllCounters.counterType))
     }

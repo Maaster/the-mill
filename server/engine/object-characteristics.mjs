@@ -174,6 +174,17 @@ export function noncreatureSubtypeFitsCardTypes(subtype, cardTypes) {
   return false
 }
 
+// CR 205.1a: which subtype family a subtype belongs to, so setting subtypes in one family only replaces that family.
+export function subtypeFamilyOf(subtype) {
+  if (ARTIFACT_SUBTYPES.has(subtype)) return 'artifact'
+  if (ENCHANTMENT_SUBTYPES.has(subtype)) return 'enchantment'
+  if (LAND_SUBTYPES.has(subtype)) return 'land'
+  if (BATTLE_SUBTYPES.has(subtype)) return 'battle'
+  if (SPELL_SUBTYPES.has(subtype)) return 'spell'
+  if (PLANESWALKER_SUBTYPES.has(subtype)) return 'planeswalker'
+  return 'creature'
+}
+
 // --- Merged from object-bindings.mjs ---
 // RV47 (400.7, 603.7c): the objects a delayed triggered ability was created about. A bound permanent (`{ cardId }`) that is on the
 // battlefield as the ability is created is noted with its exit count, so that the ability doesn't find the card again once it left and
