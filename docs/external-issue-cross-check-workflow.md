@@ -4,9 +4,9 @@ Repeatable workflow for crowd-sourced Magic: The Gathering rules and card-intera
 
 | Source Key | Upstream Repository | Ledger File | Approx. Corpus | Full-Index GraphQL Cost | Tagging Profile |
 | --- | --- | --- | --- | --- | --- |
-| `phase` | [`phase-rs/phase`](https://github.com/phase-rs/phase/issues) | [`docs/phase-issue-cross-check.md`](phase-issue-cross-check.md) | ~5,520 issues | ~56 pts (~1.1%) | Rich `area:*` & `mechanic:*` labels |
-| `forge` | [`Card-Forge/forge`](https://github.com/Card-Forge/forge/issues) | `docs/forge-issue-cross-check.md` *(created on first `forge` wave)* | ~3,680 issues | ~37 pts (~0.7%) | Sparse labels; filtered via `data/cards.sqlite` card-name + CR matcher |
-| `mage` | [`magefree/mage`](https://github.com/magefree/mage/issues) | `docs/mage-issue-cross-check.md` *(created on first `mage` wave)* | ~8,990 issues | ~90 pts (~1.8%) | Sparse labels; `[[Card Name]]` + `data/cards.sqlite` card-name + CR matcher |
+| `phase` | [`phase-rs/phase`](https://github.com/phase-rs/phase/issues) | [`docs/phase-issue-cross-check.md`](phase-issue-cross-check.md) | ~5,520 issues | ~56 pts (~1.1%) | Rich `area:*` & `mechanic:*` labels; pre-filtered via `data/cards.sqlite` card/CR matcher + meta-ticket exclusions |
+| `forge` | [`Card-Forge/forge`](https://github.com/Card-Forge/forge/issues) | [`docs/forge-issue-cross-check.md`](forge-issue-cross-check.md) | ~3,680 issues | ~37 pts (~0.7%) | Sparse labels; filtered via `data/cards.sqlite` card-name + CR matcher |
+| `mage` | [`magefree/mage`](https://github.com/magefree/mage/issues) | [`docs/mage-issue-cross-check.md`](mage-issue-cross-check.md) | ~8,990 issues | ~90 pts (~1.8%) | Sparse labels; `[[Card Name]]` + `data/cards.sqlite` card-name + CR matcher |
 
 **Combined corpus (~18,190 issues across all three trackers):** scanning all three repositories from `#1` to `HEAD` costs **~183 GraphQL points out of 5,000/hour (~3.7%)**.
 
@@ -25,8 +25,8 @@ gh api rate_limit --jq '{core: .resources.core, graphql: .resources.graphql, sea
 - **Do not use REST (`/repos/.../issues`) for full sweeps:** Mixes PRs and issues in the same feed (~2.5× more pages).
 
 Always split GitHub querying into **two stages** (executed once in Node by the Coordinator, costing zero LLM tokens):
-1. **Stage A — Lightweight Index Scan (no `body`):** Stream `number, state, title, labels` (100/page), skip every `<source>#<number>` already listed in `docs/<source>-issue-cross-check.md`, drop non-rules labels/titles, and — for weakly-tagged trackers (`forge`, `mage`) — match titles against our local 35,000-face `data/cards.sqlite` dictionary + `[[Card Name]]` + CR terms.
-2. **Stage B — Sanitized Batch Body Fetch:** Fetch `body` *only* for the 30–120 unseen candidate issues in the current wave via aliased GraphQL `i<num>: issue(number: <num>)` (~45 bodies per 1-point query), stripping external source code, Java/Rust stack traces, save-state dumps, `<details>`, and `**Cause:**` sections immediately on ingest.
+1. **Stage A — Lightweight Index Scan (no `body`, 0 LLM tokens):** Stream `number, state, title, labels` (100/page), skip every `<source>#<number>` already listed in `docs/<source>-issue-cross-check.md`, drop non-rules labels/titles (including internal `phase-rs` loop-shortcut, Alchemy `A-` rebalanced cards, Rust/Cargo/WASM/`lobby-worker`/UI badge/preview, `AtomicCards`/fixture/coverage-report generators, and `GameFormat::` seam tickets), and require a match against our local 35,000-face `data/cards.sqlite` dictionary + `[[Card Name]]` + CR/mechanic terms across all three sources (`phase`, `forge`, `mage`).
+2. **Stage B — Sanitized Batch Body Fetch & Local Context Pre-Injection (0 LLM tokens):** Fetch `body` *only* for the 30–120 unseen candidate issues in the current wave via aliased GraphQL `i<num>: issue(number: <num>)` (~45 bodies per 1-point query), strip external source code, Java/Rust stack traces, save-state dumps, `<details>`, and `**Cause:**` sections immediately on ingest, and append a pre-computed `### [Local Catalog & CR Context]` block (matched `data/cards.sqlite` Oracle text, `docs/card-coverage-ledger.csv` status, and cited `docs/reference/MagicCompRules.txt` rules) beneath each issue in `shard-*.md` so subagents don't spend turns querying SQLite or `cr-lookup.mjs` for already-named cards/rules.
 
 *(Once a source's historical backlog is finished, incremental catch-up runs paginate `orderBy: { field: CREATED_AT, direction: DESC }` and stop on page 1 as soon as `number <= maxSeenIssueNumber` — **1 GraphQL point, < 1 second**.)*
 
@@ -46,7 +46,7 @@ This workload is **embarrassingly parallel** because every ticket evaluation is 
 | --- | --- | --- | --- | --- |
 | **Tier 1 — Single Wave** | Coordinator + `invoke_subagent` (`self`) | **4–6 subagents** × **10–15 issues** | **40–90 issues** in ~2–4 min | Spot-checking recent issues or a targeted mechanic |
 | **Tier 2 — Multi-Wave Pipeline** | `run_workflow` (`pipeline` of `parallel` waves) | **6–8 shards / wave** × **12–15 issues**, looped over `W` waves with per-wave ledger checkpoints | **200–600+ issues** per run | Chewing through hundreds of backlog tickets automatically |
-| **Tier 3 — Two-Stage Model Routing** | `run_workflow` (`model="flash"` triage/probe → `model="inherit"`/`"pro"` audit on failures) | **8–10 `flash` workers** run initial probes; **1–2 deep workers** verify CR + root-cause only on `reproduced` / ambiguous items | **500–1,500+ issues** per `/goal` run at fraction of token cost | Full-backlog sweeps across ~18,000 combined tickets |
+| **Tier 3 — Two-Stage Model Routing** | `run_workflow` (`model="flash"` triage/probe → `model="flash"` 6-item Stage-2 verification, escalating to `model="inherit"` only on timeouts/omissions) | **10 `flash` workers** run initial 10-issue probes; **`flash` Stage-2 batches (`chunk_size=6`)** with inlined candidate blocks verify CR + harness API (deferring deep `server/` root-cause grepping to fix passes), escalating to `inherit` only when Stage-1 times out/omits rows or Stage-2 `flash` fails | **1,000–2,500+ issues** per `/goal` run at minimal quota burn | Full-backlog sweeps across ~18,000 combined tickets |
 
 > **Per-wave checkpointing rule (Tier 2 & Tier 3):** In multi-wave runs, flush each completed wave's `ledgerRows` and `findings` to `docs/<source>-issue-cross-check.md` before starting the next wave. If a run stops early (budget cap or user pause), every completed wave is already persisted and automatically skipped on the next run.
 
